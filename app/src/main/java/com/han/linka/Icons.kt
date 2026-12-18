@@ -14,7 +14,7 @@ import kotlin.math.sin
 enum class Icon {
     CLIPBOARD, BOOKMARK, EDIT, EMOJI, SPARKLE, MIC, SPEAKER, CHEVRON_DOWN,
     GEAR, CLOSE, PIN, CHECK, BACKSPACE, SHIFT, GLOBE, ENTER, UNDO, REDO,
-    KEYBOARD, PLAY, STOP, PLUS
+    KEYBOARD, PLAY, STOP, PLUS, MORE
 }
 
 class IconView(
@@ -258,6 +258,11 @@ class IconView(
             Icon.PLUS -> {
                 line(c, 12f, 5f, 12f, 19f)
                 line(c, 5f, 12f, 19f, 12f)
+            }
+            Icon.MORE -> {
+                circle(c, 5f, 12f, 1.55f, filled = true)
+                circle(c, 12f, 12f, 1.55f, filled = true)
+                circle(c, 19f, 12f, 1.55f, filled = true)
             }
         }
     }

@@ -63,6 +63,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var contentFrame: FrameLayout? = null
 
     private var panel = Panel.KEYBOARD
+    private var toolbarExpanded = false
     private var language = "en" // "en" or "my"
     private var symbolsLayer = false
     private var shift = Shift.OFF
@@ -135,6 +136,7 @@ class LinkaKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         language = prefs.language
         panel = Panel.KEYBOARD
+        toolbarExpanded = false
         symbolsLayer = false
         numpadLayer = false
         selecting = false
@@ -178,7 +180,22 @@ class LinkaKeyboardService : InputMethodService() {
         (prefs.keyHeightDp * if (prefs.numberRow || language == "my") 5.25f else 4.35f).toInt()
 
     // --------------------------------------------------------------- toolbar
+    /**
+     * Gboard-style toolbar: only the everyday tools stay visible
+     * (Clipboard / Edit / AI / Voice) so the suggestion strip — and the
+     * Quick Paste chip inside it — always has room and never clips.
+     * Everything else (Saved, Emoji, Read aloud, Settings, Hide) lives
+     * behind the ⋯ button in a labeled expanded row, shown only while
+     * expanded so keyboard height is unchanged the rest of the time.
+     */
     private fun buildToolbar(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -187,12 +204,9 @@ class LinkaKeyboardService : InputMethodService() {
             )
         }
         row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
-        row.addView(toolbarButton(Icon.BOOKMARK, "Saved text", Panel.SAVED))
         row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
-        row.addView(toolbarButton(Icon.EMOJI, "Emoji", Panel.EMOJI))
         row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
         row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
-        row.addView(toolbarButton(Icon.SPEAKER, "Read aloud", Panel.READ) { openReadPanel() })
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -205,9 +219,92 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        row.addView(toolbarButton(Icon.CHEVRON_DOWN, "Hide keyboard", null) { requestHideSelf(0) })
-        row.addView(toolbarButton(Icon.GEAR, "Settings", null) { openSettings() })
+        row.addView(moreButton())
+        container.addView(row)
+        if (toolbarExpanded) container.addView(buildExpandedToolbar())
+        return container
+    }
+
+    /** Panels reachable only from the expanded row. */
+    private fun overflowPanelActive(): Boolean =
+        panel == Panel.SAVED || panel == Panel.EMOJI || panel == Panel.READ
+
+    private fun moreButton(): View {
+        // Highlighted while expanded, and also when the open panel is one
+        // that lives in the overflow row, so the active state is never lost.
+        val active = toolbarExpanded || overflowPanelActive()
+        return IconView(
+            this, Icon.MORE,
+            if (active) palette.onAccentContainer else palette.mutedText
+        ).apply {
+            contentDescription = if (toolbarExpanded) "Fewer tools" else "More tools"
+            background = if (active) rounded(palette.accentContainer, 12)
+                else keyBackground(palette.background, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                setMargins(dp(2), dp(3), dp(2), dp(3))
+            }
+            setOnClickListener {
+                feedback()
+                toolbarExpanded = !toolbarExpanded
+                refreshToolbar()
+            }
+        }
+    }
+
+    /** Second row with the overflow tools, labeled so nothing is a mystery icon. */
+    private fun buildExpandedToolbar(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+            )
+            setPadding(dp(2), 0, dp(2), dp(4))
+        }
+        row.addView(expandedTool(Icon.BOOKMARK, "Saved", Panel.SAVED))
+        row.addView(expandedTool(Icon.EMOJI, "Emoji", Panel.EMOJI))
+        row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
+        row.addView(expandedTool(Icon.GEAR, "Settings", null) { openSettings() })
+        row.addView(expandedTool(Icon.CHEVRON_DOWN, "Hide", null) { requestHideSelf(0) })
         return row
+    }
+
+    private fun expandedTool(
+        icon: Icon, label: String, target: Panel?, onClick: (() -> Unit)? = null
+    ): View {
+        val active = target != null && panel == target
+        val tint = if (active) palette.onAccentContainer else palette.mutedText
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            contentDescription = label
+            background = if (active) rounded(palette.accentContainer, 12)
+                else keyBackground(palette.specialKeyBackground, 12)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                setMargins(dp(2), dp(2), dp(2), dp(2))
+            }
+            addView(IconView(this@LinkaKeyboardService, icon, tint, 20f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            })
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = label
+                textSize = 12.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (active) palette.onAccentContainer else palette.keyText)
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(3), 0, dp(2), 0)
+            })
+            setOnClickListener {
+                feedback()
+                // Picking a tool collapses the row again, giving the
+                // height back to the keyboard/panel.
+                toolbarExpanded = false
+                if (onClick != null) onClick()
+                else if (target != null) togglePanel(target)
+                refreshToolbar()
+            }
+        }
     }
 
     private fun toolbarButton(
@@ -221,11 +318,12 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = desc
             background = if (active) rounded(palette.accentContainer, 12)
                 else keyBackground(palette.background, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(40)).apply {
-                setMargins(dp(1), dp(4), dp(1), dp(4))
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                setMargins(dp(2), dp(3), dp(2), dp(3))
             }
             setOnClickListener {
                 feedback()
+                toolbarExpanded = false
                 if (onClick != null) onClick()
                 else if (target != null) togglePanel(target)
                 refreshToolbar()
@@ -767,7 +865,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (quick != null && prefs.quickPaste &&
             System.currentTimeMillis() - quickPasteAt < 60_000
         ) {
-            bar.addView(chip("Paste: " + quick.replace("\n", " ").take(24)) {
+            bar.addView(chip("Paste: " + quick.replace("\n", " ").trim().take(18)) {
                 insertWithUndo(quick)
             })
         }
@@ -814,6 +912,7 @@ class LinkaKeyboardService : InputMethodService() {
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(palette.keyText)
                 gravity = Gravity.CENTER
+                isSingleLine = true
                 setPadding(dp(12), 0, dp(12), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)
@@ -834,6 +933,11 @@ class LinkaKeyboardService : InputMethodService() {
             setTextColor(palette.onAccentContainer)
             background = rounded(palette.accentContainer, 16)
             gravity = Gravity.CENTER
+            // Never let a long paste preview run off the strip: one line,
+            // capped width, ellipsized (the full text still pastes).
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(176)
             setPadding(dp(12), 0, dp(12), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)
