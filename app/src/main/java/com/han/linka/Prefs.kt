@@ -121,25 +121,49 @@ data class Palette(
     val keyText: Int,
     val mutedText: Int,
     val accent: Int,
+    /** Soft tinted surface for active toolbar buttons / chips. */
+    val accentContainer: Int,
+    val onAccentContainer: Int,
+    /** Hairline outline for cards and panels. */
+    val outline: Int,
+    val dark: Boolean,
     val onAccent: Int = Color.WHITE
 ) {
     companion object {
         fun of(prefs: Prefs, context: Context): Palette =
-            // Gboard-like palettes.
+            // Refined Gboard-like palettes: calm neutrals, one accent.
             if (prefs.isDark(context)) Palette(
-                background = 0xFF202124.toInt(),
-                keyBackground = 0xFF3C4043.toInt(),
-                specialKeyBackground = 0xFF2B2D30.toInt(),
-                keyText = 0xFFE8EAED.toInt(),
-                mutedText = 0xFF9AA0A6.toInt(),
-                accent = prefs.accent
+                background = 0xFF1B1C1F.toInt(),
+                keyBackground = 0xFF34373D.toInt(),
+                specialKeyBackground = 0xFF26282D.toInt(),
+                keyText = 0xFFF1F3F5.toInt(),
+                mutedText = 0xFF9BA1AB.toInt(),
+                accent = prefs.accent,
+                accentContainer = blend(prefs.accent, 0xFF1B1C1F.toInt(), 0.32f),
+                onAccentContainer = 0xFFF1F3F5.toInt(),
+                outline = 0xFF3A3D44.toInt(),
+                dark = true
             ) else Palette(
-                background = 0xFFECEFF3.toInt(),
+                background = 0xFFE8EBF0.toInt(),
                 keyBackground = 0xFFFFFFFF.toInt(),
-                specialKeyBackground = 0xFFD6DBE3.toInt(),
-                keyText = 0xFF202124.toInt(),
-                mutedText = 0xFF5F6368.toInt(),
-                accent = prefs.accent
+                specialKeyBackground = 0xFFD3D9E2.toInt(),
+                keyText = 0xFF1D2129.toInt(),
+                mutedText = 0xFF626A77.toInt(),
+                accent = prefs.accent,
+                accentContainer = blend(prefs.accent, Color.WHITE, 0.16f),
+                onAccentContainer = prefs.accent,
+                outline = 0xFFD8DEE7.toInt(),
+                dark = false
             )
+
+        /** [fg] at [ratio] over [bg], both opaque. */
+        private fun blend(fg: Int, bg: Int, ratio: Float): Int {
+            fun mix(a: Int, b: Int) = (a * ratio + b * (1f - ratio)).toInt()
+            return Color.rgb(
+                mix(Color.red(fg), Color.red(bg)),
+                mix(Color.green(fg), Color.green(bg)),
+                mix(Color.blue(fg), Color.blue(bg))
+            )
+        }
     }
 }

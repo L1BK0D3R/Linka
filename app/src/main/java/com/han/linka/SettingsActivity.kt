@@ -56,7 +56,7 @@ class SettingsActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_MIC) {
             val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-            toast(if (granted) "Microphone permission granted 🎤"
+            toast(if (granted) "Microphone permission granted"
                   else "Microphone permission denied — voice input stays off")
             buildUi()
         }
@@ -88,7 +88,12 @@ class SettingsActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            background = rounded(prefs.accent, 14)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(0xFF16324F.toInt())
+                setStroke(dp(2), 0xFFC9A227.toInt())
+            }
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         })
         header.addView(LinearLayout(this).apply {
@@ -101,7 +106,7 @@ class SettingsActivity : Activity() {
                 setTextColor(fg)
             })
             addView(TextView(this@SettingsActivity).apply {
-                this.text = "English + မြန်မာ keyboard · v1.2"
+                this.text = "English + မြန်မာ keyboard · v1.3"
                 textSize = 13f
                 setTextColor(muted)
             })
@@ -136,7 +141,7 @@ class SettingsActivity : Activity() {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
         })
         addView(stepRow(3, "Try it", selected,
-            "Tap the box and type. 🌐 or long-press space switches EN / မြန်မာ"))
+            "Tap the box and type. Globe key or long-press space switches EN / မြန်မာ"))
         addView(EditText(this@SettingsActivity).apply {
             hint = "Test typing here… / ဒီမှာ စမ်းရိုက်ကြည့်ပါ…"
             minLines = 2
@@ -152,7 +157,7 @@ class SettingsActivity : Activity() {
         val micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         addView(stepRow(0, "Microphone", micGranted,
-            "Only for the 🎤 voice button. Audio goes to Android speech " +
+            "Only for the voice button. Audio goes to Android speech " +
                 "recognition; Linka never records or stores it."))
         if (!micGranted) {
             addView(primaryButton("Grant microphone permission") { requestMic() })
@@ -177,7 +182,7 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER
                 typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (active) Color.WHITE else fg)
-                background = rounded(if (active) prefs.accent else divider, 10)
+                background = rounded(if (active) prefs.accent else bg, 12)
                 layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
                     .apply { setMargins(dp(3), dp(2), dp(3), dp(6)) }
                 setOnClickListener { prefs.themeMode = value; buildUi() }
@@ -268,10 +273,10 @@ class SettingsActivity : Activity() {
         })
     }
 
-    private fun savedTextCard(): View = cardView("Saved text 🔖") {
+    private fun savedTextCard(): View = cardView("Saved text") {
         val store = SavedTextStore(this@SettingsActivity)
         addView(body("Reusable replies, address, links — insert from the " +
-            "🔖 button on the keyboard."))
+            "bookmark button on the keyboard."))
         val field = EditText(this@SettingsActivity).apply {
             hint = "Add saved text…"
             setTextColor(fg); setHintTextColor(muted)
@@ -299,9 +304,9 @@ class SettingsActivity : Activity() {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
                 )
             })
-            row.addView(Button(this@SettingsActivity).apply {
-                text = "✕"
-                isAllCaps = false
+            row.addView(IconView(this@SettingsActivity, Icon.CLOSE, muted).apply {
+                contentDescription = "Delete saved text"
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
                 setOnClickListener { store.remove(entry.text); buildUi() }
             })
             addView(row)
@@ -310,7 +315,7 @@ class SettingsActivity : Activity() {
 
     private fun aiCard(): View = cardView("AI (Gemini)") {
         addView(body("Paste your own Gemini API key to enable Rewrite / Fix " +
-            "grammar / EN ⇄ မြန်မာ in the ✨ panel. Default model " +
+            "grammar / EN ⇄ မြန်မာ in the AI panel. Default model " +
             "gemini-3.5-flash-lite is on Google's free tier (rate-limited, " +
             "no billing needed). Stored only on this device (app-private, " +
             "not encrypted), sent only to Google's Gemini API. " +
@@ -362,7 +367,7 @@ class SettingsActivity : Activity() {
         if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             AlertDialog.Builder(this)
                 .setTitle("Microphone permission")
-                .setMessage("Linka uses the microphone only when you tap 🎤, " +
+                .setMessage("Linka uses the microphone only when you tap the mic button, " +
                     "to turn speech into text with Android speech recognition. " +
                     "Nothing is recorded or stored by Linka.")
                 .setPositiveButton("Continue") { _, _ ->
@@ -379,14 +384,20 @@ class SettingsActivity : Activity() {
     private fun cardView(title: String, fill: LinearLayout.() -> Unit): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(card, 16)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(card)
+                setStroke(dp(1), divider)
+            }
             setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = matchWrap(top = 14)
             addView(TextView(this@SettingsActivity).apply {
-                this.text = title
-                textSize = 16f
+                this.text = title.uppercase()
+                textSize = 12.5f
+                letterSpacing = 0.08f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(fg)
+                setTextColor(muted)
                 setPadding(0, 0, 0, dp(6))
             })
             fill()
@@ -437,7 +448,8 @@ class SettingsActivity : Activity() {
         textSize = 14f
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = rounded(prefs.accent, 10)
+        background = rounded(prefs.accent, 12)
+        minHeight = dp(48)
         layoutParams = matchWrap(top = 6, bottom = 6)
         setOnClickListener { onClick() }
     }
@@ -448,6 +460,8 @@ class SettingsActivity : Activity() {
             textSize = 15f
             setTextColor(fg)
             isChecked = initial
+            thumbTintList = android.content.res.ColorStateList.valueOf(prefs.accent)
+            trackTintList = android.content.res.ColorStateList.valueOf(divider)
             setPadding(0, dp(8), 0, dp(8))
             layoutParams = matchWrap()
             setOnCheckedChangeListener { _, checked -> onChange(checked) }

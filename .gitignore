@@ -13,3 +13,6 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+# Exception: the personal signing key is committed on purpose as base64 text
+# (signing/linka.keystore.b64) so every CI build has the same signature and
+# updates install over the old version. Personal sideloading only.

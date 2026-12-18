@@ -74,11 +74,24 @@ in `.github/workflows/build.yml` runs on every push to `main`/`master`
 1. JDK 17 (Temurin) + Android SDK 34 + Gradle 8.7
 2. `gradle assembleDebug`
 3. Uploads `Linka.apk` as the **linka-debug-apk** artifact and publishes it
-   as a **GitHub Release asset** (`v1.2.<run>`)
+   as a **GitHub Release asset** (tag `v1.1.<run>`)
 
 Download **Linka.apk** directly from the repo's Releases page and install —
 no unzip needed. (The Actions artifact is still there, but artifacts always
 download as a .zip.)
+
+### Signing (why updates install over the old version)
+
+All builds sign with one dedicated keystore committed as base64 text in
+`signing/linka.keystore.b64` and decoded in `app/build.gradle.kts`
+(password `***REMOVED***`, in plain sight on purpose). Before
+this, each CI runner generated a random debug key, so every APK had a
+different signature and Android made you uninstall first. Now the
+signature is always the same and `versionCode` comes from the Actions run
+number, so new APKs install as updates. **Personal sideloading only** —
+never publish to the Play Store with this key; generate a private key
+kept out of git for that. Note: the first APK signed with this key still
+needs one last uninstall of the old randomly-signed build.
 
 > ⚠️ Note: if the push is made by the Muse GitHub App, it may lack the
 > `workflows` permission and reject `.github/workflows/build.yml`. In that
@@ -126,6 +139,7 @@ app/src/main/
     Prefs.kt                     Settings + theme palettes
     AiClient.kt                  Gemini generateContent client (HttpURLConnection)
     SettingsActivity.kt          Setup, theme, feel, voice, AI key, privacy
+    Icons.kt                     Canvas-drawn line icons (toolbar/panels)
 .github/workflows/build.yml      CI: assembleDebug + upload APK artifact
 ```
 
@@ -145,8 +159,9 @@ architecture).
   next-word prediction yet.
 - Voice quality/availability depends on the device's speech service;
   my-MM support varies by device.
-- Release builds are unsigned and unminified; add a signing config and
-  Play Store privacy policy before publishing.
+- Builds use the committed personal signing key (see Signing above) and
+  are unminified; use a private key + Play Store privacy policy before
+  publishing.
 - The build has not been verified on a local SDK — first CI run is the
   real compile check.
 
