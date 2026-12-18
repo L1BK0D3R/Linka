@@ -1,18 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cream keyboard plate on ink, one gold key: လင်္ကာ, letters in gold. -->
+<!-- Han's L + swoosh + keyboard, redrawn as clean flat vector shapes inside the adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- plate -->
-    <path android:fillColor="#F7F2E7"
-        android:pathData="M24,30h60a8,8 0,0 1,8 8v32a8,8 0,0 1,-8 8h-60a8,8 0,0 1,-8 -8v-32a8,8 0,0 1,8 -8z"/>
-    <!-- key rows -->
-    <path android:fillColor="#16324F" android:pathData="M27,38h10a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#16324F" android:pathData="M44,38h10a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#16324F" android:pathData="M61,38h10a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#16324F" android:pathData="M27,52h10a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#C9A227" android:pathData="M44,52h10a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z"/>
-    <path android:fillColor="#16324F" android:pathData="M61,52h10a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z"/>
-    <!-- space bar -->
-    <path android:fillColor="#16324F" android:pathData="M36,66h36a3,3 0,0 1,3 3v2a3,3 0,0 1,-3 3h-36a3,3 0,0 1,-3 -3v-2a3,3 0,0 1,3 -3z"/>
+    <!-- swoosh -->
+    <path android:fillColor="#7DD3FC" android:pathData="M28,64C46,55 66,45 81,32C76,48 56,60 37,67C31,68 27,67 28,64Z" />
+    <!-- L letterform -->
+    <path android:fillColor="#FFFFFF" android:pathData="M42,24L54,24L49,46L72,46L70,56L35,56Z" />
+    <!-- keys + space bar -->
+    <path android:fillColor="#FFFFFF" android:pathData="M33,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M45,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M57,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M69,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M44.5,81h19.0a2.5,2.5 0 0 1 2.5,2.5v0.0a2.5,2.5 0 0 1 -2.5,2.5h-19.0a2.5,2.5 0 0 1 -2.5,-2.5v-0.0a2.5,2.5 0 0 1 2.5,-2.5z" />
 </vector>

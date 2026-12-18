@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Deep ink blue, like a lacquered manuscript cover. -->
+<!-- Refined from Han's icon: deep indigo to blue, subtle diagonal only.
+     The original purple-blue gradient was toned down so the mark reads
+     flat and professional at launcher size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#16324F" android:pathData="M0,0h108v108h-108z"/>
-    <!-- Faint gold inner frame, manuscript border. -->
-    <path android:fillColor="#00000000"
-        android:strokeColor="#33C9A227" android:strokeWidth="1.6"
-        android:pathData="M9,9h90v90h-90z"/>
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0" android:startY="0"
+                android:endX="108" android:endY="108"
+                android:type="linear">
+                <item android:offset="0" android:color="#2A2A72" />
+                <item android:offset="1" android:color="#1E40AF" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

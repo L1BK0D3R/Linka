@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon (monochrome) variant: same mark, single colour; the system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- swoosh -->
+    <path android:fillColor="#FF000000" android:pathData="M28,64C46,55 66,45 81,32C76,48 56,60 37,67C31,68 27,67 28,64Z" />
+    <!-- L letterform -->
+    <path android:fillColor="#FF000000" android:pathData="M42,24L54,24L49,46L72,46L70,56L35,56Z" />
+    <!-- keys + space bar -->
+    <path android:fillColor="#FF000000" android:pathData="M33,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FF000000" android:pathData="M45,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FF000000" android:pathData="M57,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FF000000" android:pathData="M69,71h5a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FF000000" android:pathData="M44.5,81h19.0a2.5,2.5 0 0 1 2.5,2.5v0.0a2.5,2.5 0 0 1 -2.5,2.5h-19.0a2.5,2.5 0 0 1 -2.5,-2.5v-0.0a2.5,2.5 0 0 1 2.5,-2.5z" />
+</vector>
