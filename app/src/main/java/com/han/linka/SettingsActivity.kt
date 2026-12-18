@@ -314,7 +314,7 @@ class SettingsActivity : Activity() {
             "switches language; hold Space and drag moves the cursor. " +
             "Hold Space and drag to move the cursor. Hold ?123 for " +
             "the number pad (123 / ၁၂၃). Hold , for emoji. Type ေ then a " +
-            consonant and it is ordered correctly (ကေ). " +
+            "consonant and it is ordered correctly (ကေ). " +
             "Calculator: type 3×4= and tap the result."))
         addView(primaryButton("Clear learned words") {
             RecentWords(this@SettingsActivity).clear()
