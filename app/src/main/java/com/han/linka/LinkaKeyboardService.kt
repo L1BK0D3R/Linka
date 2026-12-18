@@ -590,11 +590,12 @@ class LinkaKeyboardService : InputMethodService() {
         ) "\u00A0" + label else label
     }
 
-    /** Faint colour for secondary hints: muted text at low opacity, so
-     *  the hint reads clearly dimmer than the main label in light/dark. */
+    /** Faint colour for secondary hints: muted text, slightly softened,
+     *  so the hint reads dimmer than the main label but stays readable
+     *  (Gboard-style) in light and dark. */
     private fun faintHintColor(): Int {
         val m = palette.mutedText
-        return Color.argb(128, Color.red(m), Color.green(m), Color.blue(m))
+        return Color.argb(210, Color.red(m), Color.green(m), Color.blue(m))
     }
 
     private fun buildKey(key: KeyDef): View {
@@ -690,11 +691,11 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(fgColor)
             }
         }
-        view.background = keyBackground(baseColor, if (pc) 6 else 8)
-        view.elevation = dp(1).toFloat()
-        view.layoutParams = params
         val secondary = key.secondary
         if (secondary == null || icon != null) {
+            view.background = keyBackground(baseColor, if (pc) 6 else 8)
+            view.elevation = dp(1).toFloat()
+            view.layoutParams = params
             attachKeyHandlers(view, key)
             keyViews.add(view to key)
             return view
@@ -702,22 +703,30 @@ class LinkaKeyboardService : InputMethodService() {
         // Secondary hint, small and faint at the key's top-right like
         // Gboard; long-press inserts it (see alternatesFor). On the PC
         // layout it is the key's other legend (e.g. ! on the 1 key).
+        // The background + elevation live on the FRAME, not the label:
+        // an elevated label view is drawn above its siblings regardless
+        // of add order, which hid the hint behind the key face (and the
+        // frame receiving touches meant the pressed state never showed).
         val frame = FrameLayout(this)
+        frame.background = keyBackground(baseColor, if (pc) 6 else 8)
+        frame.elevation = dp(1).toFloat()
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         )
         frame.addView(view)
         frame.addView(TextView(this).apply {
             text = secondary
-            textSize = if (pc) 8.5f else 9.5f
-            // Clearly faint vs the main label, light and dark alike.
+            textSize = if (pc) 9f else 10.5f
+            // Faint vs the main label, but clearly readable.
             setTextColor(faintHintColor())
             isSingleLine = true
+            isClickable = false
+            isFocusable = false
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { setMargins(0, dp(1), if (pc) dp(3) else dp(5), 0) }
+            ).apply { setMargins(0, dp(2), if (pc) dp(3) else dp(6), 0) }
         })
         frame.layoutParams = params
         attachKeyHandlers(frame, key)
