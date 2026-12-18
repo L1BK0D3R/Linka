@@ -82,31 +82,17 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(TextView(this).apply {
-            this.text = "လင်"
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(0xFF16324F.toInt())
-                setStroke(dp(2), 0xFFC9A227.toInt())
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
-        })
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, 0, 0)
+            setPadding(0, 0, 0, 0)
             addView(TextView(this@SettingsActivity).apply {
-                this.text = "Linka လင်္ကာ"
+                this.text = "Keyboard Settings"
                 textSize = 24f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(fg)
             })
             addView(TextView(this@SettingsActivity).apply {
-                this.text = "English + မြန်မာ + Computer keyboard · v1.9"
+                this.text = "English + မြန်မာ + Computer keyboard · v1.11"
                 textSize = 13f
                 setTextColor(muted)
             })
@@ -131,13 +117,13 @@ class SettingsActivity : Activity() {
     private fun setupCard(): View = cardView("Setup") {
         val enabled = isLinkaEnabled()
         val selected = isLinkaSelected()
-        addView(stepRow(1, "Enable Linka", enabled,
-            "Turn on Linka in system keyboard settings"))
+        addView(stepRow(1, "Enable keyboard", enabled,
+            "Turn on this keyboard in system keyboard settings"))
         addView(primaryButton("Open keyboard settings") {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         })
-        addView(stepRow(2, "Switch to Linka", selected,
-            "Pick Linka as your current keyboard"))
+        addView(stepRow(2, "Switch keyboard", selected,
+            "Pick this keyboard as your current keyboard"))
         addView(primaryButton("Choose keyboard") {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
         })
@@ -159,7 +145,7 @@ class SettingsActivity : Activity() {
             PackageManager.PERMISSION_GRANTED
         addView(stepRow(0, "Microphone", micGranted,
             "Only for the voice button. Audio goes to Android speech " +
-                "recognition; Linka never records or stores it."))
+                "recognition; nothing is recorded or stored."))
         if (!micGranted) {
             addView(primaryButton("Grant microphone permission") { requestMic() })
         }
@@ -328,7 +314,7 @@ class SettingsActivity : Activity() {
             "switches language; hold Space and drag moves the cursor. " +
             "Hold Space and drag to move the cursor. Hold ?123 for " +
             "the number pad (123 / ၁၂၃). Hold , for emoji. Type ေ then a " +
-            "consonant and Linka orders it correctly (ကေ). " +
+            consonant and it is ordered correctly (ကေ). " +
             "Calculator: type 3×4= and tap the result."))
         addView(primaryButton("Clear learned words") {
             RecentWords(this@SettingsActivity).clear()
@@ -473,9 +459,9 @@ class SettingsActivity : Activity() {
         if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             AlertDialog.Builder(this)
                 .setTitle("Microphone permission")
-                .setMessage("Linka uses the microphone only when you tap the mic button, " +
+                .setMessage("The microphone is used only when you tap the mic button, " +
                     "to turn speech into text with Android speech recognition. " +
-                    "Nothing is recorded or stored by Linka.")
+                    "Nothing is recorded or stored.")
                 .setPositiveButton("Continue") { _, _ ->
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
                 }

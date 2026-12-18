@@ -1590,7 +1590,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (!prefs.suggestions) {
             bar.addView(TextView(this).apply {
-                text = "Linka လင်္ကာ"
+                text = when { pcMode() -> "PC"; language == "my" -> "မြန်မာ"; else -> "English" }
                 textSize = 13f; setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), 0, dp(8), 0)
@@ -1643,7 +1643,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (suggestions.isEmpty() && bar.childCount == 0) {
             bar.addView(TextView(this).apply {
-                text = "Linka လင်္ကာ"
+                text = when { pcMode() -> "PC"; language == "my" -> "မြန်မာ"; else -> "English" }
                 textSize = 13f
                 setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
@@ -1961,7 +1961,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (entries.isEmpty()) {
             list.addView(TextView(this).apply {
                 text = "Reusable replies, address, links. Save from clipboard " +
-                    "with the bookmark button, or add in Linka Settings. Tap to insert."
+                    "with the bookmark button, or add in Settings. Tap to insert."
                 textSize = 14f
                 setTextColor(palette.mutedText)
                 setPadding(dp(12), dp(16), dp(12), dp(16))
@@ -2441,7 +2441,7 @@ class LinkaKeyboardService : InputMethodService() {
         ) {
             Toast.makeText(
                 this,
-                "Microphone permission needed — grant it in Linka settings",
+                "Microphone permission needed — grant it in Settings",
                 Toast.LENGTH_LONG
             ).show()
             openSettings()

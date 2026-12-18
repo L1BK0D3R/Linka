@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Linka</string>
-    <string name="keyboard_name">Linka လင်္ကာ (EN / မြန်မာ / PC)</string>
+    <string name="keyboard_name">Keyboard (EN / မြန်မာ / PC)</string>
     <string name="subtype_en">English</string>
     <string name="subtype_my">မြန်မာ</string>
 </resources>
