@@ -9,7 +9,7 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.2)
+## Features (v1.8)
 
 - **Layouts (Gboard-style)** — English QWERTY and Myanmar in the
   Gboard/Bagan arrangement (ဆ တ န မ အ ပ က င သ စ …), optional number row,
@@ -54,6 +54,34 @@ Gemini AI actions.
   currency…), long-press backspace to repeat-delete, swipe left on
   backspace to delete a whole word, grapheme-aware delete (Myanmar combining
   signs and emoji delete cleanly).
+
+- **Long-press (fixed v1.8)** — hold a key, slide to choose, release to
+  insert. Alternates render in an overlay inside the IME window (the old
+  focusable PopupWindow stole input focus and the keyboard vanished).
+  Myanmar keys: Gboard secondary hint first (digits/symbols), then MBoard
+  shifted character + stacked compounds (e.g. တ → ဏ္ဍ တ္တ တ္ထ). Layout
+  primaries corrected to MBoard/Gboard (ုံ, ါ/ာ positions, ဏ္ဍ, ၎င်း, ဏ္ဌ, ဌ).
+- **Glide typing (English)** — swipe across letters, best word inserted,
+  alternatives in the suggestion strip. Key preview bubble on press.
+- **Smart typing** — autocorrect with undo chip, double-space period
+  (. / ။), next-word suggestions (learned bigrams), text shortcuts
+  (omw → On my way!), double-tap alternate (option), long-press delay.
+- **Modes** — incognito (auto in password/no-learning fields + manual
+  toggle; nothing learned), one-handed left/right, height resize from
+  the ⋯ menu, field-aware layouts (number/phone pad, email/URL no-correct).
+- **Themes** — presets (Ocean/Forest/Sunset/Rose/Mono), key borders toggle.
+- **Emoji** — recents tab, kaomoji/text-sticker tab, skin tones.
+  **Clipboard images** insert via commitContent where the app accepts them.
+- **Editing** — select word, Home/End/PgUp/PgDn, space flick switches
+  language, hold Space drag = cursor, swipe backspace = delete word.
+- Second symbols page (=\<), voice partial results in the strip.
+
+### Not included (needs models/services Linka does not bundle)
+GIF/sticker search (needs a licensed GIF API + key), handwriting
+recognition (needs an ML model, esp. Myanmar), offline voice/translation
+models (MBoard ships 100s of MB), floating window mode, Google
+Assistant/Play-services features, Bitmoji/Avatar stickers, grammar
+check beyond the Gemini AI panel, multilingual simultaneous typing.
 
 ## Privacy
 

@@ -1,7 +1,7 @@
 package com.han.linka
 
 enum class KeyType {
-    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG
+    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, MORE_SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG
 }
 
 /**
@@ -14,7 +14,9 @@ data class KeyDef(
     val output: String = label,
     val weight: Float = 1f,
     /** Small hint at the key's top-right; long-press inserts it. */
-    val secondary: String? = null
+    val secondary: String? = null,
+    /** Extra long-press choices (MBoard compounds / accents), after secondary. */
+    val hold: List<String> = emptyList()
 )
 
 object Layouts {
@@ -82,17 +84,17 @@ object Layouts {
         if (numberRow) rows += rowOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀")
         if (!shifted) {
             rows += rowSec(
-                listOf("ဈ", "ဝ", "ဋ", "ို", "ော", "ဪ", "ရ", "ဂ", "ဟ", "၏"), digits
+                listOf("ဈ", "ဝ", "ဋ", "ုံ", "ော", "ဪ", "ရ", "ဂ", "ဟ", "၏"), digits
             )
             rows += rowSec(
                 listOf("ဆ", "တ", "န", "မ", "အ", "ပ", "က", "င", "သ", "စ"), row2Sec
             )
             rows += rowSec(
-                listOf("ေ", "ျ", "ိ", "်", "ာ", "့", "ြ", "ု", "ူ", "း"), row3Sec
+                listOf("ေ", "ျ", "ိ", "်", "ါ", "့", "ြ", "ု", "ူ", "း"), row3Sec
             )
             rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
                 rowSec(
-                    listOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ါ", "ယ"), row4Sec
+                    listOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ာ", "ယ"), row4Sec
                 ) +
                 listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         } else {
@@ -100,14 +102,14 @@ object Layouts {
                 listOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀"), digits
             )
             rows += rowSec(
-                listOf("ဍ", "တ္တ", "ဣ", "ရင်း", "ဤ", "၌", "ဥ", "၍", "ဿ", "ဏ"), row2Sec
+                listOf("ဍ", "ဏ္ဍ", "ဣ", "၎င်း", "ဤ", "၌", "ဥ", "၍", "ဿ", "ဏ"), row2Sec
             )
             rows += rowSec(
-                listOf("ဗ", "ှ", "ီ", "္", "ွ", "ံ", "ဲ", "ဒ", "ဓ", "ဏ္ဏ"), row3Sec
+                listOf("ဗ", "ှ", "ီ", "္", "ွ", "ံ", "ဲ", "ဒ", "ဓ", "ဏ္ဌ"), row3Sec
             )
             rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
                 rowSec(
-                    listOf("ဇ", "ဃ", "ယ", "ဠ", "ဎ", "ဉ", "ဦ", "ဧ"), row4Sec
+                    listOf("ဇ", "ဌ", "ဃ", "ဠ", "ဎ", "ဉ", "ဦ", "ဧ"), row4Sec
                 ) +
                 listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         }
@@ -118,8 +120,26 @@ object Layouts {
     // -------------------------------------------------------------- Symbols
     fun symbols(): List<List<KeyDef>> = listOf(
         row("1234567890"),
-        rowOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/"),
-        listOf(KeyDef("⌗", KeyType.NUMPAD)) + rowOf("*", "\"", "'", ":", ";", "!", "?", ",") +
+        rowOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
+        listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.4f)) +
+            rowOf("*", "\"", "'", ":", ";", "!", "?") +
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
+        listOf(
+            KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
+            KeyDef(",", weight = 0.9f),
+            KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
+            KeyDef("space", KeyType.SPACE, weight = 3.8f),
+            KeyDef(".", weight = 0.9f),
+            KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
+        )
+    )
+
+    /** Second symbols page (Gboard =\\<), MBoard MORE layer. */
+    fun moreSymbols(): List<List<KeyDef>> = listOf(
+        rowOf("~", "`", "±", "•", "√", "π", "÷", "×", "§", "∆"),
+        rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "—"),
+        listOf(KeyDef("?123", KeyType.SYMBOLS, weight = 1.4f)) +
+            rowOf("%", "©", "®", "™", "✓", "\\", "|", "<", ">") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
@@ -154,10 +174,10 @@ object Layouts {
     /** Gboard bottom row: ?123 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
     private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
         KeyDef(if (myLabel) "?၁၂၃" else "?123", KeyType.SYMBOLS, weight = 1.4f),
-        KeyDef(if (myLabel) "၊" else ",", weight = 0.9f),
+        KeyDef(if (myLabel) "၊" else ",", weight = 0.9f, hold = listOf(";", ":", "'")),
         KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
         KeyDef("space", KeyType.SPACE, weight = 3.8f),
-        KeyDef(if (myLabel) "။" else ".", weight = 0.9f),
+        KeyDef(if (myLabel) "။" else ".", weight = 0.9f, hold = if (myLabel) listOf(".", ",", "?", "!", ":", ";") else listOf(",", "?", "!", ":", ";", "@", "#", "/", "&", "%", "+", "\"", "-", "'", "(", ")")),
         KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
     )
 
@@ -168,21 +188,43 @@ object Layouts {
         "t" to listOf("5"), "p" to listOf("0"),
         "z" to listOf("{"), "x" to listOf("}"), "v" to listOf("["),
         "b" to listOf("]"), "m" to listOf("="),
-        "ဩ" to listOf("ဪ"), "ဧ" to listOf("ဿ"), "ာ" to listOf("ါ"),
-        "ိ" to listOf("ီ"), "ု" to listOf("ူ"), "ေ" to listOf("ဲ"),
-        "်" to listOf("္"), "ျ" to listOf("ြ"), "က" to listOf("ဂ"),
-        "ခ" to listOf("ဃ"), "စ" to listOf("ဇ"), "ဆ" to listOf("ဈ"),
-        "တ" to listOf("ဒ"), "ထ" to listOf("ဓ"), "ပ" to listOf("ဗ"),
-        "ဖ" to listOf("ဘ"), "ည" to listOf("ဉ"), "သ" to listOf("ဿ"),
-        "a" to listOf("à", "á", "â", "ä", "ã", "å", "æ"),
-        "e" to listOf("è", "é", "ê", "ë"),
-        "i" to listOf("ì", "í", "î", "ï"),
-        "o" to listOf("ò", "ó", "ô", "ö", "õ", "ø"),
-        "u" to listOf("ù", "ú", "û", "ü"),
-        "c" to listOf("ç", "ć", "č"),
-        "n" to listOf("ñ", "ń"),
-        "s" to listOf("ß", "ś", "š"),
-        "y" to listOf("ý", "ÿ"),
+        // MBoard hold choices: shifted char first (default), then stacked
+        // compounds to slide to. Order follows MBoard KeyboardLegends.
+        "ဈ" to listOf("ဍ", "ဍ္ဍ", "!"), "ဝ" to listOf("ွ", "ကျပ်"),
+        "ဋ" to listOf("ဋ္ဌ", "ဋ္ဋ"), "ုံ" to listOf("င်္", "ိံ"),
+        "ော" to listOf("ေါ", "ော်"), "ဪ" to listOf("ဩ"),
+        "ရ" to listOf("ၒ"), "ဂ" to listOf("ၔ", "ဂ္ဂ", "ဂ္ဃ"),
+        "ဟ" to listOf("ၐ", "ဟ္မ", "ဟ္ဝ"), "၏" to listOf("၏"),
+        "ဆ" to listOf("ဍ", "ဍ္ဍ", "ဍ္ဎ"), "တ" to listOf("ဏ္ဍ", "တ္တ", "တ္ထ"),
+        "န" to listOf("ဣ", "န္တ", "န္တွ", "န္ထ", "န္ဒ", "န္ဓ", "န္န"),
+        "မ" to listOf("၎င်း", "မ္ပ", "မ္ဖ", "မ္ဗ", "မ္ဘ", "မ္မ"),
+        "အ" to listOf("ဤ", "÷", "×"), "ပ" to listOf("၌", "ပ္ပ", "ပ္ဖ"),
+        "က" to listOf("ဥ", "က္က", "က္ခ", "က္လ"),
+        "င" to listOf("၍", "င်္", "င်္က", "င်္ခ", "င်္ဂ", "င်္ဃ"),
+        "သ" to listOf("ဿ", "သ္တ", "သ္န", "သ္မ"),
+        "စ" to listOf("ဏ", "စ္စ", "စ္ဆ", "ဏ္ဋ", "ဏ္ဌ", "ဏ္ဍ", "ဏ္ဏ"),
+        "ေ" to listOf("ဗ", "ဗ္ဗ", "ဗ္ဘ"), "ျ" to listOf("ှ", "ျွ", "ျှ", "ွှ"),
+        "ိ" to listOf("ီ", "ို", "ို့", "ိုး", "ိံ"), "်" to listOf("္", "က်", "င်", "စ်", "ည်", "တ်", "န်", "ပ်", "မ်", "ယ်"),
+        "ါ" to listOf("ွ", "ါ်"), "့" to listOf("ံ", "င့်", "ည့်", "န့်", "မ့်"),
+        "ြ" to listOf("ဲ", "ြွ", "ြှ"), "ု" to listOf("ဒ", "ဒ္ဒ", "ဒ္ဓ", "ဒ္မ"),
+        "ူ" to listOf("ဓ"), "း" to listOf("ဏ္ဌ", "င်း", "ည်း", "ဉ်း", "န်း", "မ်း"),
+        "ဖ" to listOf("ဇ", "ဇ္ဇ", "ဇ္ဈ"), "ထ" to listOf("ဌ", "[", "]"),
+        "ခ" to listOf("ဃ", "{", "}"), "လ" to listOf("ဠ", "လ္လ", "က္လ"),
+        "ဘ" to listOf("ဎ"), "ည" to listOf("ဉ", "ဉ္စ", "ဉ္ဆ", "ဉ္ဇ", "ဉ္ဈ"),
+        "ာ" to listOf("ဦ", ",", "."), "ယ" to listOf("ဧ", "/", "?"),
+        "a" to listOf("à", "á", "â", "ä", "æ", "ã", "å", "ā", "ǎ", "ă", "ą"),
+        "e" to listOf("é", "ē", "ê", "ë", "è", "ě", "ẽ", "ė", "ę"),
+        "i" to listOf("ì", "í", "î", "ï", "ǐ", "ĩ", "ī", "ı", "į"),
+        "o" to listOf("ò", "ó", "ô", "ö", "ǒ", "œ", "ø", "õ", "ō", "ő"),
+        "u" to listOf("ù", "ú", "û", "ü", "ǔ", "ũ", "ū", "ű", "ů", "ų"),
+        "c" to listOf("ç", "ć", "č", "ċ"),
+        "n" to listOf("ñ", "ń", "ņ", "ň"),
+        "s" to listOf("ß", "ş", "ș", "ś", "š"),
+        "y" to listOf("ý", "ŷ", "ÿ"),
+        "d" to listOf("ď", "ð"), "g" to listOf("ğ", "ġ"),
+        "h" to listOf("ħ"), "k" to listOf("ķ"), "l" to listOf("ł", "ľ", "ļ"),
+        "r" to listOf("ř"), "t" to listOf("ț", "ť", "þ"),
+        "w" to listOf("ŵ"), "z" to listOf("ź", "ž", "ż"),
         "1" to listOf("¹", "½", "¡"),
         "2" to listOf("²", "⅔"),
         "3" to listOf("³", "¾"),
@@ -215,5 +257,20 @@ object EmojiData {
         "⚽" to "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🥍 🏏 🪃 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🪂 🏋️ 🤼 🤸".split(" "),
         "💡" to "💡 🔦 🕯️ 🪔 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 ⏰ ⌚ 📟 🔋 🔌 💸 💵 💳 💎 ⚖️ 🔧 🔨".split(" "),
         "❤️" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ☮️ ✝️ ☪️ 🕉️ ☸️ ✡️ 🔯 🕎 ☯️ ☦️ 🛐 ⛎".split(" ")
+    )
+}
+
+/** Offline kaomoji / text stickers (no network source needed). */
+object KaomojiData {
+    val items: List<String> = listOf(
+        "(^_^)", "(^o^)", "(>_<)", "(T_T)", "(-_-)", "(o_o)", "(^_~)", "(¬_¬)",
+        "¯\\_(ツ)_/¯", "(╯°□°)╯︵ ┻━┻", "┬─┬ ノ( ゜-゜ノ)", "(ง'̀-'́)ง",
+        "(•_•)", "(•_•)>⌐■-■", "(⌐■_■)", "ʕ•ᴥ•ʔ", "(=^･ω･^=)", "ฅ^•ﻌ•^ฅ",
+        "(づ｡◕‿‿◕｡)づ", "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "✧･ﾟ: *✧･ﾟ:*", "( ˘ ³˘)♥",
+        "(づ￣ ³￣)づ", "♥‿♥", "(｡♥‿♥｡)", "(╥﹏╥)", "(ಥ﹏ಥ)", "(≧▽≦)",
+        "(⌒‿⌒)", "(＾▽＾)", "(─‿─)", "(◕‿◕)", "(¬‿¬)", "(•‿•)",
+        "ᕦ(ò_óˇ)ᕤ", "ᕙ(⇀‸↼‶)ᕗ", "(ง ื▿ ื)ว", "♪┏(・o･)┛♪", "♬♪♫",
+        "(☞ﾟヮﾟ)☞", "☜(ﾟヮﾟ☜)", "(☞ຈل͜ຈ)☞", "ლ(ಠ益ಠლ)", "(ノಠ益ಠ)ノ",
+        "ಠ_ಠ", "(¬_¬)", "(ಠ_ಠ)", "(•_•)", "٩(◕‿◕)۶", "ヽ(•‿•)ノ"
     )
 }

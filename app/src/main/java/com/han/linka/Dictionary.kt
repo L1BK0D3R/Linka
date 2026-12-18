@@ -27,7 +27,13 @@ object Dictionary {
         "most us great between need large under often hand high place hold free " +
         "real life few north open seem together next white children begin got " +
         "walk example ease paper group always music those both mark book letter " +
-        "until mile river car feet care second enough plain girl usual young ready"
+        "until mile river car feet care second enough plain girl usual young ready " +
+        "birthday welcome congratulations sorry excuse hello goodbye morning evening " +
+        "afternoon tonight weekend holiday travel flight hotel ticket weather raining " +
+        "sunny cloudy hungry thirsty tired sleepy busy meeting schedule calendar " +
+        "address location direction near far left right straight turn stop wait " +
+        "quick slow easy difficult important different beautiful wonderful amazing " +
+        "question answer problem solution idea story picture camera battery charger"
         ).split(" ").distinct()
 
     /**
@@ -87,6 +93,85 @@ object Dictionary {
             }
         }
         return out.toList()
+    }
+
+
+    /** Common next words (small offline bigram table, Gboard-style). */
+    private val nextWords: Map<String, List<String>> = mapOf(
+        "thank" to listOf("you", "you!", "so"), "thanks" to listOf("for", "a", "so"),
+        "good" to listOf("morning", "night", "luck", "job"), "how" to listOf("are", "is", "much", "about"),
+        "i" to listOf("am", "will", "have", "think", "love", "need", "want"),
+        "see" to listOf("you", "it", "the"), "let" to listOf("me", "us", "know"),
+        "happy" to listOf("birthday", "to", "new"), "please" to listOf("let", "send", "wait", "help"),
+        "are" to listOf("you", "we", "they"), "is" to listOf("it", "there", "this"),
+        "the" to listOf("best", "first", "same", "other"), "in" to listOf("the", "a", "my"),
+        "on" to listOf("the", "my", "it"), "of" to listOf("the", "course", "my"),
+        "to" to listOf("the", "be", "you", "me", "do"), "for" to listOf("the", "you", "me", "your"),
+        "you" to listOf("are", "can", "have", "will", "too"), "we" to listOf("are", "can", "will", "have"),
+        "it" to listOf("is", "was", "will"), "this" to listOf("is", "was", "will"),
+        "that" to listOf("is", "was", "sounds"), "what" to listOf("is", "are", "do", "time"),
+        "where" to listOf("are", "is", "do"), "when" to listOf("is", "are", "will", "do"),
+        "will" to listOf("be", "you", "do"), "can" to listOf("you", "i", "we"),
+        "do" to listOf("you", "we", "it"), "have" to listOf("a", "to", "you", "the"),
+        "my" to listOf("name", "friend", "family", "phone"), "your" to listOf("name", "phone", "message"),
+        "very" to listOf("much", "good", "happy"), "so" to listOf("much", "sorry", "happy"),
+        "a" to listOf("lot", "little", "good", "few"), "be" to listOf("there", "careful", "happy"),
+        "မင်္ဂလာပါ" to listOf("ခင်ဗျာ", "ရှင်"), "ကျေးဇူး" to listOf("တင်ပါတယ်", "ပါ"),
+        "နေကောင်း" to listOf("လား", "ပါတယ်"), "ဘယ်" to listOf("မှာလဲ", "လောက်လဲ", "တော့လဲ")
+    )
+
+    fun nextWord(prev: String, learned: List<String>): List<String> {
+        val out = LinkedHashSet<String>()
+        out.addAll(learned)
+        out.addAll(nextWords[prev.lowercase()] ?: emptyList())
+        return out.take(6)
+    }
+
+    private val typoFixes: Map<String, String> = mapOf(
+        "teh" to "the", "adn" to "and", "taht" to "that", "wiht" to "with",
+        "thsi" to "this", "recieve" to "receive", "seperate" to "separate",
+        "occured" to "occurred", "definately" to "definitely", "alot" to "a lot",
+        "dont" to "don't", "cant" to "can't", "wont" to "won't", "isnt" to "isn't",
+        "didnt" to "didn't", "doesnt" to "doesn't", "havent" to "haven't",
+        "couldnt" to "couldn't", "shouldnt" to "shouldn't", "wouldnt" to "wouldn't",
+        "im" to "I'm", "ive" to "I've", "ill" to "I'll", "id" to "I'd",
+        "youre" to "you're", "theyre" to "they're", "thats" to "that's",
+        "whats" to "what's", "lets" to "let's", "i" to "I", "u" to "you",
+        "pls" to "please", "thx" to "thanks", "tmr" to "tomorrow",
+        "becuase" to "because", "freind" to "friend", "goverment" to "government",
+        "langauge" to "language", "keybaord" to "keyboard", "mesage" to "message",
+        "tomorow" to "tomorrow", "yesteday" to "yesterday", "moring" to "morning",
+        "nigth" to "night", "hapy" to "happy", "birhtday" to "birthday"
+    )
+
+    /** Conservative autocorrect: known typos + edit-distance-1 only. */
+    fun autoCorrect(word: String, recent: List<String>): String? {
+        val lower = word.lowercase()
+        if (lower in words || recent.any { it.equals(word, true) }) return null
+        typoFixes[lower]?.let { return matchCase(word, it) }
+        if (lower.length < 4) return null
+        val near = words.filter { editDistance(lower, it) == 1 }
+        return if (near.size == 1) matchCase(word, near[0]) else null
+    }
+
+    /**
+     * Glide typing decode: [path] is the sequence of letters the finger
+     * crossed. Candidates share first/last letter and appear as a
+     * subsequence of the path; ranked by length closeness.
+     */
+    fun glideCandidates(path: String, recent: List<String>, limit: Int = 6): List<String> {
+        val p = path.lowercase().filter { it.isLetter() }
+        if (p.length < 2) return emptyList()
+        fun subseq(word: String): Boolean {
+            var i = 0
+            for (c in p) { if (i < word.length && word[i] == c) i++ }
+            return i == word.length
+        }
+        val pool = (recent + words).distinct()
+        return pool.filter { w ->
+            w.length >= 2 && w.first() == p.first() && w.last() == p.last() && subseq(w)
+        }.sortedWith(compareBy({ kotlin.math.abs(it.length - p.length) }, { -it.length }))
+            .take(limit)
     }
 
     /** Spelling corrections (edit distance 1-2) for a mistyped word. */

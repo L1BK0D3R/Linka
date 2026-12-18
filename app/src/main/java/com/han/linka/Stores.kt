@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** One clipboard-history entry. */
-data class ClipEntry(val text: String, val pinned: Boolean, val time: Long)
+data class ClipEntry(val text: String, val pinned: Boolean, val time: Long, val imageUri: String? = null)
 
 /**
  * Local clipboard history (max 50 entries, pinned first).
@@ -21,8 +21,9 @@ class ClipboardStore(context: Context) {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val text = o.optString("t")
-            if (text.isNotEmpty()) {
-                out.add(ClipEntry(text, o.optBoolean("p"), o.optLong("ts")))
+            val img = o.optString("img").ifEmpty { null }
+            if (text.isNotEmpty() || img != null) {
+                out.add(ClipEntry(text, o.optBoolean("p"), o.optLong("ts"), img))
             }
         }
         return out.sortedWith(
@@ -42,6 +43,11 @@ class ClipboardStore(context: Context) {
         save(next.take(MAX_ENTRIES))
     }
 
+    fun addImage(uri: String) {
+        if (all().any { it.imageUri == uri }) return
+        save((listOf(ClipEntry("", false, System.currentTimeMillis(), uri)) + all()).take(MAX_ENTRIES))
+    }
+
     fun togglePin(text: String) {
         save(all().map { if (it.text == text) it.copy(pinned = !it.pinned) else it })
     }
@@ -53,7 +59,7 @@ class ClipboardStore(context: Context) {
     private fun save(entries: List<ClipEntry>) {
         val arr = JSONArray()
         for (e in entries) {
-            arr.put(JSONObject().put("t", e.text).put("p", e.pinned).put("ts", e.time))
+            arr.put(JSONObject().put("t", e.text).put("p", e.pinned).put("ts", e.time).put("img", e.imageUri ?: ""))
         }
         sp.edit().putString(KEY, arr.toString()).apply()
     }
@@ -134,4 +140,48 @@ class SavedTextStore(context: Context) {
     }
 
     companion object { private const val KEY = "saved_text" }
+}
+
+/** Learned word pairs for next-word suggestions. Local only. */
+class BigramStore(context: Context) {
+    private val sp = context.getSharedPreferences("linka_bigrams", Context.MODE_PRIVATE)
+    fun learn(prev: String, next: String) {
+        val key = prev.lowercase()
+        val cur = nextFor(key).toMutableList()
+        cur.remove(next); cur.add(0, next)
+        val arr = JSONArray(); cur.take(6).forEach { arr.put(it) }
+        sp.edit().putString(key, arr.toString()).apply()
+    }
+    fun nextFor(prev: String): List<String> {
+        val raw = sp.getString(prev.lowercase(), "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        return (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
+    }
+    fun clear() = sp.edit().clear().apply()
+}
+
+/** Recently used emoji, most recent first. */
+class EmojiRecents(context: Context) {
+    private val sp = context.getSharedPreferences("linka_emoji", Context.MODE_PRIVATE)
+    fun all(): List<String> {
+        val raw = sp.getString("recent", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        return (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
+    }
+    fun add(emoji: String) {
+        val next = (listOf(emoji) + all().filter { it != emoji }).take(40)
+        val arr = JSONArray(); next.forEach { arr.put(it) }
+        sp.edit().putString("recent", arr.toString()).apply()
+    }
+}
+
+/** Text shortcuts: type the trigger + Space to expand (Gboard personal dictionary). */
+class ShortcutStore(context: Context) {
+    private val sp = context.getSharedPreferences("linka_shortcuts", Context.MODE_PRIVATE)
+    fun all(): Map<String, String> =
+        sp.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+    fun get(trigger: String): String? = sp.getString(trigger.lowercase(), null)
+    fun put(trigger: String, expansion: String) =
+        sp.edit().putString(trigger.trim().lowercase(), expansion).apply()
+    fun remove(trigger: String) = sp.edit().remove(trigger).apply()
 }

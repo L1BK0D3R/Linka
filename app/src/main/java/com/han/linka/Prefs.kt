@@ -73,6 +73,33 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTO_CAP, true)
         set(v) = sp.edit().putBoolean(KEY_AUTO_CAP, v).apply()
 
+
+    // ---- Gboard/MBoard typing options ----
+    var glideTyping: Boolean
+        get() = sp.getBoolean("glide", true); set(v) = sp.edit().putBoolean("glide", v).apply()
+    var keyPreview: Boolean
+        get() = sp.getBoolean("key_preview", true); set(v) = sp.edit().putBoolean("key_preview", v).apply()
+    var autoCorrect: Boolean
+        get() = sp.getBoolean("autocorrect", true); set(v) = sp.edit().putBoolean("autocorrect", v).apply()
+    var doubleSpacePeriod: Boolean
+        get() = sp.getBoolean("double_space", true); set(v) = sp.edit().putBoolean("double_space", v).apply()
+    var suggestions: Boolean
+        get() = sp.getBoolean("suggestions", true); set(v) = sp.edit().putBoolean("suggestions", v).apply()
+    var keyBorders: Boolean
+        get() = sp.getBoolean("key_borders", true); set(v) = sp.edit().putBoolean("key_borders", v).apply()
+    var doubleTapAlternate: Boolean
+        get() = sp.getBoolean("double_tap_alt", false); set(v) = sp.edit().putBoolean("double_tap_alt", v).apply()
+    /** Long-press delay ms (200..600). */
+    var longPressMs: Int
+        get() = sp.getInt("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v.coerceIn(200, 600)).apply()
+    /** 0 off, 1 left, 2 right. */
+    var oneHanded: Int
+        get() = sp.getInt("one_handed", 0); set(v) = sp.edit().putInt("one_handed", v.coerceIn(0, 2)).apply()
+    /** Theme preset name; "default" follows light/dark + accent. */
+    var themePreset: String
+        get() = sp.getString("theme_preset", "default") ?: "default"
+        set(v) = sp.edit().putString("theme_preset", v).apply()
+
     /** Last used language: "en" or "my". */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"
@@ -130,9 +157,27 @@ data class Palette(
     val onAccent: Int = Color.WHITE
 ) {
     companion object {
-        fun of(prefs: Prefs, context: Context): Palette =
-            // Refined Gboard-like palettes: calm neutrals, one accent.
-            if (prefs.isDark(context)) Palette(
+        fun of(prefs: Prefs, context: Context): Palette {
+            // Named presets (Gboard-style themes); default = light/dark.
+            when (prefs.themePreset) {
+                "ocean" -> return Palette(0xFF0B2239.toInt(), 0xFF173A5E.toInt(), 0xFF102C49.toInt(),
+                    0xFFEAF4FF.toInt(), 0xFF9FC3E8.toInt(), 0xFF38BDF8.toInt(),
+                    0xFF164E7A.toInt(), 0xFFEAF4FF.toInt(), 0xFF24507A.toInt(), true)
+                "forest" -> return Palette(0xFF12271C.toInt(), 0xFF1E4030.toInt(), 0xFF173325.toInt(),
+                    0xFFE9F7EE.toInt(), 0xFFA3C9B2.toInt(), 0xFF34D399.toInt(),
+                    0xFF1F5C40.toInt(), 0xFFE9F7EE.toInt(), 0xFF2A5440.toInt(), true)
+                "sunset" -> return Palette(0xFF2B1A24.toInt(), 0xFF472A3A.toInt(), 0xFF38202E.toInt(),
+                    0xFFFFF1E6.toInt(), 0xFFD9A8B8.toInt(), 0xFFFB923C.toInt(),
+                    0xFF6B3249.toInt(), 0xFFFFF1E6.toInt(), 0xFF5A3A4C.toInt(), true)
+                "rose" -> return Palette(0xFFF9E8EE.toInt(), 0xFFFFFFFF.toInt(), 0xFFF2CFDD.toInt(),
+                    0xFF3A1F2B.toInt(), 0xFF9A6B7D.toInt(), 0xFFDB2777.toInt(),
+                    0xFFF7C9DA.toInt(), 0xFF9D174D.toInt(), 0xFFF0CBD9.toInt(), false)
+                "mono" -> return Palette(0xFF111111.toInt(), 0xFF2A2A2A.toInt(), 0xFF1C1C1C.toInt(),
+                    0xFFF5F5F5.toInt(), 0xFFAAAAAA.toInt(), 0xFFF5F5F5.toInt(),
+                    0xFF3D3D3D.toInt(), 0xFFF5F5F5.toInt(), 0xFF383838.toInt(), true,
+                    onAccent = 0xFF111111.toInt())
+            }
+            return if (prefs.isDark(context)) Palette(
                 background = 0xFF1B1C1F.toInt(),
                 keyBackground = 0xFF34373D.toInt(),
                 specialKeyBackground = 0xFF26282D.toInt(),
@@ -155,6 +200,7 @@ data class Palette(
                 outline = 0xFFD8DEE7.toInt(),
                 dark = false
             )
+        }
 
         /** [fg] at [ratio] over [bg], both opaque. */
         private fun blend(fg: Int, bg: Int, ratio: Float): Int {

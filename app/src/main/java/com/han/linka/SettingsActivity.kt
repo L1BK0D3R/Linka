@@ -118,6 +118,7 @@ class SettingsActivity : Activity() {
         content.addView(appearanceCard())
         content.addView(typingCard())
         content.addView(savedTextCard())
+        content.addView(shortcutsCard())
         content.addView(aiCard())
         content.addView(privacyCard())
 
@@ -212,6 +213,29 @@ class SettingsActivity : Activity() {
             })
         }
         addView(accentRow)
+        addView(body("Theme preset"))
+        val presetRow = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        for ((value, label) in listOf(
+            "default" to "Default", "ocean" to "Ocean", "forest" to "Forest",
+            "sunset" to "Sunset", "rose" to "Rose", "mono" to "Mono"
+        )) {
+            val active = prefs.themePreset == value
+            presetRow.addView(TextView(this@SettingsActivity).apply {
+                this.text = label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (active) Color.WHITE else fg)
+                background = rounded(if (active) prefs.accent else bg, 12)
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                    .apply { setMargins(dp(2), dp(2), dp(2), dp(6)) }
+                setOnClickListener { prefs.themePreset = value; buildUi() }
+            })
+        }
+        addView(presetRow)
+        addView(switchRow("Key borders", prefs.keyBorders) { prefs.keyBorders = it })
         addView(switchRow("Number row (Gboard style)", prefs.numberRow) {
             prefs.numberRow = it
         })
@@ -263,7 +287,34 @@ class SettingsActivity : Activity() {
         addView(switchRow("Auto-capitalize sentences (English)", prefs.autoCapitalize) {
             prefs.autoCapitalize = it
         })
-        addView(body("Hold Space and drag to move the cursor. Hold ?123 for " +
+        addView(switchRow("Glide typing (English)", prefs.glideTyping) { prefs.glideTyping = it })
+        addView(switchRow("Key preview popup", prefs.keyPreview) { prefs.keyPreview = it })
+        addView(switchRow("Auto-correct (English)", prefs.autoCorrect) { prefs.autoCorrect = it })
+        addView(switchRow("Double-space for period", prefs.doubleSpacePeriod) {
+            prefs.doubleSpacePeriod = it
+        })
+        addView(switchRow("Word suggestions", prefs.suggestions) { prefs.suggestions = it })
+        addView(switchRow("Double-tap key for alternate (MBoard)", prefs.doubleTapAlternate) {
+            prefs.doubleTapAlternate = it
+        })
+        val lpLabel = body("Long-press delay: ${prefs.longPressMs} ms")
+        addView(lpLabel)
+        addView(SeekBar(this@SettingsActivity).apply {
+            max = 40 // 200..600 ms
+            progress = (prefs.longPressMs - 200) / 10
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    prefs.longPressMs = 200 + value * 10
+                    lpLabel.text = "Long-press delay: ${prefs.longPressMs} ms"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        })
+        addView(body("Hold a key and slide to choose its secondary / alternate. " +
+            "Glide across English letters to type a word. Quick flick on Space " +
+            "switches language; hold Space and drag moves the cursor. " +
+            "Hold Space and drag to move the cursor. Hold ?123 for " +
             "the number pad (123 / ၁၂၃). Hold , for emoji. Type ေ then a " +
             "consonant and Linka orders it correctly (ကေ). " +
             "Calculator: type 3×4= and tap the result."))
@@ -308,6 +359,49 @@ class SettingsActivity : Activity() {
                 contentDescription = "Delete saved text"
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
                 setOnClickListener { store.remove(entry.text); buildUi() }
+            })
+            addView(row)
+        }
+    }
+
+    private fun shortcutsCard(): View = cardView("Text shortcuts") {
+        val store = ShortcutStore(this@SettingsActivity)
+        addView(body("Type the shortcut then Space to expand it. " +
+            "Example: omw → On my way!"))
+        val trigger = EditText(this@SettingsActivity).apply {
+            hint = "Shortcut (e.g. omw)"
+            setTextColor(fg); setHintTextColor(muted)
+            background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = matchWrap(top = 4)
+        }
+        addView(trigger)
+        val expansion = EditText(this@SettingsActivity).apply {
+            hint = "Expands to…"
+            setTextColor(fg); setHintTextColor(muted)
+            background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = matchWrap(top = 4)
+        }
+        addView(expansion)
+        addView(primaryButton("Add shortcut") {
+            if (trigger.text.isNotBlank() && expansion.text.isNotBlank()) {
+                store.put(trigger.text.toString(), expansion.text.toString())
+            }
+            buildUi()
+        })
+        for ((k, v) in store.all().entries.sortedBy { it.key }) {
+            val row = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = matchWrap(top = 2)
+            }
+            row.addView(body("$k → $v").apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(IconView(this@SettingsActivity, Icon.CLOSE, muted).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                setOnClickListener { store.remove(k); buildUi() }
             })
             addView(row)
         }
