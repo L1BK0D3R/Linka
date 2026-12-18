@@ -79,7 +79,12 @@ class LinkaKeyboardService : InputMethodService() {
 
     private var panel = Panel.KEYBOARD
     private var toolbarExpanded = false
-    private var language = "en" // "en" or "my"
+    private var language = "en" // "en", "my", or "pc" (computer layout)
+    // Computer-layout state: Caps Lock + sticky Ctrl/Alt
+    // (0 = off, 1 = latched for next key, 2 = locked until tapped off).
+    private var capsLock = false
+    private var ctrlState = 0
+    private var altState = 0
     private var symbolsLayer = false
     private var shift = Shift.OFF
     private var lastShiftTap = 0L
@@ -109,7 +114,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var aiHadSelection = false
 
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-        captureClipboard()
+        // A genuine new copy (even of a just-deleted text) is captured;
+        // panel rebuilds / keyboard starts must not resurrect deletions.
+        captureClipboard(fromListener = true)
     }
 
     // ------------------------------------------------------------- lifecycle
@@ -168,7 +175,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun applyOneHandedPadding(view: LinearLayout) {
         val side = (resources.displayMetrics.widthPixels * 0.16f).toInt()
-        when (prefs.oneHanded) {
+        // The PC board needs the full width; one-handed shrink is skipped.
+        when (if (language == "pc") 0 else prefs.oneHanded) {
             1 -> view.setPadding(dp(5), dp(3), side, dp(7))
             2 -> view.setPadding(side, dp(3), dp(5), dp(7))
             else -> view.setPadding(dp(5), dp(3), dp(5), dp(7))
@@ -180,6 +188,8 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         language = prefs.language
+        if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
+        capsLock = false; ctrlState = 0; altState = 0
         panel = Panel.KEYBOARD
         toolbarExpanded = false
         symbolsLayer = false
@@ -202,9 +212,9 @@ class LinkaKeyboardService : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_URI
-        if (klass == InputType.TYPE_CLASS_NUMBER ||
+        if (language != "pc" && (klass == InputType.TYPE_CLASS_NUMBER ||
             klass == InputType.TYPE_CLASS_PHONE ||
-            klass == InputType.TYPE_CLASS_DATETIME) {
+            klass == InputType.TYPE_CLASS_DATETIME)) {
             numpadLayer = true
         }
         if (!incognito()) captureClipboard()
@@ -214,6 +224,7 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         hideOverlay()
         stopBackspaceRepeat()
+        stopPcRepeat()
         if (listening) speechRecognizer?.cancel()
         listening = false
         super.onFinishInputView(finishingInput)
@@ -243,10 +254,25 @@ class LinkaKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
-    private fun panelHeightDp(): Int =
+    private fun pcMode(): Boolean = language == "pc" && prefs.pcLayoutEnabled
+
+    private fun panelHeightDp(): Int {
+        if (pcMode()) {
+            // 6 rows, or 7 with the F1-F12 row. Keys are smaller than the
+            // phone layouts so the full PC board fits portrait, and
+            // shorter still in landscape where vertical space is tight.
+            val rows = if (prefs.pcFunctionRow) 7 else 6
+            val landscape = resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val rowDp = if (landscape) 36
+                else (prefs.keyHeightDp * 0.78f).toInt().coerceIn(40, 48)
+            return rows * rowDp
+        }
         // Myanmar is 4 letter rows + bottom row; English gains its 5th
         // row only with the number-row setting.
-        (prefs.keyHeightDp * if (prefs.numberRow || language == "my") 5.25f else 4.35f).toInt()
+        return (prefs.keyHeightDp *
+            if (prefs.numberRow || language == "my") 5.25f else 4.35f).toInt()
+    }
 
     // --------------------------------------------------------------- toolbar
     /**
@@ -421,6 +447,20 @@ class LinkaKeyboardService : InputMethodService() {
             panel = Panel.EMOJI
             refresh()
         }
+        pill(if (pcMode()) "PC ✓" else "PC", pcMode()) {
+            toolbarExpanded = false
+            if (pcMode()) {
+                language = "en"
+            } else {
+                prefs.pcLayoutEnabled = true
+                language = "pc"
+            }
+            prefs.language = language
+            symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
+            shift = Shift.OFF; capsLock = false; ctrlState = 0; altState = 0
+            panel = Panel.KEYBOARD
+            refresh()
+        }
         return row
     }
 
@@ -463,7 +503,7 @@ class LinkaKeyboardService : InputMethodService() {
     ): View = IconView(this, icon, tint).apply {
         contentDescription = desc
         background = keyBackground(palette.background, 10)
-        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         setOnClickListener { feedback(); onClick() }
     }
 
@@ -500,6 +540,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     // -------------------------------------------------------------- keyboard
     private fun currentRows(): List<List<KeyDef>> = when {
+        pcMode() -> Layouts.computer(
+            shift != Shift.OFF, capsLock, prefs.pcFunctionRow)
         numpadLayer -> Layouts.numpad(numpadMyanmar)
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols()
@@ -519,8 +561,9 @@ class LinkaKeyboardService : InputMethodService() {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
                 )
             }
-            // Gboard insets the 9-key home row by half a key on each side.
-            val inset = rowKeys.size == 9
+            // Gboard insets the 9-key home row by half a key on each side
+            // (never on the PC layout, where every row is full width).
+            val inset = !pcMode() && rowKeys.size == 9
             if (inset) row.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
             })
@@ -547,36 +590,66 @@ class LinkaKeyboardService : InputMethodService() {
         ) "\u00A0" + label else label
     }
 
+    /** Faint colour for secondary hints: muted text at low opacity, so
+     *  the hint reads clearly dimmer than the main label in light/dark. */
+    private fun faintHintColor(): Int {
+        val m = palette.mutedText
+        return Color.argb(128, Color.red(m), Color.green(m), Color.blue(m))
+    }
+
     private fun buildKey(key: KeyDef): View {
+        val pc = pcMode()
         val isSpecial = key.type != KeyType.CHAR
         val label = when {
-            key.type == KeyType.SPACE -> if (language == "my") "မြန်မာ" else "English"
+            key.type == KeyType.SPACE -> when {
+                pc -> "PC"
+                language == "my" -> "မြန်မာ"
+                else -> "English"
+            }
             else -> key.label
         }
+        // Sticky-modifier / toggle states on the PC layout:
+        // latched = soft tint, locked/on = solid accent.
+        val modState = when (key.type) {
+            KeyType.CTRL -> ctrlState
+            KeyType.ALT -> altState
+            KeyType.CAPS_LOCK -> if (capsLock) 2 else 0
+            KeyType.PC_FN -> if (prefs.pcFunctionRow) 1 else 0
+            else -> 0
+        }
         val baseColor = when {
-            key.type == KeyType.ENTER -> palette.accent
+            key.type == KeyType.ENTER && !pc -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.accentContainer
+            modState == 2 -> palette.accent
+            modState == 1 -> palette.accentContainer
             isSpecial -> palette.specialKeyBackground
             !prefs.keyBorders -> palette.background
             else -> palette.keyBackground
         }
         val fgColor = when {
-            key.type == KeyType.ENTER -> palette.onAccent
+            key.type == KeyType.ENTER && !pc -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.onAccentContainer
+            modState == 2 -> palette.onAccent
+            modState == 1 -> palette.onAccentContainer
             else -> palette.keyText
         }
         val params = LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.MATCH_PARENT, key.weight
-        ).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) }
+        ).apply {
+            if (pc) setMargins(dp(1), dp(2), dp(1), dp(2))
+            else setMargins(dp(2), dp(3), dp(2), dp(3))
+        }
 
         // Gboard-style drawn icons for the function keys, text for the rest.
-        val icon = when (key.type) {
-            KeyType.SHIFT -> Icon.SHIFT
-            KeyType.BACKSPACE -> Icon.BACKSPACE
-            KeyType.SWITCH_LANG -> Icon.GLOBE
-            KeyType.ENTER -> Icon.ENTER
+        // PC keys keep their text legends (Shift / Enter / ⌫), globe aside.
+        val icon = when {
+            pc && key.type != KeyType.SWITCH_LANG -> null
+            key.type == KeyType.SHIFT -> Icon.SHIFT
+            key.type == KeyType.BACKSPACE -> Icon.BACKSPACE
+            key.type == KeyType.SWITCH_LANG -> Icon.GLOBE
+            key.type == KeyType.ENTER -> Icon.ENTER
             else -> null
         }
         val view: View = if (icon != null) {
@@ -598,16 +671,26 @@ class LinkaKeyboardService : InputMethodService() {
                 val labelScale = (if (language == "my") prefs.labelSizeMy
                     else prefs.labelSizeEn) / 100f
                 textSize = when {
+                    pc && key.type == KeyType.SPACE -> 12f
+                    pc && label.length == 1 -> 15f
+                    pc && label.length == 2 -> 12f
+                    pc && label.length == 3 -> 11f
+                    pc -> 10f
                     key.type == KeyType.SPACE -> 12.5f
                     label.length > 2 -> 14f * labelScale
                     else -> 18f * labelScale
+                }
+                if (pc) {
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(1), 0, dp(1), 0)
                 }
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 if (key.type == KeyType.SPACE) letterSpacing = 0.04f
                 setTextColor(fgColor)
             }
         }
-        view.background = keyBackground(baseColor, 8)
+        view.background = keyBackground(baseColor, if (pc) 6 else 8)
         view.elevation = dp(1).toFloat()
         view.layoutParams = params
         val secondary = key.secondary
@@ -616,8 +699,9 @@ class LinkaKeyboardService : InputMethodService() {
             keyViews.add(view to key)
             return view
         }
-        // Secondary hint, small at the key's top-right like Gboard;
-        // long-press inserts it (see alternatesFor).
+        // Secondary hint, small and faint at the key's top-right like
+        // Gboard; long-press inserts it (see alternatesFor). On the PC
+        // layout it is the key's other legend (e.g. ! on the 1 key).
         val frame = FrameLayout(this)
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -625,13 +709,15 @@ class LinkaKeyboardService : InputMethodService() {
         frame.addView(view)
         frame.addView(TextView(this).apply {
             text = secondary
-            textSize = 10f
-            setTextColor(palette.mutedText)
+            textSize = if (pc) 8.5f else 9.5f
+            // Clearly faint vs the main label, light and dark alike.
+            setTextColor(faintHintColor())
+            isSingleLine = true
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { setMargins(0, dp(2), dp(5), 0) }
+            ).apply { setMargins(0, dp(1), if (pc) dp(3) else dp(5), 0) }
         })
         frame.layoutParams = params
         attachKeyHandlers(frame, key)
@@ -660,7 +746,14 @@ class LinkaKeyboardService : InputMethodService() {
 
         val longPressRunnable = Runnable {
             longPressed = true
-            when (key.type) {
+            if (pcMode() && key.type in listOf(
+                    KeyType.CHAR, KeyType.FUNCTION, KeyType.ENTER, KeyType.BACKSPACE)) {
+                // PC keys repeat while held (arrows, letters, Del row…),
+                // like a real keyboard. Modifiers/Caps/Fn/globe don't.
+                feedback()
+                pcRepeatAction(key)
+                startPcRepeat(key)
+            } else when (key.type) {
                 KeyType.BACKSPACE -> startBackspaceRepeat()
                 KeyType.SPACE -> switchLanguage()
                 KeyType.SYMBOLS -> {
@@ -699,7 +792,12 @@ class LinkaKeyboardService : InputMethodService() {
                     if (prefs.keyPreview && key.type == KeyType.CHAR) {
                         showKeyPreview(view, key.output)
                     }
-                    if (key.type == KeyType.BACKSPACE) { feedback(); deleteOne() }
+                    if (key.type == KeyType.BACKSPACE) {
+                        feedback()
+                        // Ctrl/Alt+Backspace goes out as a KeyEvent on
+                        // release instead of a plain delete.
+                        if (!(pcMode() && (ctrlState > 0 || altState > 0))) deleteOne()
+                    }
                     handler.postDelayed(longPressRunnable, prefs.longPressMs.toLong())
                     true
                 }
@@ -781,10 +879,18 @@ class LinkaKeyboardService : InputMethodService() {
                             }
                         }
                         gliding -> finishGlide(glidePath.toString())
-                        longPressed -> { /* action already fired */ }
+                        longPressed -> {
+                            // PC hold-repeat already fired; consume the
+                            // latched modifiers/shift once, on release.
+                            if (pcMode()) consumePcLatch()
+                        }
                         key.type == KeyType.BACKSPACE -> {
                             stopBackspaceRepeat()
-                            if (dx < -dp(40)) { feedback(); deleteWord() }
+                            if (dx < -dp(40) && !pcMode()) {
+                                feedback(); deleteWord()
+                            } else if (pcMode() && (ctrlState > 0 || altState > 0)) {
+                                onKey(key)
+                            }
                         }
                         key.type == KeyType.SPACE && !swipeConsumed &&
                             kotlin.math.abs(dx) > dp(56) && heldMs < 350 -> {
@@ -797,7 +903,7 @@ class LinkaKeyboardService : InputMethodService() {
                             val now = System.currentTimeMillis()
                             val alts = if (key.type == KeyType.CHAR) alternatesFor(key)
                                 else emptyList()
-                            if (prefs.doubleTapAlternate && alts.isNotEmpty() &&
+                            if (!pcMode() && prefs.doubleTapAlternate && alts.isNotEmpty() &&
                                 lastTapOutput == key.output && now - lastTapAt < 320) {
                                 deleteOne()
                                 commitChar(alts[0])
@@ -810,6 +916,7 @@ class LinkaKeyboardService : InputMethodService() {
                         }
                     }
                     if (key.type == KeyType.BACKSPACE) stopBackspaceRepeat()
+                    stopPcRepeat()
                     altViews = emptyList(); altValues = emptyList()
                     trail = null
                     hideOverlay()
@@ -977,8 +1084,44 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.CHAR -> {
                 quickPasteText = null
                 undoInsert = null
-                commitChar(key.output)
-                afterCharCommitted()
+                if (pcMode()) {
+                    // Ctrl/Alt held: real KeyEvent (Ctrl+C in terminals);
+                    // otherwise commit the legend as text. No autocorrect,
+                    // auto-capitalize or Myanmar reordering on the PC board.
+                    if ((ctrlState > 0 || altState > 0) && key.keyCode != 0) {
+                        sendPcKeyEvent(key.keyCode)
+                    } else {
+                        commit(key.output)
+                    }
+                    consumePcLatch()
+                    updateSuggestionsSoon()
+                } else {
+                    commitChar(key.output)
+                    afterCharCommitted()
+                }
+            }
+            KeyType.FUNCTION -> {
+                // Esc / Tab / F1-F12 / arrows / Home / End / PgUp / PgDn /
+                // Del: always real KeyEvents with the modifier meta state.
+                if (key.keyCode != 0) sendPcKeyEvent(key.keyCode)
+                consumePcLatch()
+                updateSuggestionsSoon()
+            }
+            KeyType.CTRL -> {
+                ctrlState = (ctrlState + 1) % 3 // off -> latch -> lock -> off
+                showPanel(Panel.KEYBOARD); updateSuggestionsSoon()
+            }
+            KeyType.ALT -> {
+                altState = (altState + 1) % 3
+                showPanel(Panel.KEYBOARD); updateSuggestionsSoon()
+            }
+            KeyType.CAPS_LOCK -> {
+                capsLock = !capsLock
+                showPanel(Panel.KEYBOARD); updateSuggestionsSoon()
+            }
+            KeyType.PC_FN -> {
+                prefs.pcFunctionRow = !prefs.pcFunctionRow
+                refresh() // keyboard height changes with the F-row
             }
             KeyType.NUMPAD -> {
                 numpadLayer = true
@@ -989,8 +1132,23 @@ class LinkaKeyboardService : InputMethodService() {
                 numpadMyanmar = !numpadMyanmar
                 showPanel(Panel.KEYBOARD)
             }
-            KeyType.SPACE -> handleSpace()
+            KeyType.SPACE -> {
+                if (pcMode()) {
+                    if (ctrlState > 0 || altState > 0) {
+                        sendPcKeyEvent(KeyEvent.KEYCODE_SPACE)
+                    } else commit(" ")
+                    consumePcLatch()
+                    updateSuggestionsSoon()
+                } else handleSpace()
+            }
             KeyType.ENTER -> {
+                if (pcMode() && (ctrlState > 0 || altState > 0)) {
+                    sendPcKeyEvent(KeyEvent.KEYCODE_ENTER)
+                    consumePcLatch()
+                    updateSuggestionsSoon()
+                    return
+                }
+                if (pcMode()) consumePcLatch()
                 learnCurrentWord()
                 val action = currentInputEditorInfo?.imeOptions
                     ?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
@@ -1000,16 +1158,27 @@ class LinkaKeyboardService : InputMethodService() {
                 if (!sent) commit("\n")
                 updateSuggestionsSoon()
             }
-            KeyType.BACKSPACE -> deleteOne()
+            KeyType.BACKSPACE -> {
+                if (pcMode() && (ctrlState > 0 || altState > 0)) {
+                    sendPcKeyEvent(KeyEvent.KEYCODE_DEL)
+                    consumePcLatch()
+                    updateSuggestionsSoon()
+                } else deleteOne()
+            }
             KeyType.SHIFT -> {
-                val now = System.currentTimeMillis()
-                shift = when {
-                    shift == Shift.CAPS -> Shift.OFF
-                    shift == Shift.ONCE && now - lastShiftTap < 350 -> Shift.CAPS
-                    shift == Shift.ONCE -> Shift.OFF
-                    else -> Shift.ONCE
+                if (pcMode()) {
+                    // PC Shift is a one-shot latch; Caps is its own key.
+                    shift = if (shift == Shift.ONCE) Shift.OFF else Shift.ONCE
+                } else {
+                    val now = System.currentTimeMillis()
+                    shift = when {
+                        shift == Shift.CAPS -> Shift.OFF
+                        shift == Shift.ONCE && now - lastShiftTap < 350 -> Shift.CAPS
+                        shift == Shift.ONCE -> Shift.OFF
+                        else -> Shift.ONCE
+                    }
+                    lastShiftTap = now
                 }
-                lastShiftTap = now
                 showPanel(Panel.KEYBOARD)
             }
             KeyType.SWITCH_LANG -> switchLanguage()
@@ -1099,13 +1268,98 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun switchLanguage() {
-        language = if (language == "my") "en" else "my"
+        // Globe key / long-press Space / Space flick cycle:
+        // English -> မြန်မာ -> Computer (PC) -> English …
+        language = when (language) {
+            "en" -> "my"
+            "my" -> if (prefs.pcLayoutEnabled) "pc" else "en"
+            else -> "en"
+        }
         prefs.language = language
         symbolsLayer = false
         numpadLayer = false
+        moreSymbolsLayer = false
         shift = Shift.OFF
+        capsLock = false; ctrlState = 0; altState = 0
         panel = Panel.KEYBOARD
         refresh()
+    }
+
+    // -------------------------------------------------- computer layout
+    /** Meta state for PC KeyEvents from the sticky modifiers. */
+    private fun pcMetaState(): Int {
+        var meta = 0
+        if (ctrlState > 0) meta = meta or KeyEvent.META_CTRL_ON or
+            KeyEvent.META_CTRL_LEFT_ON
+        if (altState > 0) meta = meta or KeyEvent.META_ALT_ON or
+            KeyEvent.META_ALT_LEFT_ON
+        if (shift != Shift.OFF) meta = meta or KeyEvent.META_SHIFT_ON or
+            KeyEvent.META_SHIFT_LEFT_ON
+        if (capsLock) meta = meta or KeyEvent.META_CAPS_LOCK_ON
+        return meta
+    }
+
+    /** Sends a real key down/up pair, so terminal/remote apps see
+     *  Tab, Esc, arrows, F-keys and Ctrl/Alt combos as hardware keys. */
+    private fun sendPcKeyEvent(code: Int) {
+        val ic = currentInputConnection ?: return
+        val now = System.currentTimeMillis()
+        val meta = pcMetaState()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+    }
+
+    /** After a key uses them, latched (not locked) Ctrl/Alt and the
+     *  one-shot Shift turn off and the board redraws its legends. */
+    private fun consumePcLatch() {
+        var changed = false
+        if (ctrlState == 1) { ctrlState = 0; changed = true }
+        if (altState == 1) { altState = 0; changed = true }
+        if (shift == Shift.ONCE) { shift = Shift.OFF; changed = true }
+        if (changed && panel == Panel.KEYBOARD) showPanel(Panel.KEYBOARD)
+    }
+
+    private var pcRepeatKey: KeyDef? = null
+    private val pcRepeatRunnable = object : Runnable {
+        override fun run() {
+            val key = pcRepeatKey ?: return
+            pcRepeatAction(key)
+            handler.postDelayed(this, 70)
+        }
+    }
+
+    private fun startPcRepeat(key: KeyDef) {
+        pcRepeatKey = key
+        handler.postDelayed(pcRepeatRunnable, 70)
+    }
+
+    private fun stopPcRepeat() {
+        pcRepeatKey = null
+        handler.removeCallbacks(pcRepeatRunnable)
+    }
+
+    /** One repeat tick while a PC key is held. Does not consume the
+     *  latch — that happens once, when the finger lifts. */
+    private fun pcRepeatAction(key: KeyDef) {
+        when (key.type) {
+            KeyType.CHAR -> {
+                if ((ctrlState > 0 || altState > 0) && key.keyCode != 0) {
+                    sendPcKeyEvent(key.keyCode)
+                } else commit(key.output)
+            }
+            KeyType.FUNCTION -> if (key.keyCode != 0) sendPcKeyEvent(key.keyCode)
+            KeyType.ENTER -> {
+                if (ctrlState > 0 || altState > 0) {
+                    sendPcKeyEvent(KeyEvent.KEYCODE_ENTER)
+                } else commit("\n")
+            }
+            KeyType.BACKSPACE -> {
+                if (ctrlState > 0 || altState > 0) {
+                    sendPcKeyEvent(KeyEvent.KEYCODE_DEL)
+                } else deleteOne()
+            }
+            else -> {}
+        }
     }
 
     // ------------------------------------------------------------ text input
@@ -1250,6 +1504,38 @@ class LinkaKeyboardService : InputMethodService() {
             bar.addView(TextView(this).apply {
                 text = "🎤 $voicePartial"
                 textSize = 14f; setTextColor(palette.mutedText)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(8), 0)
+            })
+            return
+        }
+        if (pcMode()) {
+            // Status/toggle chips instead of word suggestions on the PC
+            // board: modifier state is always visible, Fn/Caps one tap away.
+            fun stateChip(label: String, state: Int, action: () -> Unit) {
+                bar.addView(chip(
+                    label + when (state) { 1 -> " •"; 2 -> " ✓"; else -> "" }
+                ) { action() })
+            }
+            stateChip("Ctrl", ctrlState) {
+                ctrlState = (ctrlState + 1) % 3
+                showPanel(Panel.KEYBOARD); updateSuggestions()
+            }
+            stateChip("Alt", altState) {
+                altState = (altState + 1) % 3
+                showPanel(Panel.KEYBOARD); updateSuggestions()
+            }
+            stateChip("Caps", if (capsLock) 2 else 0) {
+                capsLock = !capsLock
+                showPanel(Panel.KEYBOARD); updateSuggestions()
+            }
+            stateChip("F1–F12", if (prefs.pcFunctionRow) 2 else 0) {
+                prefs.pcFunctionRow = !prefs.pcFunctionRow
+                refresh()
+            }
+            bar.addView(TextView(this).apply {
+                text = "Computer layout · 🌐 switches EN / မြန်မာ / PC"
+                textSize = 12.5f; setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), 0, dp(8), 0)
             })
@@ -1412,12 +1698,13 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // -------------------------------------------------------------- clipboard
-    private fun captureClipboard() {
+    private fun captureClipboard(fromListener: Boolean = false) {
         if (incognito()) return
         try {
             val cm = getSystemService(ClipboardManager::class.java) ?: return
             val clip = cm.primaryClip ?: return
             if (clip.itemCount == 0) return
+            if (fromListener) clipboardStore.clearSuppression()
             // Respect the sensitive-content flag (password managers set it).
             if (Build.VERSION.SDK_INT >= 33) {
                 val sensitive = clip.description.extras
@@ -1427,10 +1714,16 @@ class LinkaKeyboardService : InputMethodService() {
             // Image clipboard (Gboard): keep the URI, insert via commitContent.
             val uri = clip.getItemAt(0).uri
             if (uri != null && clip.description.hasMimeType("image/*")) {
+                if (uri.toString() == clipboardStore.suppressedImage()) return
+                clipboardStore.clearSuppression()
                 clipboardStore.addImage(uri.toString())
                 return
             }
             val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+            // Skip the clip the user just deleted/cleared; it is still the
+            // system clipboard, so without this it reappears immediately.
+            if (text.trim() == clipboardStore.suppressedText()) return
+            clipboardStore.clearSuppression()
             val isNew = clipboardStore.all().firstOrNull()?.text != text.trim()
             clipboardStore.add(text)
             if (isNew && prefs.quickPaste && text.isNotBlank()) {
@@ -1488,15 +1781,57 @@ class LinkaKeyboardService : InputMethodService() {
             setOnClickListener { feedback(); onClick() }
         }
 
+    /** True when [entry] is what the system clipboard currently holds. */
+    private fun isCurrentClip(entry: ClipEntry): Boolean = try {
+        val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+        if (clip == null || clip.itemCount == 0) false
+        else if (entry.imageUri != null) {
+            clip.getItemAt(0).uri?.toString() == entry.imageUri
+        } else {
+            clip.getItemAt(0).coerceToText(this)?.toString()?.trim() == entry.text
+        }
+    } catch (e: Exception) { false }
+
+    /** Stops the current system clip being re-captured after a clear. */
+    private fun suppressCurrentClip() {
+        try {
+            val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+                ?: return
+            if (clip.itemCount == 0) return
+            val uri = clip.getItemAt(0).uri
+            if (uri != null && clip.description.hasMimeType("image/*")) {
+                clipboardStore.suppress(null, uri.toString())
+            } else {
+                val text = clip.getItemAt(0).coerceToText(this)?.toString()
+                if (!text.isNullOrBlank()) clipboardStore.suppress(text, null)
+            }
+            if (quickPasteText?.trim() ==
+                clipboardStore.suppressedText()) quickPasteText = null
+        } catch (e: Exception) { /* clipboard restricted; nothing to do */ }
+    }
+
     private fun buildClipboardPanel(): View {
         captureClipboard()
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("Clipboard", Icon.CLIPBOARD, "Clear") {
-            clipboardStore.clearUnpinned()
+        val entries = clipboardStore.all()
+        val hasUnpinned = entries.any { !it.pinned }
+        // Clear removes unpinned first (pinned are kept, Gboard-style);
+        // when only pinned remain the same button clears those too, so
+        // the history can always be emptied completely.
+        container.addView(panelHeader(
+            "Clipboard", Icon.CLIPBOARD,
+            when {
+                entries.isEmpty() -> null
+                hasUnpinned -> "Clear"
+                else -> "Clear pinned"
+            }
+        ) {
+            suppressCurrentClip()
+            if (hasUnpinned) clipboardStore.clearUnpinned()
+            else clipboardStore.clearAll()
             showPanel(Panel.CLIPBOARD)
         })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val entries = clipboardStore.all()
         if (entries.isEmpty()) {
             list.addView(TextView(this).apply {
                 text = "Copied text will appear here. Tap an entry to paste it."
@@ -1545,19 +1880,27 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             })
             }
-            row.addView(iconButton(Icon.BOOKMARK, "Save text") {
-                savedStore.add(entry.text)
-                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-            })
+            if (entry.imageUri == null) {
+                row.addView(iconButton(Icon.BOOKMARK, "Save text") {
+                    savedStore.add(entry.text)
+                    Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+                })
+            }
             row.addView(iconButton(
                 Icon.PIN, if (entry.pinned) "Unpin" else "Pin",
                 if (entry.pinned) palette.accent else palette.mutedText
             ) {
-                clipboardStore.togglePin(entry.text)
+                clipboardStore.togglePinEntry(entry)
                 showPanel(Panel.CLIPBOARD)
             })
             row.addView(iconButton(Icon.CLOSE, "Delete") {
-                clipboardStore.remove(entry.text)
+                // If this is still the system clipboard, suppress it so
+                // the panel rebuild does not re-capture and resurrect it.
+                if (isCurrentClip(entry)) {
+                    clipboardStore.suppress(entry.text, entry.imageUri)
+                    if (quickPasteText?.trim() == entry.text) quickPasteText = null
+                }
+                clipboardStore.removeEntry(entry)
                 showPanel(Panel.CLIPBOARD)
             })
             list.addView(row)

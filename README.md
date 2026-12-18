@@ -9,8 +9,19 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.8)
+## Features (v1.9)
 
+- **Computer (PC) layout (v1.9)** — full PC QWERTY in the globe-key cycle
+  (EN → မြန်မာ → PC, also ⋯ menu → PC, toggle in Settings → Appearance):
+  F1–F12 row (Fn key / Settings toggles it), number row with shifted
+  symbols, Tab, Caps Lock, sticky Ctrl/Alt (tap = latch for next key,
+  tap again = lock, again = off), Esc, arrows, Home/End/PgUp/PgDn, Del,
+  punctuation with Shift, hold-to-repeat. Tab/Esc/arrows/F-keys and
+  Ctrl/Alt combos go out as real `KeyEvent`s with meta state, so
+  terminal/remote-desktop apps see hardware keys. Smaller keys fit
+  portrait; landscape rows are shorter. Secondary legends (e.g. `!` on
+  `1`) show as a small faint hint at the key's top-right — same faint
+  hint style on the English and Myanmar layouts.
 - **Layouts (Gboard-style)** — English QWERTY and Myanmar in the
   Gboard/Bagan arrangement (ဆ တ န မ အ ပ က င သ စ …), optional number row,
   Gboard bottom row (?123 , 🌐 space . ⏎; Myanmar ၊ / ။), shift layer for
@@ -19,7 +30,9 @@ Gemini AI actions.
 - **Suggestions** — strip above the keys: built-in English dictionary prefix
   matches plus your recent words (learned locally); tap to insert.
 - **Clipboard manager** — 📋 panel with history (max 50), tap to paste,
-  pin 📌, delete, clear unpinned. Entries other apps flag as sensitive
+  pin 📌, delete, clear (unpinned first, then pinned). Deleting the entry
+  that is still the system clipboard no longer resurrects it on panel
+  rebuild (v1.9 fix). Entries other apps flag as sensitive
   (e.g. password managers) are not stored.
 - **Emoji** — 😀 panel with 8 categories.
 - **Themes** — light / dark / follow-system, 6 accent colors, adjustable key

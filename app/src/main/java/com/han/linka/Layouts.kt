@@ -1,7 +1,17 @@
 package com.han.linka
 
+import android.view.KeyEvent
+
 enum class KeyType {
-    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, MORE_SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG
+    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, MORE_SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG,
+    /** PC layout: sends a real KeyEvent ([KeyDef.keyCode]) with modifiers. */
+    FUNCTION,
+    /** PC layout: sticky Ctrl / Alt modifier keys. */
+    CTRL, ALT,
+    /** PC layout: Caps Lock toggle. */
+    CAPS_LOCK,
+    /** PC layout: toggles the F1-F12 function row. */
+    PC_FN
 }
 
 /**
@@ -16,7 +26,10 @@ data class KeyDef(
     /** Small hint at the key's top-right; long-press inserts it. */
     val secondary: String? = null,
     /** Extra long-press choices (MBoard compounds / accents), after secondary. */
-    val hold: List<String> = emptyList()
+    val hold: List<String> = emptyList(),
+    /** Android keycode for PC-layout keys (0 = none). Lets Ctrl+C, Tab,
+     *  Esc, arrows etc. go out as real KeyEvents for terminal/remote apps. */
+    val keyCode: Int = 0
 )
 
 object Layouts {
@@ -114,6 +127,98 @@ object Layouts {
                 listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         }
         rows += bottomRow(myLabel = true)
+        return rows
+    }
+
+
+    // ------------------------------------------------------- Computer (PC)
+    /**
+     * Full PC QWERTY layout (like Hacker's Keyboard): optional F1-F12 row,
+     * number row with shifted symbols, Tab, Caps Lock, Ctrl/Alt, Esc,
+     * arrows, Home/End/PgUp/PgDn and Del.
+     * Dual-legend keys show the other legend as a faint secondary hint
+     * (top-right); [shifted] swaps which legend is the main label.
+     * Letters honour Caps XOR Shift, symbols honour Shift only, as on a PC.
+     * Every key carries its Android keycode so the service can send real
+     * KeyEvents (with Ctrl/Alt/Shift meta) instead of committed text.
+     */
+    fun computer(shifted: Boolean, caps: Boolean, functionRow: Boolean): List<List<KeyDef>> {
+        fun dual(base: String, shiftChar: String, code: Int, weight: Float = 1f) =
+            if (shifted) KeyDef(shiftChar, output = shiftChar, weight = weight,
+                secondary = base, keyCode = code)
+            else KeyDef(base, output = base, weight = weight,
+                secondary = shiftChar, keyCode = code)
+        fun fn(label: String, code: Int, weight: Float = 1f) =
+            KeyDef(label, KeyType.FUNCTION, weight = weight, keyCode = code)
+        fun letter(c: Char): KeyDef {
+            val upper = caps xor shifted
+            val ch = if (upper) c.uppercaseChar() else c
+            return KeyDef(ch.toString(), output = ch.toString(),
+                keyCode = KeyEvent.KEYCODE_A + (c - 'a'))
+        }
+        fun letters(s: String) = s.map { letter(it) }
+
+        val rows = mutableListOf<List<KeyDef>>()
+        if (functionRow) {
+            rows += listOf(fn("Esc", KeyEvent.KEYCODE_ESCAPE, 1.2f)) +
+                (1..12).map { fn("F$it", KeyEvent.KEYCODE_F1 + (it - 1)) } +
+                listOf(fn("Del", KeyEvent.KEYCODE_FORWARD_DEL, 1.2f))
+        }
+        rows += listOf(
+            dual("`", "~", KeyEvent.KEYCODE_GRAVE),
+            dual("1", "!", KeyEvent.KEYCODE_1), dual("2", "@", KeyEvent.KEYCODE_2),
+            dual("3", "#", KeyEvent.KEYCODE_3), dual("4", "$", KeyEvent.KEYCODE_4),
+            dual("5", "%", KeyEvent.KEYCODE_5), dual("6", "^", KeyEvent.KEYCODE_6),
+            dual("7", "&", KeyEvent.KEYCODE_7), dual("8", "*", KeyEvent.KEYCODE_8),
+            dual("9", "(", KeyEvent.KEYCODE_9), dual("0", ")", KeyEvent.KEYCODE_0),
+            dual("-", "_", KeyEvent.KEYCODE_MINUS),
+            dual("=", "+", KeyEvent.KEYCODE_EQUALS),
+            KeyDef("⌫", KeyType.BACKSPACE, weight = 1.6f, keyCode = KeyEvent.KEYCODE_DEL)
+        )
+        rows += listOf(fn("Tab", KeyEvent.KEYCODE_TAB, 1.5f)) +
+            letters("qwertyuiop") +
+            listOf(
+                dual("[", "{", KeyEvent.KEYCODE_LEFT_BRACKET),
+                dual("]", "}", KeyEvent.KEYCODE_RIGHT_BRACKET),
+                dual("\\", "|", KeyEvent.KEYCODE_BACKSLASH, 1.5f)
+            )
+        rows += listOf(KeyDef("Caps", KeyType.CAPS_LOCK, weight = 1.7f,
+                keyCode = KeyEvent.KEYCODE_CAPS_LOCK)) +
+            letters("asdfghjkl") +
+            listOf(
+                dual(";", ":", KeyEvent.KEYCODE_SEMICOLON),
+                dual("'", "\"", KeyEvent.KEYCODE_APOSTROPHE),
+                KeyDef("Enter", KeyType.ENTER, weight = 2.0f,
+                    keyCode = KeyEvent.KEYCODE_ENTER)
+            )
+        rows += listOf(KeyDef("Shift", KeyType.SHIFT, weight = 1.9f,
+                keyCode = KeyEvent.KEYCODE_SHIFT_LEFT)) +
+            letters("zxcvbnm") +
+            listOf(
+                dual(",", "<", KeyEvent.KEYCODE_COMMA),
+                dual(".", ">", KeyEvent.KEYCODE_PERIOD),
+                dual("/", "?", KeyEvent.KEYCODE_SLASH),
+                KeyDef("Shift", KeyType.SHIFT, weight = 1.3f,
+                    keyCode = KeyEvent.KEYCODE_SHIFT_RIGHT),
+                fn("↑", KeyEvent.KEYCODE_DPAD_UP)
+            )
+        rows += listOf(
+            KeyDef("Ctrl", KeyType.CTRL, weight = 1.25f,
+                keyCode = KeyEvent.KEYCODE_CTRL_LEFT),
+            KeyDef("Alt", KeyType.ALT, weight = 1.25f,
+                keyCode = KeyEvent.KEYCODE_ALT_LEFT),
+            KeyDef("Fn", KeyType.PC_FN, weight = 1.0f, secondary = "F1"),
+            KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
+            KeyDef("space", KeyType.SPACE, weight = 3.4f,
+                keyCode = KeyEvent.KEYCODE_SPACE),
+            fn("Home", KeyEvent.KEYCODE_MOVE_HOME),
+            fn("End", KeyEvent.KEYCODE_MOVE_END),
+            fn("PgUp", KeyEvent.KEYCODE_PAGE_UP),
+            fn("PgDn", KeyEvent.KEYCODE_PAGE_DOWN),
+            fn("←", KeyEvent.KEYCODE_DPAD_LEFT),
+            fn("↓", KeyEvent.KEYCODE_DPAD_DOWN),
+            fn("→", KeyEvent.KEYCODE_DPAD_RIGHT)
+        )
         return rows
     }
 

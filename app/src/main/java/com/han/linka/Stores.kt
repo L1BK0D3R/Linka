@@ -52,9 +52,42 @@ class ClipboardStore(context: Context) {
         save(all().map { if (it.text == text) it.copy(pinned = !it.pinned) else it })
     }
 
+    /** Pin/unpin one exact entry (image entries all share empty text,
+     *  so text alone cannot identify them). */
+    fun togglePinEntry(entry: ClipEntry) = save(all().map {
+        if (it.text == entry.text && it.imageUri == entry.imageUri &&
+            it.time == entry.time) it.copy(pinned = !it.pinned) else it
+    })
+
     fun remove(text: String) = save(all().filter { it.text != text })
 
+    /** Deletes one exact entry, pinned or not. */
+    fun removeEntry(entry: ClipEntry) = save(all().filterNot {
+        it.text == entry.text && it.imageUri == entry.imageUri &&
+            it.time == entry.time
+    })
+
     fun clearUnpinned() = save(all().filter { it.pinned })
+
+    fun clearAll() = save(emptyList())
+
+    // --- Deleted-current-clip suppression ---------------------------------
+    // Deleting (or clearing) the entry that is still the system clipboard
+    // used to resurrect it instantly: rebuilding the panel re-captures the
+    // current clip. Remember what was deleted so capture skips it until
+    // the clipboard actually changes (or the user copies it again, which
+    // arrives via the clipboard listener and clears the suppression).
+    fun suppressedText(): String? = sp.getString(KEY_SUPPRESSED_TEXT, null)
+    fun suppressedImage(): String? = sp.getString(KEY_SUPPRESSED_IMG, null)
+    fun suppress(text: String?, imageUri: String?) {
+        sp.edit()
+            .putString(KEY_SUPPRESSED_TEXT, text?.trim()?.ifEmpty { null })
+            .putString(KEY_SUPPRESSED_IMG, imageUri)
+            .apply()
+    }
+    fun clearSuppression() {
+        sp.edit().remove(KEY_SUPPRESSED_TEXT).remove(KEY_SUPPRESSED_IMG).apply()
+    }
 
     private fun save(entries: List<ClipEntry>) {
         val arr = JSONArray()
@@ -66,6 +99,8 @@ class ClipboardStore(context: Context) {
 
     companion object {
         private const val KEY = "clips"
+        private const val KEY_SUPPRESSED_TEXT = "suppressed_text"
+        private const val KEY_SUPPRESSED_IMG = "suppressed_img"
         private const val MAX_ENTRIES = 50
     }
 }

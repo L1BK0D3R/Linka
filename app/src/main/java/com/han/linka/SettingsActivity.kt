@@ -106,7 +106,7 @@ class SettingsActivity : Activity() {
                 setTextColor(fg)
             })
             addView(TextView(this@SettingsActivity).apply {
-                this.text = "English + မြန်မာ keyboard · v1.3"
+                this.text = "English + မြန်မာ + Computer keyboard · v1.9"
                 textSize = 13f
                 setTextColor(muted)
             })
@@ -142,7 +142,7 @@ class SettingsActivity : Activity() {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
         })
         addView(stepRow(3, "Try it", selected,
-            "Tap the box and type. Globe key or long-press space switches EN / မြန်မာ"))
+            "Tap the box and type. Globe key or long-press space cycles EN / မြန်မာ / PC"))
         addView(EditText(this@SettingsActivity).apply {
             hint = "Test typing here… / ဒီမှာ စမ်းရိုက်ကြည့်ပါ…"
             minLines = 2
@@ -238,6 +238,18 @@ class SettingsActivity : Activity() {
         addView(switchRow("Key borders", prefs.keyBorders) { prefs.keyBorders = it })
         addView(switchRow("Number row (Gboard style)", prefs.numberRow) {
             prefs.numberRow = it
+        })
+        addView(switchRow("Computer (PC) layout", prefs.pcLayoutEnabled) {
+            prefs.pcLayoutEnabled = it
+            if (!it && prefs.language == "pc") prefs.language = "en"
+        })
+        addView(body("Full PC QWERTY in the globe-key cycle " +
+            "(EN → မြန်မာ → PC), also from the keyboard ⋯ menu → PC. " +
+            "Esc, Tab, Caps, Ctrl/Alt, arrows, Home/End/PgUp/PgDn and Del " +
+            "send real key events for terminal/remote apps. Tap Ctrl/Alt " +
+            "once to latch for the next key, again to lock, again for off."))
+        addView(switchRow("PC function row (F1–F12)", prefs.pcFunctionRow) {
+            prefs.pcFunctionRow = it
         })
         addView(labelSlider("English key label size",
             { prefs.labelSizeEn }, { prefs.labelSizeEn = it }))

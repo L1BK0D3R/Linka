@@ -100,7 +100,14 @@ class Prefs(context: Context) {
         get() = sp.getString("theme_preset", "default") ?: "default"
         set(v) = sp.edit().putString("theme_preset", v).apply()
 
-    /** Last used language: "en" or "my". */
+    /** Computer (PC) layout included in the globe-key cycle EN/မြန်မာ/PC. */
+    var pcLayoutEnabled: Boolean
+        get() = sp.getBoolean("pc_layout", true); set(v) = sp.edit().putBoolean("pc_layout", v).apply()
+    /** Show the F1-F12 function row on the computer layout (Fn key toggles). */
+    var pcFunctionRow: Boolean
+        get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
+
+    /** Last used language/layout: "en", "my", or "pc" (computer). */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"
         set(v) = sp.edit().putString(KEY_LANGUAGE, v).apply()
