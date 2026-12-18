@@ -101,7 +101,7 @@ class SettingsActivity : Activity() {
                 setTextColor(fg)
             })
             addView(TextView(this@SettingsActivity).apply {
-                this.text = "English + မြန်မာ keyboard · v1.1"
+                this.text = "English + မြန်မာ keyboard · v1.2"
                 textSize = 13f
                 setTextColor(muted)
             })
@@ -112,6 +112,7 @@ class SettingsActivity : Activity() {
         content.addView(permissionsCard())
         content.addView(appearanceCard())
         content.addView(typingCard())
+        content.addView(savedTextCard())
         content.addView(aiCard())
         content.addView(privacyCard())
 
@@ -209,6 +210,10 @@ class SettingsActivity : Activity() {
         addView(switchRow("Number row (Gboard style)", prefs.numberRow) {
             prefs.numberRow = it
         })
+        addView(labelSlider("English key label size",
+            { prefs.labelSizeEn }, { prefs.labelSizeEn = it }))
+        addView(labelSlider("မြန်မာ key label size",
+            { prefs.labelSizeMy }, { prefs.labelSizeMy = it }))
         val heightLabel = body("Key height: ${prefs.keyHeightDp} dp")
         addView(heightLabel)
         addView(SeekBar(this@SettingsActivity).apply {
@@ -225,18 +230,91 @@ class SettingsActivity : Activity() {
         })
     }
 
+    private fun labelSlider(title: String, get: () -> Int, set: (Int) -> Unit): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val label = body("$title: ${get()}%")
+        wrap.addView(label)
+        wrap.addView(SeekBar(this).apply {
+            max = 75 // 75..150%
+            progress = get() - 75
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    set(75 + value)
+                    label.text = "$title: ${get()}%"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        })
+        return wrap
+    }
+
     private fun typingCard(): View = cardView("Typing") {
         addView(switchRow("Vibration on key press", prefs.vibration) { prefs.vibration = it })
         addView(switchRow("Sound on key press", prefs.sound) { prefs.sound = it })
-        addView(body("Long-press a key for alternates (digits on the top row, " +
-            "stacked Myanmar letters). Swipe left on ⌫ to delete a word."))
+        addView(switchRow("Quick Paste chip after copying", prefs.quickPaste) {
+            prefs.quickPaste = it
+        })
+        addView(switchRow("Auto-capitalize sentences (English)", prefs.autoCapitalize) {
+            prefs.autoCapitalize = it
+        })
+        addView(body("Hold Space and drag to move the cursor. Hold ?123 for " +
+            "the number pad (123 / ၁၂၃). Hold , for emoji. Type ေ then a " +
+            "consonant and Linka orders it correctly (ကေ). " +
+            "Calculator: type 3×4= and tap the result."))
+        addView(primaryButton("Clear learned words") {
+            RecentWords(this@SettingsActivity).clear()
+            toast("Learned words cleared")
+        })
+    }
+
+    private fun savedTextCard(): View = cardView("Saved text 🔖") {
+        val store = SavedTextStore(this@SettingsActivity)
+        addView(body("Reusable replies, address, links — insert from the " +
+            "🔖 button on the keyboard."))
+        val field = EditText(this@SettingsActivity).apply {
+            hint = "Add saved text…"
+            setTextColor(fg); setHintTextColor(muted)
+            background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = matchWrap(top = 4)
+        }
+        addView(field)
+        addView(primaryButton("Add saved text") {
+            store.add(field.text.toString())
+            buildUi()
+        })
+        for (entry in store.all()) {
+            val row = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            row.addView(TextView(this@SettingsActivity).apply {
+                text = entry.text
+                textSize = 14f
+                maxLines = 2
+                setTextColor(fg)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                )
+            })
+            row.addView(Button(this@SettingsActivity).apply {
+                text = "✕"
+                isAllCaps = false
+                setOnClickListener { store.remove(entry.text); buildUi() }
+            })
+            addView(row)
+        }
     }
 
     private fun aiCard(): View = cardView("AI (Gemini)") {
         addView(body("Paste your own Gemini API key to enable Rewrite / Fix " +
-            "grammar / EN ⇄ မြန်မာ in the ✨ panel. Stored only on this " +
-            "device (app-private, not encrypted), sent only to Google's " +
-            "Gemini API. Get a key at aistudio.google.com."))
+            "grammar / EN ⇄ မြန်မာ in the ✨ panel. Default model " +
+            "gemini-3.5-flash-lite is on Google's free tier (rate-limited, " +
+            "no billing needed). Stored only on this device (app-private, " +
+            "not encrypted), sent only to Google's Gemini API. " +
+            "Get a free key at aistudio.google.com."))
         val apiKeyField = EditText(this@SettingsActivity).apply {
             hint = "Gemini API key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -248,7 +326,7 @@ class SettingsActivity : Activity() {
         }
         addView(apiKeyField)
         val modelField = EditText(this@SettingsActivity).apply {
-            hint = "Model (e.g. gemini-2.0-flash)"
+            hint = "Model (default: gemini-3.5-flash-lite, free tier)"
             setText(prefs.geminiModel)
             setTextColor(fg); setHintTextColor(muted)
             background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)

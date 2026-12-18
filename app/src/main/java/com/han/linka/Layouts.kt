@@ -1,7 +1,7 @@
 package com.han.linka
 
 enum class KeyType {
-    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, LETTERS, EMOJI
+    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG
 }
 
 /**
@@ -83,7 +83,7 @@ object Layouts {
     fun symbols(): List<List<KeyDef>> = listOf(
         row("1234567890"),
         rowOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/"),
-        listOf(KeyDef("ဿ")) + rowOf("*", "\"", "'", ":", ";", "!", "?", ",") +
+        listOf(KeyDef("⌗", KeyType.NUMPAD)) + rowOf("*", "\"", "'", ":", ";", "!", "?", ",") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
@@ -94,6 +94,26 @@ object Layouts {
             KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
         )
     )
+
+    /**
+     * Number pad (MBoard-style): hold ?123 or tap ⌗ on symbols.
+     * [myanmarDigits] switches 123 <-> ၁၂၃ without changing letters.
+     */
+    fun numpad(myanmarDigits: Boolean): List<List<KeyDef>> {
+        val d = if (myanmarDigits) listOf("၁","၂","၃","၄","၅","၆","၇","၈","၉","၀")
+                else listOf("1","2","3","4","5","6","7","8","9","0")
+        return listOf(
+            listOf(KeyDef(d[0]), KeyDef(d[1]), KeyDef(d[2]), KeyDef("+"), KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f)),
+            listOf(KeyDef(d[3]), KeyDef(d[4]), KeyDef(d[5]), KeyDef("-"), KeyDef("×")),
+            listOf(KeyDef(d[6]), KeyDef(d[7]), KeyDef(d[8]), KeyDef("÷"), KeyDef("=")),
+            listOf(
+                KeyDef("!?#", KeyType.SYMBOLS, weight = 1.2f),
+                KeyDef(if (myanmarDigits) "123" else "၁၂၃", KeyType.NUMPAD_LANG, weight = 1.2f),
+                KeyDef(d[9]), KeyDef("00"), KeyDef("."),
+                KeyDef("ကျပ်"), KeyDef("⏎", KeyType.ENTER, weight = 1.2f)
+            )
+        )
+    }
 
     /** Gboard bottom row: ?123 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
     private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
@@ -142,7 +162,9 @@ object Layouts {
         "\"" to listOf("“", "”", "«", "»"),
         // Myanmar digits on long-press of Latin digits and vice versa.
         "4" to listOf("၄"), "5" to listOf("၅"), "6" to listOf("၆"),
-        "7" to listOf("၇"), "8" to listOf("၈"), "9" to listOf("၉")
+        "7" to listOf("၇"), "8" to listOf("၈"), "9" to listOf("၉"),
+        "00" to listOf("000"),
+        "ကျပ်" to listOf("$", "€", "£", "¥", "฿", "QAR", "MMK")
     )
 }
 

@@ -21,7 +21,7 @@ object AiClient {
 
     fun generate(apiKey: String, model: String, prompt: String): Result {
         if (apiKey.isBlank()) return Result.Error("No API key set. Add one in Settings.")
-        val safeModel = model.ifBlank { "gemini-2.0-flash" }
+        val safeModel = model.ifBlank { Prefs.DEFAULT_MODEL }
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(

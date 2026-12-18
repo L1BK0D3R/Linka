@@ -43,13 +43,35 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_API_KEY, v.trim()).apply()
 
     var geminiModel: String
-        get() = sp.getString(KEY_MODEL, "gemini-2.0-flash") ?: "gemini-2.0-flash"
+        get() {
+            val saved = sp.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
+            // Migrate the old built-in default to the free-tier flash-lite.
+            return if (saved == "gemini-2.0-flash") DEFAULT_MODEL else saved
+        }
         set(v) = sp.edit().putString(KEY_MODEL, v.trim()).apply()
 
     /** Gboard-style number row on top of the letter rows. */
     var numberRow: Boolean
         get() = sp.getBoolean(KEY_NUMBER_ROW, false)
         set(v) = sp.edit().putBoolean(KEY_NUMBER_ROW, v).apply()
+
+    /** Key label size percent per language (75..150), like MBoard. */
+    var labelSizeEn: Int
+        get() = sp.getInt(KEY_LABEL_EN, 100)
+        set(v) = sp.edit().putInt(KEY_LABEL_EN, v.coerceIn(75, 150)).apply()
+    var labelSizeMy: Int
+        get() = sp.getInt(KEY_LABEL_MY, 100)
+        set(v) = sp.edit().putInt(KEY_LABEL_MY, v.coerceIn(75, 150)).apply()
+
+    /** Show a one-tap Quick Paste chip for a minute after copying. */
+    var quickPaste: Boolean
+        get() = sp.getBoolean(KEY_QUICK_PASTE, true)
+        set(v) = sp.edit().putBoolean(KEY_QUICK_PASTE, v).apply()
+
+    /** Capitalize the first English letter of a sentence. */
+    var autoCapitalize: Boolean
+        get() = sp.getBoolean(KEY_AUTO_CAP, true)
+        set(v) = sp.edit().putBoolean(KEY_AUTO_CAP, v).apply()
 
     /** Last used language: "en" or "my". */
     var language: String
@@ -64,6 +86,8 @@ class Prefs(context: Context) {
     }
 
     companion object {
+        /** Free-tier Gemini model (rate-limited, no billing needed). */
+        const val DEFAULT_MODEL: String = "gemini-3.5-flash-lite"
         const val DEFAULT_ACCENT: Int = 0xFF2563EB.toInt() // muted blue
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF2563EB.toInt(),
@@ -82,6 +106,10 @@ class Prefs(context: Context) {
         private const val KEY_MODEL = "gemini_model"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_NUMBER_ROW = "number_row"
+        private const val KEY_LABEL_EN = "label_size_en"
+        private const val KEY_LABEL_MY = "label_size_my"
+        private const val KEY_QUICK_PASTE = "quick_paste"
+        private const val KEY_AUTO_CAP = "auto_capitalize"
     }
 }
 

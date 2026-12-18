@@ -85,8 +85,53 @@ class RecentWords(context: Context) {
         sp.edit().putString(KEY, arr.toString()).apply()
     }
 
+    fun clear() = sp.edit().remove(KEY).apply()
+
     companion object {
         private const val KEY = "recent_words"
         private const val MAX_WORDS = 200
     }
+}
+
+/**
+ * Saved Text: reusable snippets (replies, address, links) the user keeps
+ * on purpose, separate from clipboard history. Inspired by MBoard's
+ * Saved Text; implemented independently. Stored locally only.
+ */
+class SavedTextStore(context: Context) {
+    private val sp = context.getSharedPreferences("linka_saved", Context.MODE_PRIVATE)
+
+    fun all(): List<ClipEntry> {
+        val raw = sp.getString(KEY, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val out = ArrayList<ClipEntry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val text = o.optString("t")
+            if (text.isNotEmpty()) out.add(ClipEntry(text, o.optBoolean("p"), o.optLong("ts")))
+        }
+        return out.sortedWith(
+            compareByDescending<ClipEntry> { it.pinned }.thenByDescending { it.time }
+        )
+    }
+
+    fun add(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 5000) return
+        if (all().any { it.text == trimmed }) return
+        save((listOf(ClipEntry(trimmed, false, System.currentTimeMillis())) + all()).take(100))
+    }
+
+    fun togglePin(text: String) =
+        save(all().map { if (it.text == text) it.copy(pinned = !it.pinned) else it })
+
+    fun remove(text: String) = save(all().filter { it.text != text })
+
+    private fun save(entries: List<ClipEntry>) {
+        val arr = JSONArray()
+        for (e in entries) arr.put(JSONObject().put("t", e.text).put("p", e.pinned).put("ts", e.time))
+        sp.edit().putString(KEY, arr.toString()).apply()
+    }
+
+    companion object { private const val KEY = "saved_text" }
 }

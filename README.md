@@ -9,7 +9,7 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.1)
+## Features (v1.2)
 
 - **Layouts (Gboard-style)** — English QWERTY and Myanmar in the
   Gboard/Bagan arrangement (ဆ တ န မ အ ပ က င သ စ …), optional number row,
@@ -29,7 +29,27 @@ Gemini AI actions.
 - **AI** — ✨ panel: Rewrite, Fix grammar, EN ⇄ မြန်မာ translate, Formal,
   Shorten. Works on selected text (or text before the cursor) via the
   Gemini `generateContent` API with **your own API key** (Settings →
-  AI). Insert or replace the original with the result.
+  AI). Default model is **`gemini-3.5-flash-lite`** (Google free tier,
+  rate-limited, no billing needed; editable in Settings). Insert or
+  replace the original with the result.
+- **Saved text** — 🔖 reusable replies/address/links, separate from
+  clipboard history; save from clipboard or add in Settings, pin/delete,
+  tap to insert with one-tap Undo.
+- **Quick Paste + Undo** — after copying, a paste chip appears for a
+  minute; after inserting, ↩ Undo removes it.
+- **Text editing** — ✎ panel: cursor/word arrows, Select + arrows,
+  select all / copy / cut / paste, undo/redo. Hold Space and drag to
+  move the cursor.
+- **Number pad** — hold ?123 or tap ⌗ on symbols; 123 ⇄ ၁၂၃ toggle,
+  operators, 00 (long-press 000), ကျပ် (long-press currencies).
+- **Calculator suggestions** — type `3×4=` and tap the result.
+- **Read aloud** — 🔊 panel reads selected/typed/clipboard text with
+  Android text-to-speech (0.8×/1×/1.2×; Burmese needs a my-MM voice).
+- **Myanmar typing help** — visual-order typing (ေ then consonant →
+  ကေ), Burmese word suggestions, English spelling corrections,
+  auto-capitalize, per-language key label size (75–150%).
+- **Emoji** — long-press hand emoji for skin tones, ⌫ in the panel,
+  hold `,` / `၊` to open emoji.
 - **Editing** — long-press keys for alternates (accents, Myanmar digits,
   currency…), long-press backspace to repeat-delete, swipe left on
   backspace to delete a whole word, grapheme-aware delete (Myanmar combining
@@ -54,7 +74,7 @@ in `.github/workflows/build.yml` runs on every push to `main`/`master`
 1. JDK 17 (Temurin) + Android SDK 34 + Gradle 8.7
 2. `gradle assembleDebug`
 3. Uploads `Linka.apk` as the **linka-debug-apk** artifact and publishes it
-   as a **GitHub Release asset** (`v1.1.<run>`)
+   as a **GitHub Release asset** (`v1.2.<run>`)
 
 Download **Linka.apk** directly from the repo's Releases page and install —
 no unzip needed. (The Actions artifact is still there, but artifacts always
@@ -109,11 +129,19 @@ app/src/main/
 .github/workflows/build.yml      CI: assembleDebug + upload APK artifact
 ```
 
+## Credits
+
+Some feature ideas (Saved Text, Quick Paste, number pad, read aloud,
+key label size) were inspired by
+[MBoard](https://github.com/eimg/mboard) (MIT License). No MBoard code
+was copied; Linka's implementation is its own. MBoard's offline speech
+model, handwriting, downloadable translation model and floating
+keyboard are not included (they need large models / a different IME
+architecture).
+
 ## Known limitations / next steps
 
-- The Myanmar layout is alphabetical (complete, but not Gboard's order) —
-  reorder rows in `Layouts.myanmar()` to taste.
-- Suggestions are prefix-based with a small dictionary; no autocorrect or
+- Suggestions are prefix/correction-based with small dictionaries; no
   next-word prediction yet.
 - Voice quality/availability depends on the device's speech service;
   my-MM support varies by device.
