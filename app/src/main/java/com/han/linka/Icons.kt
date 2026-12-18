@@ -20,7 +20,9 @@ enum class Icon {
 class IconView(
     context: Context,
     private var icon: Icon,
-    color: Int
+    color: Int,
+    /** Drawn icon size in dp, independent of the (larger) touch target. */
+    private val iconSizeDp: Float = 22f
 ) : View(context) {
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,11 +45,16 @@ class IconView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = min(width, height).toFloat()
+        val density = resources.displayMetrics.density
+        // Fixed drawn size (~22dp toolbar / 24dp function keys, Gboard-like),
+        // never scaled up to fill a wide key — that made shift/backspace huge.
+        val size = min(min(width, height).toFloat(), iconSizeDp * density)
         if (size <= 0f) return
-        // Icons are designed on a 24x24 grid, drawn at 62% of the view.
-        val scale = size * 0.62f / 24f
-        stroke.strokeWidth = 1.9f * scale
+        // Icons are designed on a 24x24 grid. Stroke width is in grid units:
+        // the canvas transform already scales it, so it must NOT be multiplied
+        // by scale again (that double-scaling turned every icon into a blob).
+        val scale = size / 24f
+        stroke.strokeWidth = 1.75f
         canvas.save()
         canvas.translate((width - 24f * scale) / 2f, (height - 24f * scale) / 2f)
         canvas.scale(scale, scale)
@@ -74,11 +81,11 @@ class IconView(
     private fun drawIcon(c: Canvas) {
         when (icon) {
             Icon.CLIPBOARD -> {
-                roundRect(c, 6.5f, 4.5f, 17.5f, 20.5f, 2f)
-                roundRect(c, 9.5f, 2.5f, 14.5f, 6.5f, 1.2f)
-                line(c, 9.5f, 11f, 14.5f, 11f)
-                line(c, 9.5f, 14.5f, 14.5f, 14.5f)
-                line(c, 9.5f, 18f, 12.5f, 18f)
+                roundRect(c, 6.5f, 5f, 17.5f, 20.5f, 2f)
+                roundRect(c, 9.5f, 2.8f, 14.5f, 6.8f, 1.4f)
+                line(c, 9.5f, 11.5f, 14.5f, 11.5f)
+                line(c, 9.5f, 15f, 14.5f, 15f)
+                line(c, 9.5f, 18.5f, 12.5f, 18.5f)
             }
             Icon.BOOKMARK -> path(c, close = true) {
                 moveTo(7f, 3.5f); lineTo(17f, 3.5f); lineTo(17f, 20.5f)
@@ -144,17 +151,26 @@ class IconView(
                 moveTo(5.5f, 9f); lineTo(12f, 15.5f); lineTo(18.5f, 9f)
             }
             Icon.GEAR -> {
-                circle(c, 12f, 12f, 3.2f)
-                for (i in 0 until 8) {
-                    val a = Math.toRadians(i * 45.0)
-                    val cosA = cos(a).toFloat()
-                    val sinA = sin(a).toFloat()
-                    line(
-                        c,
-                        12f + 5.6f * cosA, 12f + 5.6f * sinA,
-                        12f + 8.2f * cosA, 12f + 8.2f * sinA
+                // Toothed gear outline: 8 teeth alternating outer/root radius.
+                val teeth = 8
+                val p = Path()
+                for (i in 0 until teeth) {
+                    val a = i * 360.0 / teeth
+                    // tooth flank points (degrees offset, radius)
+                    val pts = listOf(
+                        -16.0 to 6.4f, -9.0 to 6.4f, -6.0 to 8.6f,
+                        6.0 to 8.6f, 9.0 to 6.4f, 16.0 to 6.4f
                     )
+                    for ((off, r) in pts) {
+                        val rad = Math.toRadians(a + off - 90.0)
+                        val x = 12f + r * cos(rad).toFloat()
+                        val y = 12f + r * sin(rad).toFloat()
+                        if (i == 0 && off == -16.0) p.moveTo(x, y) else p.lineTo(x, y)
+                    }
                 }
+                p.close()
+                c.drawPath(p, stroke)
+                circle(c, 12f, 12f, 3f)
             }
             Icon.CLOSE -> {
                 line(c, 6f, 6f, 18f, 18f)

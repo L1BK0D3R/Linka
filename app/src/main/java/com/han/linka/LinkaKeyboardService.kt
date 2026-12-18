@@ -314,6 +314,20 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
+    /**
+     * Myanmar vowel/medial signs are combining marks: shown alone, Android
+     * renders them on a dotted circle (◌ေ) which looks broken on a key.
+     * Prefixing a no-break space gives the mark a base to attach to, so the
+     * key shows just the sign, Gboard-style. Output text is unaffected.
+     */
+    private fun displayLabel(label: String): String {
+        if (label.length != 1) return label
+        val type = Character.getType(label[0])
+        return if (type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt()
+        ) "\u00A0" + label else label
+    }
+
     private fun buildKey(key: KeyDef): View {
         val isSpecial = key.type != KeyType.CHAR
         val label = when {
@@ -322,13 +336,17 @@ class LinkaKeyboardService : InputMethodService() {
         }
         val baseColor = when {
             key.type == KeyType.ENTER -> palette.accent
-            key.type == KeyType.SHIFT && shift != Shift.OFF -> palette.accent
+            key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.accent
+            key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.accentContainer
             isSpecial -> palette.specialKeyBackground
             else -> palette.keyBackground
         }
-        val fgColor = if (key.type == KeyType.ENTER ||
-            (key.type == KeyType.SHIFT && shift != Shift.OFF)
-        ) palette.onAccent else palette.keyText
+        val fgColor = when {
+            key.type == KeyType.ENTER -> palette.onAccent
+            key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.onAccent
+            key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.onAccentContainer
+            else -> palette.keyText
+        }
         val params = LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.MATCH_PARENT, key.weight
         ).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) }
@@ -342,7 +360,10 @@ class LinkaKeyboardService : InputMethodService() {
             else -> null
         }
         val view: View = if (icon != null) {
-            IconView(this, icon, fgColor).apply {
+            IconView(
+                this, icon, fgColor,
+                iconSizeDp = if (key.type == KeyType.BACKSPACE) 26f else 24f
+            ).apply {
                 contentDescription = when (key.type) {
                     KeyType.SHIFT -> if (shift == Shift.CAPS) "Caps lock on" else "Shift"
                     KeyType.BACKSPACE -> "Backspace"
@@ -352,7 +373,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
         } else {
             TextView(this).apply {
-                text = label
+                text = displayLabel(label)
                 gravity = Gravity.CENTER
                 val labelScale = (if (language == "my") prefs.labelSizeMy
                     else prefs.labelSizeEn) / 100f
@@ -477,7 +498,7 @@ class LinkaKeyboardService : InputMethodService() {
         popup.elevation = dp(8).toFloat()
         for (alt in alternates) {
             row.addView(TextView(this).apply {
-                text = alt
+                text = displayLabel(alt)
                 textSize = 20f
                 gravity = Gravity.CENTER
                 setTextColor(palette.keyText)
