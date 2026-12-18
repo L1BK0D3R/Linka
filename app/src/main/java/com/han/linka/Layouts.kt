@@ -12,7 +12,9 @@ data class KeyDef(
     val label: String,
     val type: KeyType = KeyType.CHAR,
     val output: String = label,
-    val weight: Float = 1f
+    val weight: Float = 1f,
+    /** Small hint at the key's top-right; long-press inserts it. */
+    val secondary: String? = null
 )
 
 object Layouts {
@@ -22,6 +24,10 @@ object Layouts {
 
     private fun rowOf(vararg labels: String): List<KeyDef> =
         labels.map { KeyDef(it) }
+
+    /** Row of keys each with a secondary (long-press) character. */
+    private fun rowSec(labels: List<String>, secondaries: List<String>): List<KeyDef> =
+        labels.mapIndexed { i, label -> KeyDef(label, secondary = secondaries.getOrNull(i)) }
 
     // ------------------------------------------------------------------ EN
     /**
@@ -36,10 +42,14 @@ object Layouts {
         }
         val rows = mutableListOf<List<KeyDef>>()
         if (numberRow) rows += row("1234567890")
-        rows += letters("qwertyuiop")
-        rows += letters("asdfghjkl")
+        // Secondary hints like Gboard: digits on the top row, symbols below.
+        val topSec = "1234567890".map { it.toString() }
+        rows += letters("qwertyuiop").mapIndexed { i, k -> k.copy(secondary = topSec[i]) }
+        val homeSec = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")")
+        rows += letters("asdfghjkl").mapIndexed { i, k -> k.copy(secondary = homeSec[i]) }
+        val bottomSec = listOf("*", "\"", "'", ":", ";", "!", "?")
         rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
-            letters("zxcvbnm") +
+            letters("zxcvbnm").mapIndexed { i, k -> k.copy(secondary = bottomSec[i]) } +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
         rows += bottomRow(myLabel = false)
         return rows
@@ -47,33 +57,59 @@ object Layouts {
 
     // ------------------------------------------------------------------ MY
     /**
-     * Myanmar layout in the Gboard/Bagan arrangement most Myanmar typists
-     * already know:
-     *   ဆ တ န မ အ ပ က င သ စ
-     *   ေ ျ ိ ် ာ ့ ြ ု ူ း
-     *   ⇧ ဖ ထ ခ လ ဘ ည ရ ⌫
-     * Shift gives the remaining consonants and signs:
-     *   ဈ ဋ ဌ ဍ ဎ ဏ ဂ ဃ ဇ ဉ
-     *   ္ ွ ီ ဲ ံ ှ ါ ဓ ဗ ဿ
-     *   ⇧ ယ ဝ ဟ ဠ ဒ ဧ ဩ ⌫
-     * Bottom row punctuation is ၊ / ။ like Gboard. Optional Myanmar
-     * number row (၁၂၃…) on top.
+     * Myanmar layout from Han's screenshots (4 rows + bottom row, Gboard
+     * Myanmar arrangement) with secondary hints on every key:
+     *   ဈ ဝ ဋ ို ော ဪ ရ ဂ ဟ ၏        (secondary 1-0)
+     *   ဆ တ န မ အ ပ က င သ စ          (secondary @ # $ _ & - + ( ) /)
+     *   ေ ျ ိ ် ာ ့ ြ ု ူ း              (secondary ` * " ' : ; ! ? \ %)
+     *   ⇧ ဖ ထ ခ လ ဘ ည ါ ယ ⌫          (secondary [ ] { } < > | ^)
+     * Shift: Myanmar digits on top, then
+     *   ဍ တ္တ ဣ ရင်း ဤ ၌ ဥ ၍ ဿ ဏ
+     *   ဗ ှ ီ ္ ွ ံ ဲ ဒ ဓ ဏ္ဏ
+     *   ⇧ ဇ ဃ ယ ဠ ဎ ဉ ဦ ဧ ⌫
+     * Bottom row: ?၁၂၃ ၊ 🌐 မြန်မာ ။ ⏎.
      */
     fun myanmar(shifted: Boolean, numberRow: Boolean): List<List<KeyDef>> {
+        // Four letter rows exactly as Han's screenshots (Gboard Myanmar),
+        // each key carrying its secondary character as a top-right hint;
+        // long-press inserts the secondary. [numberRow] adds a Myanmar
+        // digit row above, as before.
+        val digits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        val row2Sec = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
+        val row3Sec = listOf("`", "*", "\"", "'", ":", ";", "!", "?", "\\", "%")
+        val row4Sec = listOf("[", "]", "{", "}", "<", ">", "|", "^")
         val rows = mutableListOf<List<KeyDef>>()
         if (numberRow) rows += rowOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀")
         if (!shifted) {
-            rows += rowOf("ဆ", "တ", "န", "မ", "အ", "ပ", "က", "င", "သ", "စ")
-            rows += rowOf("ေ", "ျ", "ိ", "်", "ာ", "့", "ြ", "ု", "ူ", "း")
-            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
-                rowOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ရ") +
-                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
+            rows += rowSec(
+                listOf("ဈ", "ဝ", "ဋ", "ို", "ော", "ဪ", "ရ", "ဂ", "ဟ", "၏"), digits
+            )
+            rows += rowSec(
+                listOf("ဆ", "တ", "န", "မ", "အ", "ပ", "က", "င", "သ", "စ"), row2Sec
+            )
+            rows += rowSec(
+                listOf("ေ", "ျ", "ိ", "်", "ာ", "့", "ြ", "ု", "ူ", "း"), row3Sec
+            )
+            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
+                rowSec(
+                    listOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ါ", "ယ"), row4Sec
+                ) +
+                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         } else {
-            rows += rowOf("ဈ", "ဋ", "ဌ", "ဍ", "ဎ", "ဏ", "ဂ", "ဃ", "ဇ", "ဉ")
-            rows += rowOf("္", "ွ", "ီ", "ဲ", "ံ", "ှ", "ါ", "ဓ", "ဗ", "ဿ")
-            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
-                rowOf("ယ", "ဝ", "ဟ", "ဠ", "ဒ", "ဧ", "ဩ") +
-                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
+            rows += rowSec(
+                listOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀"), digits
+            )
+            rows += rowSec(
+                listOf("ဍ", "တ္တ", "ဣ", "ရင်း", "ဤ", "၌", "ဥ", "၍", "ဿ", "ဏ"), row2Sec
+            )
+            rows += rowSec(
+                listOf("ဗ", "ှ", "ီ", "္", "ွ", "ံ", "ဲ", "ဒ", "ဓ", "ဏ္ဏ"), row3Sec
+            )
+            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
+                rowSec(
+                    listOf("ဇ", "ဃ", "ယ", "ဠ", "ဎ", "ဉ", "ဦ", "ဧ"), row4Sec
+                ) +
+                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         }
         rows += bottomRow(myLabel = true)
         return rows
@@ -117,7 +153,7 @@ object Layouts {
 
     /** Gboard bottom row: ?123 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
     private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
-        KeyDef("?123", KeyType.SYMBOLS, weight = 1.4f),
+        KeyDef(if (myLabel) "?၁၂၃" else "?123", KeyType.SYMBOLS, weight = 1.4f),
         KeyDef(if (myLabel) "၊" else ",", weight = 0.9f),
         KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
         KeyDef("space", KeyType.SPACE, weight = 3.8f),

@@ -173,7 +173,9 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun panelHeightDp(): Int =
-        (prefs.keyHeightDp * if (prefs.numberRow) 5.25f else 4.35f).toInt()
+        // Myanmar is 4 letter rows + bottom row; English gains its 5th
+        // row only with the number-row setting.
+        (prefs.keyHeightDp * if (prefs.numberRow || language == "my") 5.25f else 4.35f).toInt()
 
     // --------------------------------------------------------------- toolbar
     private fun buildToolbar(): View {
@@ -390,8 +392,31 @@ class LinkaKeyboardService : InputMethodService() {
         view.background = keyBackground(baseColor, 8)
         view.elevation = dp(1).toFloat()
         view.layoutParams = params
-        attachKeyHandlers(view, key)
-        return view
+        val secondary = key.secondary
+        if (secondary == null || icon != null) {
+            attachKeyHandlers(view, key)
+            return view
+        }
+        // Secondary hint, small at the key's top-right like Gboard;
+        // long-press inserts it (see alternatesFor).
+        val frame = FrameLayout(this)
+        view.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        frame.addView(view)
+        frame.addView(TextView(this).apply {
+            text = secondary
+            textSize = 10f
+            setTextColor(palette.mutedText)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply { setMargins(0, dp(2), dp(5), 0) }
+        })
+        frame.layoutParams = params
+        attachKeyHandlers(frame, key)
+        return frame
     }
 
     private fun attachKeyHandlers(view: View, key: KeyDef) {
@@ -477,10 +502,15 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun alternatesFor(key: KeyDef): List<String> {
         val base = key.output.lowercase()
-        val alts = Layouts.alternates[base] ?: return emptyList()
-        return if (key.output.firstOrNull()?.isUpperCase() == true) {
+        val alts = Layouts.alternates[base] ?: emptyList()
+        val cased = if (key.output.firstOrNull()?.isUpperCase() == true) {
             alts.map { it.uppercase() }
         } else alts
+        // The key's secondary character leads the long-press popup.
+        val secondary = key.secondary
+        return if (secondary != null) {
+            listOf(secondary) + cased.filter { it != secondary }
+        } else cased
     }
 
     private fun showAlternates(anchor: View, alternates: List<String>) {
@@ -590,8 +620,8 @@ class LinkaKeyboardService : InputMethodService() {
         symbolsLayer = false
         numpadLayer = false
         shift = Shift.OFF
-        showPanel(Panel.KEYBOARD)
-        updateSuggestions()
+        panel = Panel.KEYBOARD
+        refresh()
     }
 
     // ------------------------------------------------------------ text input
