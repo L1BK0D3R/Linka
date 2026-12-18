@@ -1,0 +1,110 @@
+package com.han.linka
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.Color
+
+/** All user settings, stored in private SharedPreferences. */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences =
+        context.getSharedPreferences("linka", Context.MODE_PRIVATE)
+
+    /** "light", "dark", or "system". */
+    var themeMode: String
+        get() = sp.getString(KEY_THEME, "system") ?: "system"
+        set(v) = sp.edit().putString(KEY_THEME, v).apply()
+
+    /** Accent color as an ARGB int. */
+    var accent: Int
+        get() = sp.getInt(KEY_ACCENT, DEFAULT_ACCENT)
+        set(v) = sp.edit().putInt(KEY_ACCENT, v).apply()
+
+    var vibration: Boolean
+        get() = sp.getBoolean(KEY_VIBRATION, true)
+        set(v) = sp.edit().putBoolean(KEY_VIBRATION, v).apply()
+
+    var sound: Boolean
+        get() = sp.getBoolean(KEY_SOUND, false)
+        set(v) = sp.edit().putBoolean(KEY_SOUND, v).apply()
+
+    /** Key height in dp (44..72). */
+    var keyHeightDp: Int
+        get() = sp.getInt(KEY_KEY_HEIGHT, 54)
+        set(v) = sp.edit().putInt(KEY_KEY_HEIGHT, v.coerceIn(44, 72)).apply()
+
+    /**
+     * Gemini API key, entered by the user in Settings and kept only in this
+     * app's private storage. Note: SharedPreferences is not encrypted; anyone
+     * with root/unlocked-device access could read it. Use a restricted key.
+     */
+    var geminiApiKey: String
+        get() = sp.getString(KEY_API_KEY, "") ?: ""
+        set(v) = sp.edit().putString(KEY_API_KEY, v.trim()).apply()
+
+    var geminiModel: String
+        get() = sp.getString(KEY_MODEL, "gemini-2.0-flash") ?: "gemini-2.0-flash"
+        set(v) = sp.edit().putString(KEY_MODEL, v.trim()).apply()
+
+    /** Last used language: "en" or "my". */
+    var language: String
+        get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"
+        set(v) = sp.edit().putString(KEY_LANGUAGE, v).apply()
+
+    fun isDark(context: Context): Boolean = when (themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    companion object {
+        const val DEFAULT_ACCENT: Int = 0xFF2563EB.toInt() // muted blue
+        val ACCENTS: List<Pair<String, Int>> = listOf(
+            "Blue" to 0xFF2563EB.toInt(),
+            "Teal" to 0xFF0F766E.toInt(),
+            "Purple" to 0xFF7C3AED.toInt(),
+            "Orange" to 0xFFEA580C.toInt(),
+            "Pink" to 0xFFDB2777.toInt(),
+            "Green" to 0xFF16A34A.toInt()
+        )
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_ACCENT = "accent"
+        private const val KEY_VIBRATION = "vibration"
+        private const val KEY_SOUND = "sound"
+        private const val KEY_KEY_HEIGHT = "key_height_dp"
+        private const val KEY_API_KEY = "gemini_api_key"
+        private const val KEY_MODEL = "gemini_model"
+        private const val KEY_LANGUAGE = "language"
+    }
+}
+
+/** Resolved colors for one keyboard render. */
+data class Palette(
+    val background: Int,
+    val keyBackground: Int,
+    val specialKeyBackground: Int,
+    val keyText: Int,
+    val mutedText: Int,
+    val accent: Int,
+    val onAccent: Int = Color.WHITE
+) {
+    companion object {
+        fun of(prefs: Prefs, context: Context): Palette =
+            if (prefs.isDark(context)) Palette(
+                background = 0xFF17181C.toInt(),
+                keyBackground = 0xFF2A2C33.toInt(),
+                specialKeyBackground = 0xFF1F2126.toInt(),
+                keyText = 0xFFF2F3F5.toInt(),
+                mutedText = 0xFF9BA1AB.toInt(),
+                accent = prefs.accent
+            ) else Palette(
+                background = 0xFFECEEF1.toInt(),
+                keyBackground = 0xFFFFFFFF.toInt(),
+                specialKeyBackground = 0xFFD8DBE0.toInt(),
+                keyText = 0xFF17181C.toInt(),
+                mutedText = 0xFF5F6672.toInt(),
+                accent = prefs.accent
+            )
+    }
+}

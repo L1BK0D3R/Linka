@@ -1,0 +1,119 @@
+# Linka လင်္ကာ
+
+An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)** in one
+keyboard, with clipboard history, emoji, voice input, themes, and optional
+Gemini AI actions.
+
+- Package: `com.han.linka`
+- Language: Kotlin, classic Views inside an `InputMethodService`
+  (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
+- Min Android: 8.0 (API 26) · Target/compile SDK: 34
+
+## Features (v1)
+
+- **Layouts** — English QWERTY with shift / caps lock (double-tap shift),
+  Myanmar Unicode layout (consonants in traditional order + vowel signs and
+  medials), numbers/symbols layer, language switch key and long-press space
+  to switch EN ⇄ မြန်မာ.
+- **Suggestions** — strip above the keys: built-in English dictionary prefix
+  matches plus your recent words (learned locally); tap to insert.
+- **Clipboard manager** — 📋 panel with history (max 50), tap to paste,
+  pin 📌, delete, clear unpinned. Entries other apps flag as sensitive
+  (e.g. password managers) are not stored.
+- **Emoji** — 😀 panel with 8 categories.
+- **Themes** — light / dark / follow-system, 6 accent colors, adjustable key
+  height, vibration and sound toggles (in Settings).
+- **Voice** — 🎤 uses Android `SpeechRecognizer` (en-US or my-MM following
+  the current layout). Needs microphone permission, granted from Settings.
+- **AI** — ✨ panel: Rewrite, Fix grammar, EN ⇄ မြန်မာ translate, Formal,
+  Shorten. Works on selected text (or text before the cursor) via the
+  Gemini `generateContent` API with **your own API key** (Settings →
+  AI). Insert or replace the original with the result.
+- **Editing** — long-press keys for alternates (accents, Myanmar digits,
+  currency…), long-press backspace to repeat-delete, swipe left on
+  backspace to delete a whole word, grapheme-aware delete (Myanmar combining
+  signs and emoji delete cleanly).
+
+## Privacy
+
+Typing, clipboard history and recent words stay on the device
+(app-private storage, backups disabled). The only network call is the AI
+panel, only when you tap an AI action, using your key, sent as a header to
+`generativelanguage.googleapis.com`. The API key is stored in private
+SharedPreferences (not encrypted) — use a restricted key.
+
+## Build
+
+### Option A — GitHub Actions (recommended)
+
+Push this project to a GitHub repo (suggested name: **Linka**). The workflow
+in `.github/workflows/build.yml` runs on every push to `main`/`master`
+(and manually via *Actions → Build debug APK → Run workflow*):
+
+1. JDK 17 (Temurin) + Android SDK 34 + Gradle 8.7
+2. `gradle assembleDebug`
+3. Uploads `app-debug.apk` as the **linka-debug-apk** artifact
+
+Download the artifact from the workflow run page, unzip, and install the APK.
+
+> ⚠️ Note: if the push is made by the Muse GitHub App, it may lack the
+> `workflows` permission and reject `.github/workflows/build.yml`. In that
+> case, add that one file yourself in the GitHub web UI
+> (*Add file → Create new file → `.github/workflows/build.yml`*) and paste
+> its contents — everything else can be pushed normally.
+
+### Option B — Android Studio
+
+Open the project folder in Android Studio (Hedgehog or newer), let it sync
+(it will fetch Gradle 8.7 / AGP 8.5.2 / Kotlin 2.0.20), then
+*Run* or *Build → Build APK(s)*.
+
+### Option C — Command line
+
+Needs JDK 17, Android SDK 34, and Gradle 8.7 on PATH (the repo ships
+`gradle/wrapper/gradle-wrapper.properties` but no wrapper jar):
+
+```bash
+export ANDROID_HOME=$HOME/Android/Sdk   # adjust to your SDK path
+gradle assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Install & enable
+
+1. Install `app-debug.apk` (allow "install from unknown sources" if asked).
+2. Open **Linka** → tap **“1. Enable Linka in system settings”** → turn
+   Linka on (Android will warn that keyboards can see typed text — that is
+   the standard warning for every third-party keyboard).
+3. Tap **“2. Switch to Linka keyboard”** and pick Linka.
+4. Use the test box in Settings, then type anywhere.
+
+## Project structure
+
+```
+app/src/main/
+  AndroidManifest.xml            IME service + settings activity
+  res/xml/method.xml             IME subtypes (en_US, my_MM)
+  java/com/han/linka/
+    LinkaKeyboardService.kt      IME: toolbar, panels, key handling, voice
+    Layouts.kt                   EN / MY / symbols layouts, alternates, emoji
+    Dictionary.kt                English suggestion dictionary
+    Stores.kt                    Clipboard history + recent words (local)
+    Prefs.kt                     Settings + theme palettes
+    AiClient.kt                  Gemini generateContent client (HttpURLConnection)
+    SettingsActivity.kt          Setup, theme, feel, voice, AI key, privacy
+.github/workflows/build.yml      CI: assembleDebug + upload APK artifact
+```
+
+## Known limitations / next steps
+
+- The Myanmar layout is alphabetical (complete, but not Gboard's order) —
+  reorder rows in `Layouts.myanmar()` to taste.
+- Suggestions are prefix-based with a small dictionary; no autocorrect or
+  next-word prediction yet.
+- Voice quality/availability depends on the device's speech service;
+  my-MM support varies by device.
+- Release builds are unsigned and unminified; add a signing config and
+  Play Store privacy policy before publishing.
+- The build has not been verified on a local SDK — first CI run is the
+  real compile check.
