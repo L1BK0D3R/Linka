@@ -117,3 +117,5 @@ app/src/main/
   Play Store privacy policy before publishing.
 - The build has not been verified on a local SDK — first CI run is the
   real compile check.
+
+# CI: GitHub Actions builds the debug APK (see .github/workflows/build.yml).
