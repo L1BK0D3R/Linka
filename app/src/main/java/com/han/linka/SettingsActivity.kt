@@ -2,19 +2,22 @@ package com.han.linka
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
@@ -22,80 +25,193 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Linka settings + setup. UI is programmatic (framework Views only) to keep
- * the project dependency-free.
+ * Linka setup + settings. Programmatic framework Views (dependency-free),
+ * card-based layout that follows the chosen light/dark theme.
  */
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    private var dark = false
+    private var bg = 0
+    private var card = 0
+    private var fg = 0
+    private var muted = 0
+    private var divider = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        buildUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Setup/permission status may have changed in system settings.
+        if (::prefs.isInitialized) buildUi()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MIC) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            toast(if (granted) "Microphone permission granted 🎤"
+                  else "Microphone permission denied — voice input stays off")
+            buildUi()
+        }
+    }
+
+    // ------------------------------------------------------------------ UI
+    private fun buildUi() {
+        dark = prefs.isDark(this)
+        bg = if (dark) 0xFF17181C.toInt() else 0xFFF4F5F7.toInt()
+        card = if (dark) 0xFF22242A.toInt() else Color.WHITE
+        fg = if (dark) 0xFFF2F3F5.toInt() else 0xFF17181C.toInt()
+        muted = if (dark) 0xFF9BA1AB.toInt() else 0xFF5F6672.toInt()
+        divider = if (dark) 0xFF33363E.toInt() else 0xFFE3E6EB.toInt()
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(32))
+            setPadding(dp(16), dp(20), dp(16), dp(36))
+            setBackgroundColor(bg)
         }
-        content.addView(title("Linka လင်္ကာ"))
-        content.addView(body("English + မြန်မာ keyboard with clipboard, emoji, voice and AI."))
 
-        // ---------------------------------------------------------- setup
-        content.addView(section("Setup"))
-        content.addView(button("1. Enable Linka in system settings") {
+        // Header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            this.text = "လင်"
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = rounded(prefs.accent, 14)
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+        })
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+            addView(TextView(this@SettingsActivity).apply {
+                this.text = "Linka လင်္ကာ"
+                textSize = 24f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                this.text = "English + မြန်မာ keyboard · v1.1"
+                textSize = 13f
+                setTextColor(muted)
+            })
+        })
+        content.addView(header)
+
+        content.addView(setupCard())
+        content.addView(permissionsCard())
+        content.addView(appearanceCard())
+        content.addView(typingCard())
+        content.addView(aiCard())
+        content.addView(privacyCard())
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(bg)
+            addView(content)
+        })
+    }
+
+    private fun setupCard(): View = cardView("Setup") {
+        val enabled = isLinkaEnabled()
+        val selected = isLinkaSelected()
+        addView(stepRow(1, "Enable Linka", enabled,
+            "Turn on Linka in system keyboard settings"))
+        addView(primaryButton("Open keyboard settings") {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         })
-        content.addView(button("2. Switch to Linka keyboard") {
+        addView(stepRow(2, "Switch to Linka", selected,
+            "Pick Linka as your current keyboard"))
+        addView(primaryButton("Choose keyboard") {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
         })
-        content.addView(body("Then tap the test box below and type. Switch EN / မြန်မာ with the language key (or long-press space)."))
-        content.addView(EditText(this).apply {
+        addView(stepRow(3, "Try it", selected,
+            "Tap the box and type. 🌐 or long-press space switches EN / မြန်မာ"))
+        addView(EditText(this@SettingsActivity).apply {
             hint = "Test typing here… / ဒီမှာ စမ်းရိုက်ကြည့်ပါ…"
             minLines = 2
+            setTextColor(fg)
+            setHintTextColor(muted)
+            background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = matchWrap(top = 6)
         })
+    }
 
-        // ---------------------------------------------------------- theme
-        content.addView(section("Theme"))
-        val themeGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val themeOptions = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
-        for ((value, label) in themeOptions) {
-            themeGroup.addView(RadioButton(this).apply {
-                text = label
-                isChecked = prefs.themeMode == value
-                setOnClickListener { prefs.themeMode = value }
+    private fun permissionsCard(): View = cardView("Permissions") {
+        val micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        addView(stepRow(0, "Microphone", micGranted,
+            "Only for the 🎤 voice button. Audio goes to Android speech " +
+                "recognition; Linka never records or stores it."))
+        if (!micGranted) {
+            addView(primaryButton("Grant microphone permission") { requestMic() })
+        }
+        addView(body("Internet — used only by the AI panel with your own " +
+            "Gemini key. Vibration — key-press feedback. These are normal " +
+            "permissions, so Android doesn't prompt for them."))
+    }
+
+    private fun appearanceCard(): View = cardView("Appearance") {
+        addView(body("Theme"))
+        val row = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        for ((value, label) in listOf(
+            "system" to "System", "light" to "Light", "dark" to "Dark"
+        )) {
+            val active = prefs.themeMode == value
+            row.addView(TextView(this@SettingsActivity).apply {
+                this.text = label
+                textSize = 14f
+                gravity = Gravity.CENTER
+                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (active) Color.WHITE else fg)
+                background = rounded(if (active) prefs.accent else divider, 10)
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                    .apply { setMargins(dp(3), dp(2), dp(3), dp(6)) }
+                setOnClickListener { prefs.themeMode = value; buildUi() }
             })
         }
-        content.addView(themeGroup)
-
-        content.addView(body("Accent color"))
-        val accentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        addView(row)
+        addView(body("Accent color"))
+        val accentRow = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
         for ((name, color) in Prefs.ACCENTS) {
-            accentRow.addView(Button(this).apply {
-                text = "●"
-                textSize = 20f
-                setTextColor(color)
+            accentRow.addView(TextView(this@SettingsActivity).apply {
+                this.text = if (prefs.accent == color) "✓" else ""
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
                 contentDescription = name
-                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                setOnClickListener {
-                    prefs.accent = color
-                    toast("Accent: $name")
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    if (prefs.accent == color) setStroke(dp(3), fg)
                 }
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    .apply { setMargins(dp(4), dp(2), dp(4), dp(6)) }
+                setOnClickListener { prefs.accent = color; buildUi() }
             })
         }
-        content.addView(accentRow)
-
-        // ------------------------------------------------------- feel/size
-        content.addView(section("Typing feel"))
-        content.addView(switchRow("Vibration on key press", prefs.vibration) {
-            prefs.vibration = it
+        addView(accentRow)
+        addView(switchRow("Number row (Gboard style)", prefs.numberRow) {
+            prefs.numberRow = it
         })
-        content.addView(switchRow("Sound on key press", prefs.sound) {
-            prefs.sound = it
-        })
-
         val heightLabel = body("Key height: ${prefs.keyHeightDp} dp")
-        content.addView(heightLabel)
-        content.addView(SeekBar(this).apply {
+        addView(heightLabel)
+        addView(SeekBar(this@SettingsActivity).apply {
             max = 28 // 44..72 dp
             progress = prefs.keyHeightDp - 44
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -107,97 +223,176 @@ class SettingsActivity : Activity() {
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         })
+    }
 
-        // ------------------------------------------------------------ voice
-        content.addView(section("Voice input"))
-        content.addView(body("The 🎤 button uses Android speech recognition (English or မြန်မာ, following the current layout). It needs microphone permission:"))
-        content.addView(button("Grant microphone permission") {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                toast("Microphone permission already granted")
-            } else {
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-            }
-        })
+    private fun typingCard(): View = cardView("Typing") {
+        addView(switchRow("Vibration on key press", prefs.vibration) { prefs.vibration = it })
+        addView(switchRow("Sound on key press", prefs.sound) { prefs.sound = it })
+        addView(body("Long-press a key for alternates (digits on the top row, " +
+            "stacked Myanmar letters). Swipe left on ⌫ to delete a word."))
+    }
 
-        // --------------------------------------------------------------- AI
-        content.addView(section("AI (Gemini)"))
-        content.addView(body(
-            "Paste your own Gemini API key to enable Rewrite / Fix grammar / " +
-                "EN ⇄ မြန်မာ in the ✨ panel. The key is stored only on this " +
-                "device (app-private storage, not encrypted) and sent only to " +
-                "Google's Gemini API. Get a key at aistudio.google.com."
-        ))
-        val apiKeyField = EditText(this).apply {
+    private fun aiCard(): View = cardView("AI (Gemini)") {
+        addView(body("Paste your own Gemini API key to enable Rewrite / Fix " +
+            "grammar / EN ⇄ မြန်မာ in the ✨ panel. Stored only on this " +
+            "device (app-private, not encrypted), sent only to Google's " +
+            "Gemini API. Get a key at aistudio.google.com."))
+        val apiKeyField = EditText(this@SettingsActivity).apply {
             hint = "Gemini API key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.geminiApiKey)
+            setTextColor(fg); setHintTextColor(muted)
+            background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = matchWrap(top = 4)
         }
-        content.addView(apiKeyField)
-        val modelField = EditText(this).apply {
+        addView(apiKeyField)
+        val modelField = EditText(this@SettingsActivity).apply {
             hint = "Model (e.g. gemini-2.0-flash)"
             setText(prefs.geminiModel)
+            setTextColor(fg); setHintTextColor(muted)
+            background = rounded(if (dark) 0xFF2A2C33.toInt() else 0xFFF0F1F4.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = matchWrap(top = 8)
         }
-        content.addView(modelField)
-        content.addView(button("Save AI settings") {
+        addView(modelField)
+        addView(primaryButton("Save AI settings") {
             prefs.geminiApiKey = apiKeyField.text.toString()
             prefs.geminiModel = modelField.text.toString()
             toast("AI settings saved")
         })
+    }
 
-        // ---------------------------------------------------------- privacy
-        content.addView(section("Privacy"))
-        content.addView(body(
-            "Typing, clipboard history and recent words never leave this device. " +
-                "Clipboard entries flagged sensitive by other apps are not stored. " +
-                "The only network use is the AI panel, and only when you tap an " +
-                "AI action with your own API key."
-        ))
+    private fun privacyCard(): View = cardView("Privacy") {
+        addView(body("Typing, clipboard history and recent words never leave " +
+            "this device. Clipboard entries flagged sensitive by other apps " +
+            "are not stored. The only network use is the AI panel, only when " +
+            "you tap an AI action with your own API key."))
+    }
 
-        setContentView(ScrollView(this).apply { addView(content) })
+    // -------------------------------------------------------------- status
+    private fun isLinkaEnabled(): Boolean =
+        getSystemService(InputMethodManager::class.java)
+            ?.enabledInputMethodList
+            ?.any { it.packageName == packageName } == true
+
+    private fun isLinkaSelected(): Boolean =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.startsWith(packageName) == true
+
+    private fun requestMic() {
+        if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            AlertDialog.Builder(this)
+                .setTitle("Microphone permission")
+                .setMessage("Linka uses the microphone only when you tap 🎤, " +
+                    "to turn speech into text with Android speech recognition. " +
+                    "Nothing is recorded or stored by Linka.")
+                .setPositiveButton("Continue") { _, _ ->
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+        }
     }
 
     // ------------------------------------------------------------- helpers
-    private fun title(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 28f
-        typeface = Typeface.DEFAULT_BOLD
-    }
+    private fun cardView(title: String, fill: LinearLayout.() -> Unit): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(card, 16)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = matchWrap(top = 14)
+            addView(TextView(this@SettingsActivity).apply {
+                this.text = title
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+                setPadding(0, 0, 0, dp(6))
+            })
+            fill()
+        }
 
-    private fun section(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 18f
-        typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dp(24), 0, dp(8))
-    }
+    private fun stepRow(num: Int, title: String, done: Boolean, desc: String): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(2))
+            addView(TextView(this@SettingsActivity).apply {
+                this.text = if (done) "✓" else if (num > 0) num.toString() else "○"
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (done) 0xFF16A34A.toInt() else prefs.accent)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            })
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), 0, 0, 0)
+                addView(TextView(this@SettingsActivity).apply {
+                    this.text = title
+                    textSize = 15f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(fg)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    this.text = desc
+                    textSize = 13f
+                    setTextColor(muted)
+                })
+            })
+        }
 
     private fun body(text: String) = TextView(this).apply {
         this.text = text
-        textSize = 14f
-        setPadding(0, dp(4), 0, dp(8))
+        textSize = 13.5f
+        setTextColor(muted)
+        setPadding(0, dp(4), 0, dp(6))
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, dp(4), 0, dp(4)) }
+    private fun primaryButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        this.text = label
+        textSize = 14f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = rounded(prefs.accent, 10)
+        layoutParams = matchWrap(top = 6, bottom = 6)
         setOnClickListener { onClick() }
     }
 
     private fun switchRow(label: String, initial: Boolean, onChange: (Boolean) -> Unit) =
         Switch(this).apply {
-            text = label
+            this.text = label
             textSize = 15f
+            setTextColor(fg)
             isChecked = initial
             setPadding(0, dp(8), 0, dp(8))
+            layoutParams = matchWrap()
             setOnCheckedChangeListener { _, checked -> onChange(checked) }
         }
+
+    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radiusDp).toFloat()
+        setColor(color)
+    }
+
+    private fun matchWrap(top: Int = 0, bottom: Int = 0) =
+        LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(top), 0, dp(bottom)) }
 
     private fun toast(message: String) =
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQ_MIC = 1
+    }
 }

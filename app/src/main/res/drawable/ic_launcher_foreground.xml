@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keyboard glyph: three key rows + space bar, Linka accent on blue. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M22,34h12a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-12a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M46,34h12a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-12a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FBBF24" android:pathData="M70,34h12a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-12a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M22,56h12a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-12a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M46,56h12a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-12a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M70,56h12a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-12a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M34,78h40a4,4 0,0 1,4 4v4a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-4a4,4 0,0 1,4 -4z"/>
+</vector>

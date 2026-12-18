@@ -24,39 +24,60 @@ object Layouts {
         labels.map { KeyDef(it) }
 
     // ------------------------------------------------------------------ EN
-    fun english(shifted: Boolean): List<List<KeyDef>> {
+    /**
+     * Gboard-style English QWERTY: optional number row on top, home row
+     * inset, wide shift/backspace, and the Gboard bottom row
+     * (?123 , 🌐 space . ⏎). Long-press the top row for digits.
+     */
+    fun english(shifted: Boolean, numberRow: Boolean): List<List<KeyDef>> {
         fun letters(s: String) = s.map {
             val c = if (shifted) it.uppercaseChar() else it
             KeyDef(c.toString())
         }
-        return listOf(
-            letters("qwertyuiop"),
-            letters("asdfghjkl"),
-            listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
-                letters("zxcvbnm") +
-                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
-            bottomRow(langLabel = "မြန်မာ")
-        )
+        val rows = mutableListOf<List<KeyDef>>()
+        if (numberRow) rows += row("1234567890")
+        rows += letters("qwertyuiop")
+        rows += letters("asdfghjkl")
+        rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
+            letters("zxcvbnm") +
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
+        rows += bottomRow(myLabel = false)
+        return rows
     }
 
     // ------------------------------------------------------------------ MY
     /**
-     * Myanmar Unicode layout. Consonants in traditional alphabetical order,
-     * then vowel signs / medials. Complete set:
-     * က ခ ဂ ဃ င စ ဆ ဇ ဈ ည ဋ ဌ ဍ ဎ ဏ တ ထ ဒ ဓ န ပ ဖ ဗ ဘ မ
-     * ယ ရ လ ဝ သ ဟ ဠ အ + ာ ိ ီ ု ူ ေ ဲ ံ ့ း ္ ျ ြ ွ ှ ဿ
-     * Reorder these rows to taste — the service renders whatever is here.
+     * Myanmar layout in the Gboard/Bagan arrangement most Myanmar typists
+     * already know:
+     *   ဆ တ န မ အ ပ က င သ စ
+     *   ေ ျ ိ ် ာ ့ ြ ု ူ း
+     *   ⇧ ဖ ထ ခ လ ဘ ည ရ ⌫
+     * Shift gives the remaining consonants and signs:
+     *   ဈ ဋ ဌ ဍ ဎ ဏ ဂ ဃ ဇ ဉ
+     *   ္ ွ ီ ဲ ံ ှ ါ ဓ ဗ ဿ
+     *   ⇧ ယ ဝ ဟ ဠ ဒ ဧ ဩ ⌫
+     * Bottom row punctuation is ၊ / ။ like Gboard. Optional Myanmar
+     * number row (၁၂၃…) on top.
      */
-    fun myanmar(): List<List<KeyDef>> = listOf(
-        rowOf("က", "ခ", "ဂ", "ဃ", "င", "စ", "ဆ", "ဇ", "ဈ", "ည"),
-        rowOf("ဋ", "ဌ", "ဍ", "ဎ", "ဏ", "တ", "ထ", "ဒ", "ဓ", "န"),
-        rowOf("ပ", "ဖ", "ဗ", "ဘ", "မ", "ယ", "ရ", "လ", "ဝ", "သ"),
-        listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
-            rowOf("ဟ", "ဠ", "အ", "ာ", "ိ", "ီ", "ု", "ူ") +
-            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f)),
-        rowOf("ေ", "ဲ", "ံ", "့", "း", "္", "ျ", "ြ", "ွ", "ှ"),
-        bottomRow(langLabel = "EN")
-    )
+    fun myanmar(shifted: Boolean, numberRow: Boolean): List<List<KeyDef>> {
+        val rows = mutableListOf<List<KeyDef>>()
+        if (numberRow) rows += rowOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀")
+        if (!shifted) {
+            rows += rowOf("ဆ", "တ", "န", "မ", "အ", "ပ", "က", "င", "သ", "စ")
+            rows += rowOf("ေ", "ျ", "ိ", "်", "ာ", "့", "ြ", "ု", "ူ", "း")
+            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
+                rowOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ရ") +
+                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
+        } else {
+            rows += rowOf("ဈ", "ဋ", "ဌ", "ဍ", "ဎ", "ဏ", "ဂ", "ဃ", "ဇ", "ဉ")
+            rows += rowOf("္", "ွ", "ီ", "ဲ", "ံ", "ှ", "ါ", "ဓ", "ဗ", "ဿ")
+            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
+                rowOf("ယ", "ဝ", "ဟ", "ဠ", "ဒ", "ဧ", "ဩ") +
+                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
+        }
+        rows += bottomRow(myLabel = true)
+        return rows
+    }
 
     // -------------------------------------------------------------- Symbols
     fun symbols(): List<List<KeyDef>> = listOf(
@@ -65,26 +86,38 @@ object Layouts {
         listOf(KeyDef("ဿ")) + rowOf("*", "\"", "'", ":", ";", "!", "?", ",") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
         listOf(
-            KeyDef("ABC", KeyType.LETTERS, weight = 1.6f),
-            KeyDef("၀၁၂၃", KeyType.CHAR, output = "၀", weight = 1.2f),
-            KeyDef(",", weight = 0.8f),
-            KeyDef("space", KeyType.SPACE, weight = 4f),
-            KeyDef(".", weight = 0.8f),
-            KeyDef("⏎", KeyType.ENTER, weight = 1.6f)
+            KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
+            KeyDef(",", weight = 0.9f),
+            KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
+            KeyDef("space", KeyType.SPACE, weight = 3.8f),
+            KeyDef(".", weight = 0.9f),
+            KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
         )
     )
 
-    private fun bottomRow(langLabel: String): List<KeyDef> = listOf(
-        KeyDef("?123", KeyType.SYMBOLS, weight = 1.5f),
-        KeyDef(",", weight = 0.8f),
-        KeyDef(langLabel, KeyType.SWITCH_LANG, weight = 1.4f),
-        KeyDef("space", KeyType.SPACE, weight = 3.6f),
-        KeyDef(".", weight = 0.8f),
-        KeyDef("⏎", KeyType.ENTER, weight = 1.5f)
+    /** Gboard bottom row: ?123 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
+    private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
+        KeyDef("?123", KeyType.SYMBOLS, weight = 1.4f),
+        KeyDef(if (myLabel) "၊" else ",", weight = 0.9f),
+        KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
+        KeyDef("space", KeyType.SPACE, weight = 3.8f),
+        KeyDef(if (myLabel) "။" else ".", weight = 0.9f),
+        KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
     )
 
     /** Long-press alternates, keyed by the base character. */
     val alternates: Map<String, List<String>> = mapOf(
+        // Gboard-style: long-press top row for digits, home row for symbols.
+        "q" to listOf("1"), "w" to listOf("2"), "r" to listOf("4"),
+        "t" to listOf("5"), "p" to listOf("0"),
+        "z" to listOf("{"), "x" to listOf("}"), "v" to listOf("["),
+        "b" to listOf("]"), "m" to listOf("="),
+        "ဩ" to listOf("ဪ"), "ဧ" to listOf("ဿ"), "ာ" to listOf("ါ"),
+        "ိ" to listOf("ီ"), "ု" to listOf("ူ"), "ေ" to listOf("ဲ"),
+        "်" to listOf("္"), "ျ" to listOf("ြ"), "က" to listOf("ဂ"),
+        "ခ" to listOf("ဃ"), "စ" to listOf("ဇ"), "ဆ" to listOf("ဈ"),
+        "တ" to listOf("ဒ"), "ထ" to listOf("ဓ"), "ပ" to listOf("ဗ"),
+        "ဖ" to listOf("ဘ"), "ည" to listOf("ဉ"), "သ" to listOf("ဿ"),
         "a" to listOf("à", "á", "â", "ä", "ã", "å", "æ"),
         "e" to listOf("è", "é", "ê", "ë"),
         "i" to listOf("ì", "í", "î", "ï"),

@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
@@ -152,7 +154,8 @@ class LinkaKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
-    private fun panelHeightDp(): Int = (prefs.keyHeightDp * 4.4f).toInt()
+    private fun panelHeightDp(): Int =
+        (prefs.keyHeightDp * if (prefs.numberRow) 5.25f else 4.35f).toInt()
 
     // --------------------------------------------------------------- toolbar
     private fun buildToolbar(): View {
@@ -163,10 +166,10 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
             )
         }
-        row.addView(toolbarButton("📋") { togglePanel(Panel.CLIPBOARD) })
-        row.addView(toolbarButton("😀") { togglePanel(Panel.EMOJI) })
-        row.addView(toolbarButton("✨") { togglePanel(Panel.AI) })
-        row.addView(toolbarButton("🎤") { startVoice() })
+        row.addView(toolbarButton("📋", "Clipboard") { togglePanel(Panel.CLIPBOARD) })
+        row.addView(toolbarButton("😀", "Emoji") { togglePanel(Panel.EMOJI) })
+        row.addView(toolbarButton("✨", "AI") { togglePanel(Panel.AI) })
+        row.addView(toolbarButton("🎤", "Voice input") { startVoice() })
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -179,16 +182,18 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        row.addView(toolbarButton("⚙") { openSettings() })
+        row.addView(toolbarButton("⚙", "Settings") { openSettings() })
         return row
     }
 
-    private fun toolbarButton(label: String, onClick: () -> Unit): TextView =
+    private fun toolbarButton(label: String, desc: String, onClick: () -> Unit): TextView =
         TextView(this).apply {
             text = label
-            textSize = 18f
+            contentDescription = desc
+            textSize = 17f
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.MATCH_PARENT)
+            background = keyBackground(palette.background)
+            layoutParams = LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT)
             setOnClickListener { feedback(); onClick() }
         }
 
@@ -221,8 +226,8 @@ class LinkaKeyboardService : InputMethodService() {
     // -------------------------------------------------------------- keyboard
     private fun currentRows(): List<List<KeyDef>> = when {
         symbolsLayer -> Layouts.symbols()
-        language == "my" -> Layouts.myanmar()
-        else -> Layouts.english(shift != Shift.OFF)
+        language == "my" -> Layouts.myanmar(shift != Shift.OFF, prefs.numberRow)
+        else -> Layouts.english(shift != Shift.OFF, prefs.numberRow)
     }
 
     private fun buildKeyboard(): View {
@@ -236,7 +241,15 @@ class LinkaKeyboardService : InputMethodService() {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
                 )
             }
+            // Gboard insets the 9-key home row by half a key on each side.
+            val inset = rowKeys.size == 9
+            if (inset) row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
+            })
             for (key in rowKeys) row.addView(buildKey(key))
+            if (inset) row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
+            })
             container.addView(row)
         }
         return container
@@ -260,14 +273,14 @@ class LinkaKeyboardService : InputMethodService() {
             setTextColor(
                 if (key.type == KeyType.ENTER) palette.onAccent else palette.keyText
             )
-            background = rounded(
-                when {
-                    key.type == KeyType.ENTER -> palette.accent
-                    key.type == KeyType.SHIFT && shift != Shift.OFF -> palette.accent
-                    isSpecial -> palette.specialKeyBackground
-                    else -> palette.keyBackground
-                }
-            )
+            val baseColor = when {
+                key.type == KeyType.ENTER -> palette.accent
+                key.type == KeyType.SHIFT && shift != Shift.OFF -> palette.accent
+                isSpecial -> palette.specialKeyBackground
+                else -> palette.keyBackground
+            }
+            background = keyBackground(baseColor)
+            elevation = dp(1).toFloat()
             if (key.type == KeyType.SHIFT && shift != Shift.OFF) {
                 setTextColor(palette.onAccent)
             }
@@ -532,7 +545,13 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        for (suggestion in suggestions) {
+        for ((index, suggestion) in suggestions.withIndex()) {
+            if (index > 0) bar.addView(View(this).apply {
+                setBackgroundColor(palette.specialKeyBackground)
+                layoutParams = LinearLayout.LayoutParams(dp(1), dp(24)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            })
             bar.addView(TextView(this).apply {
                 text = suggestion
                 textSize = 15f
@@ -869,7 +888,7 @@ class LinkaKeyboardService : InputMethodService() {
         ) {
             Toast.makeText(
                 this,
-                "Grant microphone permission in Linka settings first",
+                "Microphone permission needed — grant it in Linka settings",
                 Toast.LENGTH_LONG
             ).show()
             openSettings()
@@ -957,8 +976,21 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun rounded(color: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(8).toFloat()
+        cornerRadius = dp(7).toFloat()
         setColor(color)
+    }
+
+    /** Gboard-style key: soft shadow, darker while pressed. */
+    private fun keyBackground(color: Int): StateListDrawable {
+        val pressed = Color.rgb(
+            (Color.red(color) * 0.82f).toInt(),
+            (Color.green(color) * 0.82f).toInt(),
+            (Color.blue(color) * 0.82f).toInt()
+        )
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(pressed))
+            addState(intArrayOf(), rounded(color))
+        }
     }
 
     private fun dp(value: Int): Int =

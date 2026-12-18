@@ -9,12 +9,13 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1)
+## Features (v1.1)
 
-- **Layouts** — English QWERTY with shift / caps lock (double-tap shift),
-  Myanmar Unicode layout (consonants in traditional order + vowel signs and
-  medials), numbers/symbols layer, language switch key and long-press space
-  to switch EN ⇄ မြန်မာ.
+- **Layouts (Gboard-style)** — English QWERTY and Myanmar in the
+  Gboard/Bagan arrangement (ဆ တ န မ အ ပ က င သ စ …), optional number row,
+  Gboard bottom row (?123 , 🌐 space . ⏎; Myanmar ၊ / ။), shift layer for
+  remaining Myanmar consonants/signs, long-press alternates (digits on the
+  top row, stacked letters), 🌐 key or long-press space to switch EN ⇄ မြန်မာ.
 - **Suggestions** — strip above the keys: built-in English dictionary prefix
   matches plus your recent words (learned locally); tap to insert.
 - **Clipboard manager** — 📋 panel with history (max 50), tap to paste,
@@ -52,9 +53,12 @@ in `.github/workflows/build.yml` runs on every push to `main`/`master`
 
 1. JDK 17 (Temurin) + Android SDK 34 + Gradle 8.7
 2. `gradle assembleDebug`
-3. Uploads `app-debug.apk` as the **linka-debug-apk** artifact
+3. Uploads `Linka.apk` as the **linka-debug-apk** artifact and publishes it
+   as a **GitHub Release asset** (`v1.1.<run>`)
 
-Download the artifact from the workflow run page, unzip, and install the APK.
+Download **Linka.apk** directly from the repo's Releases page and install —
+no unzip needed. (The Actions artifact is still there, but artifacts always
+download as a .zip.)
 
 > ⚠️ Note: if the push is made by the Muse GitHub App, it may lack the
 > `workflows` permission and reject `.github/workflows/build.yml`. In that

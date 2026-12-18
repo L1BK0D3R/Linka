@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_MODEL, "gemini-2.0-flash") ?: "gemini-2.0-flash"
         set(v) = sp.edit().putString(KEY_MODEL, v.trim()).apply()
 
+    /** Gboard-style number row on top of the letter rows. */
+    var numberRow: Boolean
+        get() = sp.getBoolean(KEY_NUMBER_ROW, false)
+        set(v) = sp.edit().putBoolean(KEY_NUMBER_ROW, v).apply()
+
     /** Last used language: "en" or "my". */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"
@@ -76,6 +81,7 @@ class Prefs(context: Context) {
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL = "gemini_model"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_NUMBER_ROW = "number_row"
     }
 }
 
@@ -91,19 +97,20 @@ data class Palette(
 ) {
     companion object {
         fun of(prefs: Prefs, context: Context): Palette =
+            // Gboard-like palettes.
             if (prefs.isDark(context)) Palette(
-                background = 0xFF17181C.toInt(),
-                keyBackground = 0xFF2A2C33.toInt(),
-                specialKeyBackground = 0xFF1F2126.toInt(),
-                keyText = 0xFFF2F3F5.toInt(),
-                mutedText = 0xFF9BA1AB.toInt(),
+                background = 0xFF202124.toInt(),
+                keyBackground = 0xFF3C4043.toInt(),
+                specialKeyBackground = 0xFF2B2D30.toInt(),
+                keyText = 0xFFE8EAED.toInt(),
+                mutedText = 0xFF9AA0A6.toInt(),
                 accent = prefs.accent
             ) else Palette(
-                background = 0xFFECEEF1.toInt(),
+                background = 0xFFECEFF3.toInt(),
                 keyBackground = 0xFFFFFFFF.toInt(),
-                specialKeyBackground = 0xFFD8DBE0.toInt(),
-                keyText = 0xFF17181C.toInt(),
-                mutedText = 0xFF5F6672.toInt(),
+                specialKeyBackground = 0xFFD6DBE3.toInt(),
+                keyText = 0xFF202124.toInt(),
+                mutedText = 0xFF5F6368.toInt(),
                 accent = prefs.accent
             )
     }
