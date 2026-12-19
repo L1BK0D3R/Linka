@@ -1038,6 +1038,12 @@ class LinkaKeyboardService : InputMethodService() {
      * behind the ⋯ button in a labeled expanded row, shown only while
      * expanded so keyboard height is unchanged the rest of the time.
      */
+    /** Fixed strip height for BOTH states (tools / suggestions) so
+     *  the toolbar never changes size when typing starts or ends,
+     *  whatever the icon size or pinned-tool count (8 included). */
+    private fun toolbarStripHeightDp(): Int =
+        maxOf(44, prefs.toolbarIconSizeDp + 20)
+
     private fun buildToolbar(): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1052,7 +1058,7 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(6), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp((prefs.toolbarIconSizeDp + 20).coerceAtLeast(40))
+                dp(toolbarStripHeightDp())
             )
         }
         // While voice typing, every other toolbar item hides — the
@@ -1071,8 +1077,12 @@ class LinkaKeyboardService : InputMethodService() {
         val pinnedCount = toolbarCatalog().count { it.id in prefs.toolbarTools }
         val screenDp = resources.displayMetrics.widthPixels /
             resources.displayMetrics.density
+        // Exact fit: root padding (5+5) + row padding (6+6) = 22dp,
+        // each button also carries 1+1dp margins. The old formula
+        // ignored the padding, so with 8 pinned tools the row
+        // overflowed its inner width and the strip resized/clipped.
         toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 20,
-            ((screenDp - 8) / (pinnedCount + 1)).toInt() - 4).coerceAtLeast(28)
+            ((screenDp - 22) / (pinnedCount + 1)).toInt() - 2).coerceAtLeast(28)
         val toolViews = mutableListOf<View>()
         for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
             .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
@@ -1096,6 +1106,10 @@ class LinkaKeyboardService : InputMethodService() {
         toolViews.add(more)
         row.addView(more)
         toolbarToolViews = toolViews
+        // Recompute from the live typing state on every build: a
+        // rebuild mid-word (shift, language, panel return) must not
+        // resurrect the buttons while suggestions should own the strip.
+        toolbarToolsHidden = isTypingWord()
         applyToolbarToolsVisibility()
         container.addView(row)
         // No divider: Gboard's strip blends straight into the keys.
@@ -1118,7 +1132,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun buildVoiceToolbar(): View {
         val frame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(toolbarStripHeightDp())
             )
         }
         val wave = VoiceWaveView(this).apply {
@@ -1387,12 +1401,16 @@ class LinkaKeyboardService : InputMethodService() {
      * full strip; the moment the word ends (space, delete to empty,
      * panel opened, login/PC field) the buttons come back.
      */
-    private fun updateToolbarToolsForTyping() {
-        val typing = panel == Panel.KEYBOARD && !pcMode() && !fieldLogin &&
+    /** A word is being typed on the normal keyboard (any script). */
+    private fun isTypingWord(): Boolean =
+        panel == Panel.KEYBOARD && !pcMode() && !fieldLogin &&
             !voiceActive && prefs.suggestions &&
             !emojiSearchMode && langPickerSide == null &&
             !gifSearchCapture && !emojiSearchCapture && !translateCapture &&
             currentWord().isNotEmpty()
+
+    private fun updateToolbarToolsForTyping() {
+        val typing = isTypingWord()
         if (typing && toolbarExpanded) {
             // Overflow rows would keep tools on screen mid-word.
             toolbarExpanded = false
@@ -1400,10 +1418,11 @@ class LinkaKeyboardService : InputMethodService() {
             refreshToolbar()
             return
         }
-        if (typing != toolbarToolsHidden) {
-            toolbarToolsHidden = typing
-            applyToolbarToolsVisibility()
-        }
+        toolbarToolsHidden = typing
+        // Always apply, not only on state change: with 8 pinned
+        // tools a rebuild could leave fresh button views VISIBLE
+        // while the flag already said hidden, so they never hid.
+        applyToolbarToolsVisibility()
     }
 
     /** Rebuilds just the toolbar row so active-panel highlighting updates. */
@@ -2903,16 +2922,15 @@ class LinkaKeyboardService : InputMethodService() {
     private fun currentWord(): String {
         val before = currentInputConnection
             ?.getTextBeforeCursor(64, 0)?.toString() ?: return ""
-        return if (language == "my") {
-            // After ။ / ၊ the next word has not started yet.
-            if (before.trimEnd().endsWith("။") || before.trimEnd().endsWith("၊")) ""
-            else {
-                val token = before.split(Regex("\\s+")).lastOrNull() ?: ""
-                if (token.any { it.code in 0x1000..0x109F }) token else ""
-            }
-        } else {
-            Regex("[A-Za-z']+$").find(before)?.value ?: ""
-        }
+        // After ။ / ၊ the next word has not started yet.
+        if (before.trimEnd().endsWith("။") ||
+            before.trimEnd().endsWith("၊")) return ""
+        // Script-agnostic: letters + combining marks of ANY script.
+        // The old language-gated version returned "" when typing
+        // English on the Myanmar layout (or Myanmar on English),
+        // so suggestions never appeared and the toolbar buttons
+        // never hid while typing.
+        return Regex("[\\p{L}\\p{M}']+$").find(before)?.value ?: ""
     }
 
     private fun learnCurrentWord() {
@@ -2947,7 +2965,7 @@ class LinkaKeyboardService : InputMethodService() {
                 textSize = 13.5f; setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(toolbarStripHeightDp()), 1f)
             })
             bar.addView(iconChip(Icon.CHECK, "Done") {
                 if (emojiSearchMode) {
@@ -2969,7 +2987,7 @@ class LinkaKeyboardService : InputMethodService() {
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.START
                 setPadding(dp(8), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(toolbarStripHeightDp()), 1f)
             })
             bar.addView(iconChip(
                 if (translateCapture) Icon.TRANSLATE else Icon.SEARCH,
@@ -3123,8 +3141,9 @@ class LinkaKeyboardService : InputMethodService() {
         // contextual chips above (Paste / calculator / undo fix)
         // still show. Suggestions appear once a word is started.
         if (prefix.isEmpty()) return
+        val prefixMyanmar = prefix.any { it.code in 0x1000..0x109F }
         val suggestions =
-            if (language == "my") Dictionary.suggestMyanmar(prefix, recentWords.all())
+            if (prefixMyanmar) Dictionary.suggestMyanmar(prefix, recentWords.all())
             else Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
         // While typing with no dictionary match, show the typed word
         // itself (Gboard verbatim slot) instead of a blank strip —
@@ -3137,7 +3156,7 @@ class LinkaKeyboardService : InputMethodService() {
         // centre. When Space would autocorrect, the centre shows that
         // correction, so what Space will do is never a surprise; tap
         // any slot to insert it (SwiftKey-style accept).
-        val correction = if (prefs.autoCorrect && language == "en" &&
+        val correction = if (prefs.autoCorrect && !prefixMyanmar &&
             !fieldNoCorrect && prefix.isNotEmpty()) {
             Dictionary.autoCorrect(prefix, recentWords.all(), extWords)
         } else null
@@ -3177,9 +3196,11 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     if (toolbarToolsHidden) {
                         // Suggestions own the strip: three equal slots
-                        // across the full width (minus row padding).
-                        (resources.displayMetrics.widthPixels - dp(8)) / 3
-                    } else dp(96), dp(44))
+                        // across the exact inner width (root 5+5 +
+                        // row 6+6 padding + 2 dividers), so the strip
+                        // neither overflows nor changes size.
+                        (resources.displayMetrics.widthPixels - dp(24)) / 3
+                    } else dp(96), dp(toolbarStripHeightDp()))
                 if (suggestion != null) {
                     attachPressEffect(this)
                     setOnClickListener {
@@ -3225,8 +3246,9 @@ class LinkaKeyboardService : InputMethodService() {
             maxWidth = dp(176)
             setPadding(dp(12), 0, dp(12), 0)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)
-            ).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) }
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(toolbarStripHeightDp() - 10)
+            ).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
             attachPressEffect(this)
             setOnClickListener { feedback(); onClick() }
         }
@@ -3237,8 +3259,9 @@ class LinkaKeyboardService : InputMethodService() {
     ): View = IconView(this, icon, palette.keyText, 20f).apply {
         contentDescription = desc
         background = rounded(palette.specialKeyBackground, 18)
-        layoutParams = LinearLayout.LayoutParams(dp(46), dp(34))
-            .apply { setMargins(dp(3), dp(6), dp(3), dp(6)) }
+        layoutParams = LinearLayout.LayoutParams(
+            dp(46), dp(toolbarStripHeightDp() - 10))
+            .apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
     }
