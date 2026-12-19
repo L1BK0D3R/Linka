@@ -106,7 +106,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 
 class LinkaKeyboardService : InputMethodService() {
 
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER, PASSWORD }
+    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER, PASSWORD, DUCK }
     private enum class Shift { OFF, ONCE, CAPS }
 
     private lateinit var prefs: Prefs
@@ -244,7 +244,10 @@ class LinkaKeyboardService : InputMethodService() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsSpeed = 1.0f
-    private var readText = "" 
+    private var readText = ""
+    private var duckAddress = ""
+    private var duckStatus = ""
+    private var duckBusy = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
@@ -1201,6 +1204,9 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("read", "Read", Icon.SPEAKER, Panel.READ) { openReadPanel() },
         ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
         ToolbarTool("emoji", "Emoji", Icon.EMOJI, Panel.EMOJI),
+        ToolbarTool("duck", "Duck email", Icon.MAIL, Panel.DUCK) {
+            openDuckPanel()
+        },
         ToolbarTool("settings", "Settings", Icon.GEAR, null) { openSettings() })
 
     /** Open panel lives in overflow (not pinned to main row). */
@@ -1486,6 +1492,7 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.TRANSLATE -> buildTranslatePanel()
                 Panel.STICKER -> buildStickerPanel()
                 Panel.PASSWORD -> buildPasswordPanel()
+                Panel.DUCK -> buildDuckPanel()
             }
         )
     }
@@ -3181,7 +3188,8 @@ class LinkaKeyboardService : InputMethodService() {
             })
             bar.addView(TextView(this).apply {
                 text = suggestion ?: ""
-                textSize = if (index == 1) 15.5f else 15f
+                textSize = prefs.suggestionTextSizeSp.toFloat() +
+                    if (index == 1) 0.5f else 0f
                 typeface = if (index == 1) {
                     Typeface.create("sans-serif", Typeface.BOLD)
                 } else {
@@ -3677,11 +3685,11 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------ text editing
     private fun buildEditPanel(): View {
-        // Professional grouped layout (Han polish): fills the panel
-        // height exactly (weighted rows, no clipping), cursor cluster
-        // first, then clipboard / navigation / history groups with
-        // clear primary + active states. No duplicate "Keys" button —
-        // the header close already returns to the keyboard.
+        // Gboard-style text editing (Han): big D-pad cross on the left
+        // (up / left / Select / right / down) with jump-to-start/end
+        // under it, and the action stack on the right (Select all /
+        // Cut / Copy / Paste / Backspace). A slim bottom row keeps the
+        // extra Linka actions (undo/redo/word/page) Gboard lacks.
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -3701,20 +3709,20 @@ class LinkaKeyboardService : InputMethodService() {
                 primary -> palette.onAccent
                 active -> palette.onAccentContainer
                 else -> palette.keyText
-            }, 26f
+            }, 28f
         ).apply {
             contentDescription = description
             background = keyBackground(when {
                 primary -> palette.accent
                 active -> palette.accentContainer
                 else -> palette.keyBackground
-            }, 12)
+            }, 14)
             layoutParams = LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, weight)
                 .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
             if (repeat) {
-                // Hold to repeat (cursor arrows): act on touch-down,
-                // then repeat after a short delay until release.
+                // Hold to repeat (D-pad arrows / Backspace): act on
+                // touch-down, then repeat until release.
                 val handler = android.os.Handler(android.os.Looper.getMainLooper())
                 lateinit var tick: Runnable
                 tick = Runnable { action(); handler.postDelayed(tick, 55) }
@@ -3736,6 +3744,55 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
 
+        // Right-stack action: icon + label, like Gboard's side buttons.
+        fun actionButton(
+            icon: Icon, label: String, weight: Float = 1f,
+            primary: Boolean = false, repeat: Boolean = false,
+            action: () -> Unit
+        ): View {
+            val fg = if (primary) palette.onAccent else palette.keyText
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                contentDescription = label
+                background = keyBackground(
+                    if (primary) palette.accent else palette.keyBackground, 14)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, weight)
+                    .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            }
+            row.addView(IconView(this, icon, fg, 24f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            })
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(fg)
+            })
+            if (repeat) {
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                lateinit var tick: Runnable
+                tick = Runnable { action(); handler.postDelayed(tick, 55) }
+                row.setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            pressEffect(v); feedback(); action()
+                            handler.postDelayed(tick, 380); true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            handler.removeCallbacks(tick); true
+                        }
+                        else -> true
+                    }
+                }
+            } else {
+                attachPressEffect(row)
+                row.setOnClickListener { feedback(); action() }
+            }
+            return row
+        }
+
         fun editRow(weight: Float, vararg buttons: View): View =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3744,54 +3801,115 @@ class LinkaKeyboardService : InputMethodService() {
                 buttons.forEach { addView(it) }
             }
 
-        // Cursor cluster: word / char steps around the Select toggle.
-        container.addView(editRow(1.15f,
-            editButton(Icon.CHEVRONS_LEFT, repeat = true,
-                description = "Previous word") { moveWord(-1) },
+        fun spacer(weight: Float = 1f): View = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, weight)
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 4f)
+        }
+
+        // Left: D-pad cross around the central Select toggle.
+        val dpad = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 3f)
+        }
+        dpad.addView(editRow(1f,
+            spacer(),
+            editButton(Icon.CHEVRON_UP, repeat = true,
+                description = "Cursor up") { moveCursorVertical(-1) },
+            spacer()
+        ))
+        dpad.addView(editRow(1f,
             editButton(Icon.CHEVRON_LEFT, repeat = true,
                 description = "Cursor left") { moveCursor(-1) },
-            editButton(Icon.SELECT,
-                weight = 1.7f, active = selecting,
-                description = "Toggle text selection") {
-                selecting = !selecting
-                showPanel(Panel.EDIT)
+            TextView(this).apply {
+                // Gboard's centre "Select" pill (text, like Gboard).
+                text = "Select"
+                textSize = 14f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                contentDescription = "Toggle text selection"
+                setTextColor(
+                    if (selecting) palette.onAccent else palette.keyText)
+                background = keyBackground(
+                    if (selecting) palette.accent else palette.accentContainer, 14)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                attachPressEffect(this)
+                setOnClickListener {
+                    feedback()
+                    selecting = !selecting
+                    showPanel(Panel.EDIT)
+                }
             },
             editButton(Icon.CHEVRON_RIGHT, repeat = true,
-                description = "Cursor right") { moveCursor(1) },
-            editButton(Icon.CHEVRONS_RIGHT, repeat = true,
-                description = "Next word") { moveWord(1) }
+                description = "Cursor right") { moveCursor(1) }
         ))
-        // Clipboard group; Paste is the primary action.
-        container.addView(editRow(1f,
-            editButton(Icon.SELECT_ALL,
-                description = "Select all") {
-                currentInputConnection
-                    ?.performContextMenuAction(android.R.id.selectAll)
-            },
-            editButton(Icon.COPY, description = "Copy") {
-                currentInputConnection
-                    ?.performContextMenuAction(android.R.id.copy)
-            },
-            editButton(Icon.CUT, description = "Cut") {
-                currentInputConnection
-                    ?.performContextMenuAction(android.R.id.cut)
-                selecting = false
-            },
-            editButton(Icon.PASTE, primary = true, description = "Paste") {
-                currentInputConnection
-                    ?.performContextMenuAction(android.R.id.paste)
-                selecting = false
-            }
+        dpad.addView(editRow(1f,
+            spacer(),
+            editButton(Icon.CHEVRON_DOWN, repeat = true,
+                description = "Cursor down") { moveCursorVertical(1) },
+            spacer()
         ))
-        // Navigation group.
-        container.addView(editRow(1f,
+        // Jump to start / end of text, under the D-pad like Gboard.
+        dpad.addView(editRow(0.85f,
+            editButton(Icon.CHEVRONS_LEFT,
+                description = "Jump to start of text") { jumpToTextEdge(false) },
+            editButton(Icon.CHEVRONS_RIGHT,
+                description = "Jump to end of text") { jumpToTextEdge(true) }
+        ))
+        body.addView(dpad)
+
+        // Right: Gboard action stack.
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 2f)
+        }
+        actions.addView(actionButton(Icon.SELECT_ALL, "Select all") {
+            currentInputConnection
+                ?.performContextMenuAction(android.R.id.selectAll)
+        })
+        actions.addView(actionButton(Icon.CUT, "Cut") {
+            currentInputConnection
+                ?.performContextMenuAction(android.R.id.cut)
+            selecting = false
+        })
+        actions.addView(actionButton(Icon.COPY, "Copy") {
+            currentInputConnection
+                ?.performContextMenuAction(android.R.id.copy)
+        })
+        actions.addView(actionButton(Icon.PASTE, "Paste", primary = true) {
+            currentInputConnection
+                ?.performContextMenuAction(android.R.id.paste)
+            selecting = false
+        })
+        actions.addView(actionButton(Icon.BACKSPACE, "Delete",
+            weight = 1.15f, repeat = true) { deleteOne() })
+        body.addView(actions)
+        container.addView(body)
+
+        // Slim extra row: Linka actions Gboard's panel doesn't have.
+        container.addView(editRow(0.62f,
+            editButton(Icon.UNDO, description = "Undo") {
+                sendCtrlKey(KeyEvent.KEYCODE_Z)
+            },
+            editButton(Icon.REDO, description = "Redo") {
+                sendCtrlKey(KeyEvent.KEYCODE_Y)
+            },
             editButton(Icon.WORD, description = "Select current word") {
                 selectCurrentWord()
             },
-            editButton(Icon.HOME, description = "Home") {
+            editButton(Icon.HOME, description = "Line start") {
                 sendKey(KeyEvent.KEYCODE_MOVE_HOME)
             },
-            editButton(Icon.END, description = "End") {
+            editButton(Icon.END, description = "Line end") {
                 sendKey(KeyEvent.KEYCODE_MOVE_END)
             },
             editButton(Icon.PAGE_UP, description = "Page up") {
@@ -3801,27 +3919,17 @@ class LinkaKeyboardService : InputMethodService() {
                 sendKey(KeyEvent.KEYCODE_PAGE_DOWN)
             }
         ))
-        // History group + quiet tip filling the remaining space.
-        container.addView(editRow(1f,
-            editButton(Icon.UNDO, description = "Undo") {
-                sendCtrlKey(KeyEvent.KEYCODE_Z)
-            },
-            editButton(Icon.REDO, description = "Redo") {
-                sendCtrlKey(KeyEvent.KEYCODE_Y)
-            },
-            editButton(Icon.BACKSPACE, repeat = true,
-                description = "Delete") { deleteOne() },
-            TextView(this).apply {
-                text = "Hold Space + drag\nto move the cursor"
-                textSize = 11.5f
-                gravity = Gravity.CENTER
-                setTextColor(palette.mutedText)
-                layoutParams = LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.MATCH_PARENT, 2f)
-                    .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
-            }
-        ))
         return container
+    }
+
+    private fun jumpToTextEdge(end: Boolean) {
+        val ic = currentInputConnection ?: return
+        val code = if (end) KeyEvent.KEYCODE_MOVE_END
+            else KeyEvent.KEYCODE_MOVE_HOME
+        var meta = KeyEvent.META_CTRL_ON
+        if (selecting) meta = meta or KeyEvent.META_SHIFT_ON
+        ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
     }
 
     private fun moveWord(direction: Int) {
@@ -4606,6 +4714,171 @@ class LinkaKeyboardService : InputMethodService() {
             generatedPassword = generatePassword()
             showPanel(Panel.PASSWORD)
         })
+        body.addView(buttons)
+        container.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        })
+        return container
+    }
+
+    // ---------------------------------------------------------- duck email
+    /** DuckDuckGo Email generator (Han): uses HIS token from
+     *  Settings -> Duck email (private storage, never hardcoded)
+     *  to mint a private @duck.com forwarding address. */
+    private fun openDuckPanel() {
+        if (panel == Panel.DUCK) { showPanel(Panel.KEYBOARD); return }
+        showPanel(Panel.DUCK)
+        if (prefs.duckEmailToken.isBlank()) {
+            duckStatus = "Add your DuckDuckGo Email token in " +
+                "Settings -> Duck email first."
+            showPanel(Panel.DUCK)
+        } else if (duckAddress.isEmpty() && !duckBusy) {
+            generateDuckAddress()
+            showPanel(Panel.DUCK)
+        }
+    }
+
+    private fun generateDuckAddress() {
+        val token = prefs.duckEmailToken
+        if (token.isBlank()) {
+            duckStatus = "Add your DuckDuckGo Email token in " +
+                "Settings -> Duck email first."
+            showPanel(Panel.DUCK)
+            return
+        }
+        if (duckBusy) return
+        duckBusy = true
+        duckStatus = "Generating..."
+        Thread {
+            var result = ""
+            var error = ""
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                conn = (java.net.URL(
+                    "https://quack.duckduckgo.com/api/email/addresses"
+                ).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15000
+                    readTimeout = 15000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 " +
+                            "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+                    doOutput = true
+                    outputStream.use { it.write(ByteArray(0)) }
+                }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream
+                    else conn.errorStream)
+                    ?.bufferedReader()?.readText() ?: ""
+                if (code in 200..299) {
+                    val name = org.json.JSONObject(body)
+                        .optString("address")
+                    if (name.isNotBlank()) result = "$name@duck.com"
+                    else error = "Unexpected response from DuckDuckGo."
+                } else {
+                    error = "DuckDuckGo returned $code. " +
+                        "Check the token in Settings."
+                }
+            } catch (e: Exception) {
+                error = "Could not reach DuckDuckGo. Check connection."
+            } finally {
+                conn?.disconnect()
+            }
+            handler.post {
+                duckBusy = false
+                if (result.isNotEmpty()) {
+                    duckAddress = result
+                    duckStatus = ""
+                } else {
+                    duckStatus = error
+                }
+                if (panel == Panel.DUCK) showPanel(Panel.DUCK)
+            }
+        }.start()
+    }
+
+    private fun buildDuckPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Duck email", Icon.MAIL,
+            Icon.REFRESH, "Generate new address") {
+            generateDuckAddress()
+            showPanel(Panel.DUCK)
+        })
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        body.addView(TextView(this).apply {
+            text = when {
+                duckBusy -> "Generating..."
+                duckAddress.isNotEmpty() -> duckAddress
+                else -> "No address yet"
+            }
+            textSize = 17f
+            typeface = Typeface.MONOSPACE
+            setTextColor(palette.keyText)
+            gravity = Gravity.CENTER
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(6), dp(4), dp(6), dp(2)) }
+            contentDescription = "Generated DuckDuckGo address. " +
+                "Tap to insert."
+            attachPressEffect(this)
+            setOnClickListener {
+                if (duckAddress.isNotEmpty()) {
+                    feedback()
+                    commit(duckAddress)
+                    showPanel(Panel.KEYBOARD)
+                }
+            }
+        })
+        if (duckStatus.isNotEmpty() && !duckBusy) {
+            body.addView(TextView(this).apply {
+                text = duckStatus
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(palette.mutedText)
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+            })
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(2))
+        }
+        buttons.addView(iconActionButton(Icon.INSERT, "Insert address",
+            primary = true) {
+            if (duckAddress.isNotEmpty()) {
+                commit(duckAddress)
+                showPanel(Panel.KEYBOARD)
+            }
+        })
+        buttons.addView(iconActionButton(Icon.COPY, "Copy address") {
+            if (duckAddress.isNotEmpty()) {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(
+                        ClipData.newPlainText("duck email", duckAddress))
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Copied $duckAddress", Toast.LENGTH_SHORT).show()
+            }
+        })
+        buttons.addView(iconActionButton(Icon.REFRESH, "Generate another") {
+            generateDuckAddress()
+            showPanel(Panel.DUCK)
+        })
+        if (prefs.duckEmailToken.isBlank()) {
+            buttons.addView(iconActionButton(Icon.GEAR, "Open Settings") {
+                openSettings()
+            })
+        }
         body.addView(buttons)
         container.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false

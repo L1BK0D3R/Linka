@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.73**
+- Package: `com.han.linka` · Current version: **1.74**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -49,9 +49,13 @@ inline password autofill, translate, and optional Gemini AI actions.
 
 Clipboard history (50, pin/delete/clear, sensitive clips not stored,
 image insert, **floating Backspace** — tap/hold to delete without
-leaving the panel) · text editing (cursor/word/select/copy/cut/paste,
-undo/redo) · saved text with one-tap Undo · quick-paste chip ·
-number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · ⋯ More menu
+leaving the panel) · text editing (Gboard-style D-pad cross with centre Select,
+jump to start/end, Select all/Cut/Copy/Paste/Delete stack,
+undo/redo/word/line/page row) · saved text with one-tap Undo · quick-paste chip ·
+number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · Duck email
+(generate private @duck.com addresses with your own
+DuckDuckGo Email token from Settings → Duck email; token
+stored on-device only, tap address to insert or copy) · ⋯ More menu
 (Saved / Emoji / Translate / Password / Read / Sticker /
 Settings, then incognito / height / PC modes). Toolbar and panel
 actions are **icon-only** (drawn line icons, no text labels —

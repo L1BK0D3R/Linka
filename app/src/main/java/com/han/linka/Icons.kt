@@ -16,10 +16,10 @@ enum class Icon {
     GEAR, CLOSE, PIN, CHECK, BACKSPACE, SHIFT, GLOBE, ENTER, UNDO, REDO,
     KEYBOARD, PLAY, STOP, PLUS, MORE, SEARCH, LOCK, REFRESH, STICKER,
     INCOGNITO, EXPAND_VERTICAL, COMPRESS_VERTICAL, HIDE_KEYBOARD, MONITOR,
-    CHEVRON_LEFT, CHEVRON_RIGHT, CHEVRONS_LEFT, CHEVRONS_RIGHT,
+    CHEVRON_LEFT, CHEVRON_RIGHT, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT,
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
-    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE
+    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL
 }
 
 class IconView(
@@ -379,6 +379,15 @@ class IconView(
                 roundRect(c, 3f, 4.5f, 21f, 16.5f, 2f)
                 line(c, 12f, 16.5f, 12f, 20f)
                 line(c, 8f, 20.5f, 16f, 20.5f)
+            }
+            Icon.MAIL -> {
+                roundRect(c, 3f, 5.5f, 21f, 18.5f, 2f)
+                path(c) {
+                    moveTo(4f, 7f); lineTo(12f, 13f); lineTo(20f, 7f)
+                }
+            }
+            Icon.CHEVRON_UP -> path(c) {
+                moveTo(5.5f, 15f); lineTo(12f, 8.5f); lineTo(18.5f, 15f)
             }
             Icon.CHEVRON_LEFT -> path(c) {
                 moveTo(14.5f, 5f); lineTo(8f, 12f); lineTo(14.5f, 19f)

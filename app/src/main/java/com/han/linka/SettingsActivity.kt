@@ -270,6 +270,11 @@ class SettingsActivity : Activity() {
                 if (prefs.geminiApiKey.isBlank()) "Add your free API key"
                 else prefs.geminiModel,
                 "ai gemini api key model rewrite grammar translate tone") { listOf(aiCard()) },
+            Page("Duck email", Icon.MAIL,
+                if (prefs.duckEmailToken.isBlank()) "Add your DuckDuckGo token"
+                else "Token saved • generate @duck.com addresses",
+                "duck duckduckgo email token private address generate forwarding"
+            ) { listOf(duckCard()) },
             Page("GIF & Stickers", Icon.STICKER,
                 "GIF search • ${StickerStore.all(this).size} sticker(s)",
                 "gif giphy api key search trending sticker photo image create crop") { listOf(gifCard(), stickersCard()) },
@@ -1183,6 +1188,13 @@ class SettingsActivity : Activity() {
             label.text = "${prefs.toolbarIconSizeDp} dp"
         })
         addView(dividerView())
+        addView(sliderRow("Suggestion text size",
+            "${prefs.suggestionTextSizeSp} sp",
+            prefs.suggestionTextSizeSp - 12, 10) { value, label ->
+            prefs.suggestionTextSizeSp = 12 + value
+            label.text = "${prefs.suggestionTextSizeSp} sp"
+        })
+        addView(dividerView())
         // Toolbar customize: choose which tools sit in the main row
         // (max 8; buttons shrink to fit) and their order with
         // ↑/↓. Everything else stays in the ⋯ overflow.
@@ -1199,6 +1211,7 @@ class SettingsActivity : Activity() {
             "saved" to "Saved", "translate" to "Translate",
             "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
+            "duck" to "Duck email",
             "settings" to "Settings")
         val chosen = prefs.toolbarTools
         // Chosen first (in order), then the rest in catalog order.
@@ -1619,6 +1632,47 @@ class SettingsActivity : Activity() {
                         prefs.geminiApiKey = apiKeyField.text.toString()
                         prefs.geminiModel = modelField.text.toString()
                         toast("AI settings saved")
+                    }
+                })
+            })
+        })
+    }
+
+    private fun duckCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(body("Generate private @duck.com forwarding " +
+                "addresses from the keyboard toolbar (Duck email " +
+                "tool). Paste your own DuckDuckGo Email token; it " +
+                "is stored on this device only and never built " +
+                "into the app."))
+            addView(fieldLabel("DuckDuckGo Email token").apply {
+                layoutParams = matchWrap(top = 14)
+            })
+            val tokenField = inputField("DuckDuckGo Email token").apply {
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setText(prefs.duckEmailToken)
+            }
+            addView(tokenField.apply { layoutParams = matchWrap(top = 6) })
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                layoutParams = matchWrap(top = 14)
+                addView(Button(this@SettingsActivity).apply {
+                    text = "Save"
+                    textSize = 15f
+                    isAllCaps = false
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(onPrimary)
+                    background = ripple(rounded(primary, 999), 999)
+                    minHeight = dp(46)
+                    setPadding(dp(28), 0, dp(28), 0)
+                    setOnClickListener {
+                        prefs.duckEmailToken = tokenField.text.toString()
+                        toast("Duck email token saved")
+                        buildUi()
                     }
                 })
             })

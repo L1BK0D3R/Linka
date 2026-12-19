@@ -49,6 +49,13 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_API_KEY, "") ?: ""
         set(v) = sp.edit().putString(KEY_API_KEY, v.trim()).apply()
 
+    /** DuckDuckGo Email token, entered by the user in Settings and
+     *  kept only in this app's private storage (not encrypted, like
+     *  the Gemini key). Never hardcode a token in the app. */
+    var duckEmailToken: String
+        get() = sp.getString("duck_email_token", "") ?: ""
+        set(v) = sp.edit().putString("duck_email_token", v.trim()).apply()
+
     var geminiModel: String
         get() {
             val saved = sp.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
@@ -128,6 +135,11 @@ class Prefs(context: Context) {
     var keyPressEffect: Boolean
         get() = sp.getBoolean("key_press_effect", true)
         set(v) = sp.edit().putBoolean("key_press_effect", v).apply()
+    /** Suggestion strip text size in sp (12..22, default 15). */
+    var suggestionTextSizeSp: Int
+        get() = sp.getInt("suggestion_text_size_sp", 15).coerceIn(12, 22)
+        set(v) = sp.edit().putInt(
+            "suggestion_text_size_sp", v.coerceIn(12, 22)).apply()
     /** Emoji panel cell size percent (75..150). */
     var emojiSizePercent: Int
         get() = sp.getInt("emoji_size_percent", 100).coerceIn(75, 150)
@@ -289,7 +301,7 @@ class Prefs(context: Context) {
         /** All customizable toolbar tools, in catalog order. */
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
             "clipboard", "edit", "ai", "voice", "saved", "translate",
-            "password", "read", "sticker", "emoji", "settings")
+            "password", "read", "sticker", "emoji", "duck", "settings")
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
             listOf("clipboard", "edit", "ai", "voice")
         const val MAX_TOOLBAR_TOOLS = 8
