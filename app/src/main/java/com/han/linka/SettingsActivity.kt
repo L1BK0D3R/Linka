@@ -344,11 +344,11 @@ class SettingsActivity : Activity() {
         }
 
     private fun updateCard(): View = cardView {
-        val (versionName, versionCode) = Updater.installedVersion(this@SettingsActivity)
+        val versionDisplay = Updater.installedDisplay(this@SettingsActivity)
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            addView(rowLabel("Version $versionName"))
+            addView(rowLabel(versionDisplay))
             addView(body("From GitHub Releases. Private repo: add a " +
                 "read-only token below (stays on this device)."))
             val status = body(updateStatus ?: "Not checked yet.")
@@ -376,7 +376,7 @@ class SettingsActivity : Activity() {
                 }
                 release != null && release.newerThanInstalled -> {
                     addView(primaryButton(
-                        "Download & install ${release.tag}" +
+                        "Download & install ${release.displayVersion}" +
                             if (release.assetSize > 0)
                                 " (${release.assetSize / 1024 / 1024} MB)" else ""
                     ) { downloadUpdate(release) }
@@ -424,11 +424,11 @@ class SettingsActivity : Activity() {
                     updateBusy = false
                     updateRelease = release
                     updateStatus = if (release.newerThanInstalled)
-                        "Update available: ${release.name} (${release.tag})"
+                        "Update available (${release.displayVersion})."
                     else
-                        "You are up to date (latest release ${release.tag})."
+                        "You are up to date (latest ${release.displayVersion})."
                     if (manual && release.newerThanInstalled)
-                        toast("Update available: ${release.tag}")
+                        toast("Update available: ${release.displayVersion}")
                     buildUi()
                 }
             } catch (e: Exception) {
@@ -444,20 +444,20 @@ class SettingsActivity : Activity() {
     private fun downloadUpdate(release: Updater.Release) {
         if (updateBusy) return
         updateBusy = true
-        updateStatus = "Downloading ${release.tag}… 0%"
+        updateStatus = "Downloading ${release.displayVersion}… 0%"
         buildUi()
         Thread {
             try {
                 val apk = Updater.download(this, release, prefs.githubToken) { pct ->
                     runOnUiThread {
-                        updateStatus = "Downloading ${release.tag}… $pct%"
+                        updateStatus = "Downloading ${release.displayVersion}… $pct%"
                         updateStatusView?.text = updateStatus
                     }
                 }
                 runOnUiThread {
                     updateBusy = false
                     downloadedApk = apk
-                    updateStatus = "Downloaded and verified ${release.tag}. " +
+                    updateStatus = "Downloaded and verified ${release.displayVersion}. " +
                         "Tap Install update."
                     buildUi()
                     if (Updater.canInstall(this)) {

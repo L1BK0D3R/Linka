@@ -52,9 +52,19 @@ object Updater {
         /** versionCode implied by the tag, or -1 when unknown. */
         val candidateCode: Long,
         val newerThanInstalled: Boolean
-    )
+    ) {
+        val displayVersion: String
+            get() = if (candidateCode > 100) "build ${candidateCode - 100}"
+                    else tag.removePrefix("v")
+    }
 
     class UpdateException(message: String) : Exception(message)
+
+    fun installedDisplay(context: Context): String {
+        val (name, code) = installedVersion(context)
+        return if (code > 100) "Version $name (build ${code - 100})"
+               else "Version $name"
+    }
 
     fun installedVersion(context: Context): Pair<String, Long> {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
