@@ -1,4 +1,5 @@
 import java.util.Base64
+import java.util.zip.GZIPInputStream
 
 plugins {
     id("com.android.application")
@@ -24,6 +25,29 @@ val linkaKeystore: File = layout.buildDirectory.file("linka.keystore").get().asF
     writeBytes(Base64.getDecoder().decode(encoded))
 }
 
+// ---------------------------------------------------------------------------
+// Bundled emoji font: Noto Color Emoji 2.055 (Unicode 18.0, COLRv1,
+// SIL OFL 1.1 — license in app/src/main/assets/fonts/OFL.txt), so the
+// newest emoji render in the panel even when the phone's system emoji
+// font is older. The Google Fonts build also carries a 20 MB SVG table
+// Android cannot use; that table is stripped, leaving the 5.1 MB COLRv1
+// font. It is committed gzipped+base64 (fonts/NotoColorEmoji.ttf.gz.b64,
+// ~3.9 MB text) because this repo is pushed as text, and decoded here
+// into a generated assets dir at build time. In the APK it compresses
+// to ~2.9 MB. COLRv1 rendering needs Android 13+; older versions fall
+// back to the system emoji font (see LinkaKeyboardService.emojiTypeface).
+// ---------------------------------------------------------------------------
+val emojiAssetsDir: File = layout.buildDirectory.dir("generated/emojiAssets").get().asFile.apply {
+    val fontFile = File(this, "fonts/NotoColorEmoji.ttf")
+    fontFile.parentFile.mkdirs()
+    val encoded = rootProject.file("fonts/NotoColorEmoji.ttf.gz.b64")
+        .readText().replace(Regex("\\s"), "")
+    val gz = Base64.getDecoder().decode(encoded)
+    GZIPInputStream(gz.inputStream()).use { input ->
+        fontFile.outputStream().use { output -> input.copyTo(output) }
+    }
+}
+
 android {
     namespace = "com.han.linka"
     compileSdk = 34
@@ -36,7 +60,7 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "1.19"
+        versionName = "1.20"
         // ONNX Runtime ships large native libs; keep the two ABIs that
         // cover Han's phone and emulators so the APK stays reasonable.
         ndk {
@@ -65,6 +89,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+    }
+
+    sourceSets {
+        named("main") {
+            assets.srcDir(emojiAssetsDir)
         }
     }
 

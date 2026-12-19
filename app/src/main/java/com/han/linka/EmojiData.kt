@@ -4,8 +4,10 @@ package com.han.linka
  * Complete Unicode Emoji 18.0 set (fully-qualified sequences from
  * unicode.org emoji-test.txt, generated 2026-12-19). Skin-tone variants
  * are not shown in the grid; long-press a toneable emoji to pick a tone
- * (see EmojiTones). Newest emoji may show as boxes on devices whose
- * emoji font is older — the sequences themselves are standard.
+ * (see EmojiTones). The panel renders with the bundled Noto Color
+ * Emoji font (see LinkaKeyboardService.emojiTypeface), so the newest
+ * emoji show even when the device emoji font is older; emoji inserted
+ * into other apps still use those apps'/the system's font.
  */
 object EmojiData {
     val categories: List<Pair<String, List<String>>> = listOf(

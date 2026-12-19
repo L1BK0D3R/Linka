@@ -36,8 +36,16 @@ Gemini AI actions.
   (e.g. password managers) are not stored.
 - **Emoji** — 😀 key on the bottom row (EN / မြန်မာ / PC / symbols); full
   Unicode **Emoji 18.0** set (1,923 base emoji, 9 categories, flags,
-  ZWJ sequences; long-press for skin tones). Newest emoji may show as
-  boxes if the device emoji font is older.
+  ZWJ sequences; long-press for skin tones). The panel renders with a
+  bundled **Noto Color Emoji 2.055** font (COLRv1, Unicode 18.0, SIL
+  OFL 1.1 — `app/src/main/assets/fonts/OFL.txt`; font committed
+  gzipped+base64 in `fonts/` and decoded at build time, ~+2.9 MB in
+  the APK), so the newest emoji show even if the device emoji font is
+  older (Android 13+; older versions use the system font). Emoji
+  inserted into other apps still render with those apps'/the system's
+  font. Back closes an open panel (emoji/clipboard/saved/AI/edit/read)
+  back to the keyboard first; it only hides the keyboard when no panel
+  is open.
 - **Themes** — light / dark / follow-system, 6 accent colors, adjustable key
   height, vibration and sound toggles (in Settings).
 - **Voice** — 🎤 Myanmar: offline dictation with the MBoard/Freococo

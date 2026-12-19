@@ -81,6 +81,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var contentFrame: FrameLayout? = null
 
     private var panel = Panel.KEYBOARD
+    private var backConsumed = false
+    private var emojiTypeface: Typeface? = null
+    private var emojiTypefaceTried = false
     private var toolbarExpanded = false
     private var language = "en" // "en", "my", or "pc" (computer layout)
     // Computer-layout state: Caps Lock + sticky Ctrl/Alt
@@ -148,6 +151,71 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
+
+    /**
+     * Back closes things in layers (Gboard behaviour): first any overlay
+     * (alternates / skin tones), then an open panel (emoji, clipboard,
+     * saved, AI, edit, read) back to the keyboard, then the expanded
+     * toolbar row. Only when nothing is open does back fall through to
+     * the system, which hides the keyboard. Panels also keep a visible
+     * ✕ button (panelHeader / emoji tab row) doing the same thing.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
+            when {
+                (overlay?.childCount ?: 0) > 0 -> hideOverlay()
+                panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
+                toolbarExpanded -> {
+                    toolbarExpanded = false
+                    refreshToolbar()
+                }
+                else -> return super.onKeyDown(keyCode, event)
+            }
+            backConsumed = true
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        // Swallow the matching key-up so the app behind the keyboard
+        // does not also receive a back press.
+        if (keyCode == KeyEvent.KEYCODE_BACK && backConsumed) {
+            backConsumed = false
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    /**
+     * Bundled Noto Color Emoji (COLRv1, Unicode 18.0) so the newest
+     * emoji render in the panel even when the phone's system emoji font
+     * is older and would show boxes. COLRv1 rendering needs Android 13+;
+     * on older versions return null and let the system font handle it
+     * (a COLRv1 font there would draw flat/monochrome glyphs).
+     * Note: emoji inserted into other apps still render with those
+     * apps'/the system's font — this only fixes Linka's own panel.
+     */
+    private fun emojiTypeface(): Typeface? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        if (!emojiTypefaceTried) {
+            emojiTypefaceTried = true
+            emojiTypeface = try {
+                Typeface.createFromAsset(assets, "fonts/NotoColorEmoji.ttf")
+            } catch (e: Exception) {
+                null
+            }
+        }
+        return emojiTypeface
+    }
+
+    /** True for emoji / symbol text that should use the emoji font. */
+    private fun isEmojiText(text: String): Boolean =
+        text.codePoints().anyMatch { cp ->
+            cp >= 0x1F000 || cp in 0x2600..0x27BF || cp == 0xFE0F ||
+                cp in 0x2194..0x21AA || cp in 0x2934..0x2935 ||
+                cp in 0x3030..0x303D || cp == 0x3297 || cp == 0x3299
+        }
 
     override fun onCreateInputView(): View {
         palette = Palette.of(prefs, this)
@@ -1066,6 +1134,7 @@ class LinkaKeyboardService : InputMethodService() {
         val (x, y) = overlayPos(anchor, w, h)
         over.addView(TextView(this).apply {
             text = displayLabel(label)
+            if (isEmojiText(label)) emojiTypeface()?.let { typeface = it }
             textSize = 24f
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -1112,7 +1181,8 @@ class LinkaKeyboardService : InputMethodService() {
                 val alt = alternates.getOrNull(i + j) ?: break
                 val tv = TextView(this).apply {
                     text = displayLabel(alt)
-                    textSize = if (alt.length > 2) 15f else 19f
+                    if (isEmojiText(alt)) emojiTypeface()?.let { typeface = it }
+                    textSize = if (alt.length > 2 && !isEmojiText(alt)) 15f else 19f
                     gravity = Gravity.CENTER
                     isSingleLine = true
                     setTextColor(palette.keyText)
@@ -1858,7 +1928,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (actionLabel != null) {
             row.addView(smallButton(actionLabel, onAction))
         }
-        row.addView(iconButton(Icon.CLOSE, "Close panel") { showPanel(Panel.KEYBOARD) })
+        row.addView(iconButton(Icon.CLOSE, "Back to keyboard") { showPanel(Panel.KEYBOARD) })
         return row
     }
 
@@ -2304,6 +2374,7 @@ class LinkaKeyboardService : InputMethodService() {
         for ((index, icon) in listOf(-1 to "🕐", -2 to "(^^)")) {
             tabs.addView(TextView(this).apply {
                 text = icon
+                if (index != -2) emojiTypeface()?.let { typeface = it }
                 textSize = if (index == -2) 13f else 20f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
@@ -2318,6 +2389,7 @@ class LinkaKeyboardService : InputMethodService() {
         EmojiData.categories.forEachIndexed { index, (icon, _) ->
             tabs.addView(TextView(this).apply {
                 text = icon
+                emojiTypeface()?.let { typeface = it }
                 textSize = 20f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
@@ -2332,12 +2404,22 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             })
         }
-        tabs.addView(iconButton(Icon.BACKSPACE, "Backspace") { deleteOne() })
-        tabs.addView(iconButton(Icon.CLOSE, "Close panel") { showPanel(Panel.KEYBOARD) })
-        container.addView(HorizontalScrollView(this).apply {
+        // Backspace + close stay fixed at the right edge, always visible:
+        // inside the scrolling tab row they were pushed off-screen.
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tabRow.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
             addView(tabs)
         })
+        tabRow.addView(iconButton(Icon.BACKSPACE, "Backspace") { deleteOne() })
+        tabRow.addView(iconButton(Icon.CLOSE, "Back to keyboard") {
+            showPanel(Panel.KEYBOARD)
+        })
+        container.addView(tabRow)
 
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val emojis = when (emojiCategory) {
@@ -2353,6 +2435,7 @@ class LinkaKeyboardService : InputMethodService() {
                 val emoji = emojis.getOrNull(i + j)
                 row.addView(TextView(this).apply {
                     text = emoji ?: ""
+                    if (emojiCategory != -2) emojiTypeface()?.let { typeface = it }
                     textSize = if (emojiCategory == -2) 14f else 24f
                     isSingleLine = true
                     ellipsize = TextUtils.TruncateAt.END
