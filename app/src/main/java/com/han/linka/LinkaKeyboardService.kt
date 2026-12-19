@@ -851,12 +851,28 @@ class LinkaKeyboardService : InputMethodService() {
         view.setBackgroundColor(palette.background)
         applyOneHandedPadding(view)
         hideOverlay()
-        view.removeAllViews()
+        // Never detach the autofill row: chip views are
+        // SurfaceControlViewHost surfaces and detaching one kills it
+        // for good (re-attaching shows blank, re-inflating the same
+        // InlineSuggestion does not revive it). Language/layout
+        // switches go through refresh(), so removeAllViews() here
+        // made password chips vanish on every language switch.
+        // Remove everything EXCEPT the row; buildInto() inserts the
+        // new toolbar above it and the content frame below it.
+        val row = autofillRow
+        for (i in view.childCount - 1 downTo 0) {
+            if (view.getChildAt(i) !== row) view.removeViewAt(i)
+        }
+        if (row != null && row.parent === view) {
+            row.setBackgroundColor(palette.background)
+            noteAutofillEvent("refresh kept chips (language/layout switch)")
+        }
         buildInto(view)
     }
 
     private fun buildInto(view: LinearLayout) {
-        view.addView(buildToolbar())
+        // Index 0: above a preserved autofill row, if any.
+        view.addView(buildToolbar(), 0)
         if (inlineSuggestions.isNotEmpty() &&
             Build.VERSION.SDK_INT >= 30) {
             // Full rebuild detached the old row/chips; ensureAutofillRow
