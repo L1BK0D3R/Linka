@@ -33,10 +33,6 @@ import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioManager
-import android.media.AudioTrack
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -134,7 +130,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastTapOutput = ""
     private var lastTapAt = 0L
     private var suggestionBar: LinearLayout? = null
-    private var clickTrack: AudioTrack? = null
     private var contentFrame: FrameLayout? = null
 
     private var panel = Panel.KEYBOARD
@@ -212,8 +207,6 @@ class LinkaKeyboardService : InputMethodService() {
         tts?.stop(); tts?.shutdown(); tts = null
         speechRecognizer?.destroy()
         speechRecognizer = null
-        clickTrack?.release()
-        clickTrack = null
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -3329,7 +3322,12 @@ class LinkaKeyboardService : InputMethodService() {
         // Fresh recognizer each time: a stale one is a common cause of
         // ERROR_CLIENT / ERROR_RECOGNIZER_BUSY on the second tap.
         speechRecognizer?.destroy()
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(this).also {
+        // Prefer the on-device recognizer when present (works offline,
+        // no Google-app round trip); fall back to the default service.
+        val recognizer = (if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        else SpeechRecognizer.createSpeechRecognizer(this)).also {
             it.setRecognitionListener(recognitionListener)
             speechRecognizer = it
         }
@@ -3344,6 +3342,8 @@ class LinkaKeyboardService : InputMethodService() {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         listening = true
@@ -3457,70 +3457,7 @@ class LinkaKeyboardService : InputMethodService() {
                 // Vibration is best-effort.
             }
         }
-        if (prefs.sound) playKeyClick()
-    }
-
-    /**
-     * Audible key click. The old root.playSoundEffect(CLICK) was often
-     * silent: it depends on the system "touch sounds" setting and the
-     * view's sound-effects flag, both commonly off. Instead play a tiny
-     * synthesized click (25 ms decaying tick, built once) on the media
-     * stream at full track volume, so enabling Sound in Settings is
-     * actually heard. Silent ringer mode is still respected.
-     */
-    private fun playKeyClick() {
-        try {
-            val am = getSystemService(AudioManager::class.java) ?: return
-            if (am.ringerMode == AudioManager.RINGER_MODE_SILENT) return
-            val track = clickTrack ?: buildClickTrack().also { clickTrack = it }
-                ?: return
-            track.pause()
-            track.flush()
-            track.playbackHeadPosition = 0
-            track.play()
-        } catch (e: Exception) {
-            // Sound is best-effort; never break typing for it.
-        }
-    }
-
-    private fun buildClickTrack(): AudioTrack? {
-        val sampleRate = 44100
-        val frames = sampleRate * 25 / 1000
-        val samples = ShortArray(frames)
-        for (i in 0 until frames) {
-            val t = i.toDouble() / sampleRate
-            val decay = kotlin.math.exp(-t * 220.0)
-            // Short high tick + a little body, like a plastic key.
-            val wave = kotlin.math.sin(2.0 * Math.PI * 2100.0 * t) * 0.75 +
-                kotlin.math.sin(2.0 * Math.PI * 950.0 * t) * 0.25
-            samples[i] = (wave * decay * Short.MAX_VALUE * 0.85).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                .toShort()
-        }
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(samples.size * 2)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-        if (track.state != AudioTrack.STATE_INITIALIZED) {
-            track.release()
-            return null
-        }
-        track.write(samples, 0, samples.size)
-        track.setVolume(1.0f)
-        return track
+        if (prefs.sound) ClickSound.play(this)
     }
 
     private fun rounded(

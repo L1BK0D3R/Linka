@@ -25,8 +25,10 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_VIBRATION, v).apply()
 
     var sound: Boolean
-        get() = sp.getBoolean(KEY_SOUND, true)
-        set(v) = sp.edit().putBoolean(KEY_SOUND, v).apply()
+        // v2 key: the old "sound" pref defaulted to false and got stored
+        // for existing users, so the new default-on never reached them.
+        get() = sp.getBoolean(KEY_SOUND_V2, true)
+        set(v) = sp.edit().putBoolean(KEY_SOUND_V2, v).apply()
 
     /** Key height in dp (44..72). */
     var keyHeightDp: Int
@@ -192,7 +194,7 @@ class Prefs(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_ACCENT = "accent"
         private const val KEY_VIBRATION = "vibration"
-        private const val KEY_SOUND = "sound"
+        private const val KEY_SOUND_V2 = "sound_v2"
         private const val KEY_KEY_HEIGHT = "key_height_dp"
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL = "gemini_model"

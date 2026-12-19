@@ -107,12 +107,12 @@ class SettingsActivity : Activity() {
     // ------------------------------------------------------------------ UI
     private fun buildUi() {
         dark = prefs.isDark(this)
-        bg = if (dark) 0xFF0B0B10.toInt() else 0xFFF4F5F7.toInt()
-        card = if (dark) 0xFF17171D.toInt() else Color.WHITE
-        field = if (dark) 0xFF101016.toInt() else 0xFFF0F1F4.toInt()
+        bg = if (dark) 0xFF0E1116.toInt() else 0xFFF2F4F7.toInt()
+        card = if (dark) 0xFF1A1F27.toInt() else Color.WHITE
+        field = if (dark) 0xFF12161D.toInt() else 0xFFEEF1F5.toInt()
         fg = if (dark) 0xFFF4F4F6.toInt() else 0xFF17181C.toInt()
         muted = if (dark) 0xFFA7ABB8.toInt() else 0xFF5F6672.toInt()
-        divider = if (dark) 0xFF2E2F3A.toInt() else 0xFFE3E6EB.toInt()
+        divider = if (dark) 0xFF2A3038.toInt() else 0xFFE2E6EC.toInt()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -575,7 +575,13 @@ class SettingsActivity : Activity() {
             prefs.vibration = it
         })
         addView(dividerView())
-        addView(switchRow("Sound on keypress", "Key click (silent mode respected)", prefs.sound) { prefs.sound = it })
+        addView(switchRow("Sound on keypress", "Key click — tap Test to hear it", prefs.sound) { prefs.sound = it })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            setPadding(dp(16), 0, dp(16), dp(12))
+            addView(secondaryButton("Test key sound") {
+                ClickSound.play(this@SettingsActivity)
+            })
+        })
         addView(dividerView())
         addView(switchRow("Glide typing", "Swipe across English letters",
             prefs.glideTyping) { prefs.glideTyping = it })
@@ -1002,7 +1008,7 @@ class SettingsActivity : Activity() {
     private fun cardView(fill: LinearLayout.() -> Unit): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bordered(card, 18)
+            background = bordered(card, 20)
             clipToOutline = true
             fill()
         }

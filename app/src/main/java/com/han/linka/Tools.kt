@@ -1,5 +1,79 @@
 package com.han.linka
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.SoundPool
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Key-press click. Previous attempts were silent for many users:
+ * playSoundEffect depends on the system touch-sounds setting, and a
+ * MODE_STATIC AudioTrack replay (pause/flush/head-reset) throws or
+ * no-ops on several OEM builds, plus USAGE_MEDIA is inaudible when
+ * media volume is low. SoundPool on the sonification stream with a
+ * generated WAV is the reliable path keyboards use.
+ */
+object ClickSound {
+    private var pool: SoundPool? = null
+    private var soundId = 0
+    private var loaded = false
+
+    fun play(context: Context) {
+        try {
+            val am = context.getSystemService(AudioManager::class.java)
+            if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+            val p = pool ?: build(context).also { pool = it } ?: return
+            if (loaded && soundId != 0) p.play(soundId, 1f, 1f, 1, 0, 1f)
+        } catch (e: Exception) {
+            // Sound is best-effort; never break typing for it.
+        }
+    }
+
+    private fun build(context: Context): SoundPool? {
+        val file = File(context.cacheDir, "keyclick.wav")
+        if (!file.exists() || file.length() == 0L) writeWav(file)
+        val p = SoundPool.Builder()
+            .setMaxStreams(4)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+        p.setOnLoadCompleteListener { _, _, status -> loaded = status == 0 }
+        soundId = p.load(file.absolutePath, 1)
+        return p
+    }
+
+    private fun writeWav(file: File) {
+        val rate = 44100
+        val frames = rate * 45 / 1000
+        val pcm = ByteBuffer.allocate(frames * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until frames) {
+            val t = i.toDouble() / rate
+            val decay = kotlin.math.exp(-t * 140.0)
+            val wave = kotlin.math.sin(2.0 * Math.PI * 1800.0 * t) * 0.7 +
+                kotlin.math.sin(2.0 * Math.PI * 900.0 * t) * 0.3
+            pcm.putShort((wave * decay * Short.MAX_VALUE * 0.9).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+        }
+        val data = pcm.array()
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + data.size)
+            put("WAVEfmt ".toByteArray()); putInt(16)
+            putShort(1); putShort(1); putInt(rate); putInt(rate * 2)
+            putShort(2); putShort(16)
+            put("data".toByteArray()); putInt(data.size)
+        }
+        FileOutputStream(file).use { it.write(header.array()); it.write(data) }
+    }
+}
+
 /**
  * Small offline helpers inspired by MBoard features (calculator
  * suggestions, emoji skin tones), written independently for Linka.
