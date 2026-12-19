@@ -1174,10 +1174,12 @@ class SettingsActivity : Activity() {
             prefs.toolbarRoundChips = it
         })
         addView(dividerView())
+        // 14..40 dp in 2dp steps: wide enough that each step is
+        // clearly visible on the toolbar (button scales too).
         addView(sliderRow("Toolbar icon size",
             "${prefs.toolbarIconSizeDp} dp",
-            prefs.toolbarIconSizeDp - 18, 14) { value, label ->
-            prefs.toolbarIconSizeDp = 18 + value
+            (prefs.toolbarIconSizeDp - 14) / 2, 13) { value, label ->
+            prefs.toolbarIconSizeDp = 14 + value * 2
             label.text = "${prefs.toolbarIconSizeDp} dp"
         })
         addView(dividerView())
