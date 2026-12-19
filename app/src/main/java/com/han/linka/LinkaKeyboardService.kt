@@ -267,7 +267,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var cachedInlineSuggestions: List<InlineSuggestion> = emptyList()
     private var cachedInlinePackage: String? = null
     private var cachedInlineAtMs = 0L
-    private var keptCachedOnce = false
     private var aiSourceText = ""
     private var aiHadSelection = false
 
@@ -470,7 +469,13 @@ class LinkaKeyboardService : InputMethodService() {
         // before onStartInputView for the same field, and wiping a
         // >3s-old response left the strip empty (v1.40 bug). A new
         // login field gets a fresh response (empty clears chips).
-        if (!restarting && !fieldLogin && inlineSuggestions.isNotEmpty()) {
+        // ...but not while a fresh chip set for this same app is
+        // cached: after picking a login the focus often moves to a
+        // field we do not recognise as login (or the app restarts
+        // input), and clearing here made the chips vanish before a
+        // wrong pick could be replaced by tapping another chip.
+        if (!restarting && !fieldLogin && inlineSuggestions.isNotEmpty() &&
+            !cachedChipsFresh(info?.packageName)) {
             clearInlineChips()
         }
         if (fieldLogin) noteAutofillEvent(
@@ -479,9 +484,7 @@ class LinkaKeyboardService : InputMethodService() {
         // picking a chip: bring the chips back instead of waiting
         // for a fresh response that may never come.
         if (fieldLogin && inlineSuggestions.isEmpty() &&
-            cachedInlineSuggestions.isNotEmpty() &&
-            cachedInlinePackage == info?.packageName &&
-            System.currentTimeMillis() - cachedInlineAtMs < 120_000
+            cachedChipsFresh(info?.packageName)
         ) {
             inlineSuggestions = cachedInlineSuggestions
             inlineViews = emptyList()
@@ -626,22 +629,22 @@ class LinkaKeyboardService : InputMethodService() {
         // Pinned (e.g. the password-manager action chip) first.
         val incoming = response.inlineSuggestions
             .sortedByDescending { it.info.isPinned }
-        if (incoming.isEmpty() && fieldLogin &&
-            cachedInlineSuggestions.isNotEmpty() && !keptCachedOnce &&
-            cachedInlinePackage == currentInputEditorInfo?.packageName &&
-            System.currentTimeMillis() - cachedInlineAtMs < 30_000
+        if (incoming.isEmpty() &&
+            (fieldLogin || inlineSuggestions.isNotEmpty()) &&
+            cachedChipsFresh(currentInputEditorInfo?.packageName)
         ) {
-            // Empty response right after a selection: keep the
-            // chips showing so they can be tapped again / on the
-            // next field, instead of disappearing after one use.
-            keptCachedOnce = true
-            inlineSuggestions = cachedInlineSuggestions
-            inlineViews = emptyList()
-            inlineGeneration++
-            inlineInflatedFor = -1
+            // Empty response after a selection (the system ends the
+            // autofill session once a chip fills the field, and may
+            // send several empties as focus moves username ->
+            // password -> ...). Keep the chips showing EVERY time,
+            // not once: a wrong pick must stay replaceable by
+            // tapping another chip. v1.45 kept them only once and
+            // only for 30s, so the second empty response (or a slow
+            // re-pick) wiped them. Refresh the window from this
+            // selection moment so re-picking is never rushed.
+            cachedInlineAtMs = System.currentTimeMillis()
             noteAutofillEvent("empty response, keeping cached chips")
-            ensureAutofillRow()
-            inflateInlineChips()
+            showCachedInlineChips()
             updateSuggestions()
             return true
         }
@@ -650,7 +653,6 @@ class LinkaKeyboardService : InputMethodService() {
             cachedInlineSuggestions = incoming
             cachedInlinePackage = currentInputEditorInfo?.packageName
             cachedInlineAtMs = System.currentTimeMillis()
-            keptCachedOnce = false
         }
         inlineViews = emptyList()
         inlineGeneration++
@@ -668,6 +670,10 @@ class LinkaKeyboardService : InputMethodService() {
         // Dedicated row above the keyboard. Do NOT rebuild the
         // toolbar / suggestion strip around the chips: rebuilding
         // detached and re-attached the chip surfaces, blanking them.
+        // Drop the old row first: reusing its inner layout left the
+        // previous chips attached and the new ones were added on
+        // top of them (duplicates, stale surfaces).
+        removeAutofillRow()
         ensureAutofillRow()
         inflateInlineChips()
         updateSuggestions()
@@ -680,6 +686,40 @@ class LinkaKeyboardService : InputMethodService() {
         inlineViews = emptyList()
         inlineGeneration++
         removeAutofillRow()
+    }
+
+    /** Cached chips are still usable for [pkg]: same app (or the
+     *  package is unknown on one side) and inside the keep window.
+     *  One window everywhere — v1.45 mixed 30s (empty response)
+     *  with 120s (restore), so chips could be restorable yet
+     *  already wiped by an empty response. */
+    private fun cachedChipsFresh(pkg: String?): Boolean =
+        cachedInlineSuggestions.isNotEmpty() &&
+            (cachedInlinePackage == null || pkg == null ||
+                cachedInlinePackage == pkg) &&
+            System.currentTimeMillis() - cachedInlineAtMs < 180_000
+
+    /** Show the cached chip set without disturbing chips that are
+     *  already on screen. Re-inflating into the existing row (the
+     *  old keep/restore path) duplicated chip views and left stale
+     *  surfaces attached; if the same set is already inflated and
+     *  attached, just make sure the row is visible. Otherwise
+     *  start from a clean row and inflate fresh surfaces. */
+    private fun showCachedInlineChips() {
+        if (inlineSuggestions === cachedInlineSuggestions &&
+            inlineViews.isNotEmpty() &&
+            autofillRow?.parent != null
+        ) {
+            autofillRow?.visibility = View.VISIBLE
+            return
+        }
+        inlineSuggestions = cachedInlineSuggestions
+        inlineViews = emptyList()
+        inlineGeneration++
+        inlineInflatedFor = -1
+        removeAutofillRow()
+        ensureAutofillRow()
+        inflateInlineChips()
     }
 
     private fun removeAutofillRow() {
@@ -2959,17 +2999,9 @@ class LinkaKeyboardService : InputMethodService() {
         ).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
         setOnClickListener {
             feedback()
-            if (cachedInlineSuggestions.isNotEmpty() &&
-                cachedInlinePackage ==
-                    currentInputEditorInfo?.packageName &&
-                System.currentTimeMillis() - cachedInlineAtMs < 120_000
-            ) {
-                inlineSuggestions = cachedInlineSuggestions
-                inlineViews = emptyList()
-                inlineGeneration++
-                inlineInflatedFor = -1
-                ensureAutofillRow()
-                inflateInlineChips()
+            if (cachedChipsFresh(
+                    currentInputEditorInfo?.packageName)) {
+                showCachedInlineChips()
                 updateSuggestions()
             } else onAutofillChip()
         }
