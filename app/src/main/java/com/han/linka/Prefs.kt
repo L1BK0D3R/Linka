@@ -10,7 +10,7 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.getSharedPreferences("linka", Context.MODE_PRIVATE)
 
-    /** "light", "dark", or "system". */
+    /** "light", "dark", "amoled", or "system". */
     var themeMode: String
         get() = sp.getString(KEY_THEME, "system") ?: "system"
         set(v) = sp.edit().putString(KEY_THEME, v).apply()
@@ -94,6 +94,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("suggestions", true); set(v) = sp.edit().putBoolean("suggestions", v).apply()
     var keyBorders: Boolean
         get() = sp.getBoolean("key_borders", true); set(v) = sp.edit().putBoolean("key_borders", v).apply()
+    /** WhatsApp: Enter inserts a new line instead of sending. */
+    var whatsappEnterNewline: Boolean
+        get() = sp.getBoolean("whatsapp_enter_newline", false)
+        set(v) = sp.edit().putBoolean("whatsapp_enter_newline", v).apply()
     var doubleTapAlternate: Boolean
         get() = sp.getBoolean("double_tap_alt", false); set(v) = sp.edit().putBoolean("double_tap_alt", v).apply()
     /** Long-press delay ms (200..600). */
@@ -228,7 +232,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_LANGUAGE, v).apply()
 
     fun isDark(context: Context): Boolean = when (themeMode) {
-        "dark" -> true
+        "dark", "amoled" -> true
         "light" -> false
         else -> (context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -288,6 +292,20 @@ data class Palette(
 ) {
     companion object {
         fun of(prefs: Prefs, context: Context): Palette {
+            // AMOLED: pure-black background, charcoal keys, accent kept
+            // (idea from GboardSamsung's AMOLED theme).
+            if (prefs.themeMode == "amoled") return Palette(
+                background = Color.BLACK,
+                keyBackground = 0xFF141414.toInt(),
+                specialKeyBackground = 0xFF0A0A0A.toInt(),
+                keyText = 0xFFF1F3F5.toInt(),
+                mutedText = 0xFF9BA1AB.toInt(),
+                accent = prefs.accent,
+                accentContainer = blend(prefs.accent, Color.BLACK, 0.32f),
+                onAccentContainer = 0xFFF1F3F5.toInt(),
+                outline = 0xFF262626.toInt(),
+                dark = true
+            )
             return if (prefs.isDark(context)) Palette(
                 background = 0xFF1B1C1F.toInt(),
                 keyBackground = 0xFF34373D.toInt(),

@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.53**
+- Package: `com.han.linka` · Current version: **1.54**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -31,12 +31,14 @@ inline password autofill, translate, and optional Gemini AI actions.
 - **Typing feel (Gboard/SwiftKey-style)** — touch-down haptic/sound +
   key preview, three suggestion slots with the best word bold in the
   centre, accelerating Backspace repeat into word-delete, swipe-left
-  Backspace deletes words, spacebar drag moves the cursor, space flick
+  Backspace deletes words, spacebar drag moves the cursor in 2D (left/right/up/down), space flick
   switches language, punctuation auto-spacing, auto-capitalise,
-  double-space period (. / ။), long-press Shift = Caps Lock.
+  double-space period (. / ။), long-press Shift = Caps Lock,
+  optional WhatsApp Enter = new line (Settings → Typing).
 - **Suggestions** — English dictionary + Myanmar dictionary (~4,200
   forms, prefix/segmentation completion, corrections), next-word
-  prediction, learned words/pairs, text shortcuts (omw → On my way!),
+  prediction, learned words/pairs, case-sensitive text shortcuts (omw → On my way!; Backspace
+  right after expanding undoes it),
   calculator suggestions (`3×4=`).
 - **Modes** — incognito (auto in password/no-learning fields + manual),
   adjustable height, field-aware pads
@@ -125,7 +127,8 @@ keyboard preview hero, search, and one row per section (Setup,
 Appearance, Typing, Voice, AI, GIF & Stickers, Saved & Shortcuts,
 Permissions, App update, Backup, Privacy) with a live value summary;
 tapping opens that section as a sub-page, and Back returns to the
-same scroll position. Live keyboard preview, System/Light/Dark +
+same scroll position. Live keyboard preview, System/Light/Dark/AMOLED (pure
+black) +
 accent colours, key height/label size/borders, **key-sound volume
 slider** with a test button, haptics, and **backup/restore** of
 saved text, shortcuts and learned words (JSON export, merge import).
@@ -134,7 +137,7 @@ saved text, shortcuts and learned words (JSON export, merge import).
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.53 (build N)"). In-app: **entering the app automatically
+"Version 1.54 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
@@ -218,7 +221,11 @@ app/src/main/
 
 ## Credits
 
-Feature ideas and the offline Myanmar speech model come from
+Some feature ideas (AMOLED theme, case-sensitive shortcuts,
+2D spacebar cursor, WhatsApp Enter) were inspired by
+[GboardSamsung](https://github.com/vortexnode/GboardSamsung)
+(GPL-3.0 Morphe patches for Gboard; ideas only, no code taken).
+Feature ideas and the offline Myanmar speech model also come from
 [MBoard](https://github.com/eimg/mboard) (MIT License); Linka's
 implementation is its own. Emoji font: Noto Color Emoji (SIL OFL
 1.1). GIFs: GIPHY.

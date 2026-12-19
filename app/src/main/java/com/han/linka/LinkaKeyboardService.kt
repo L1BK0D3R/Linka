@@ -1620,6 +1620,7 @@ class LinkaKeyboardService : InputMethodService() {
         var downX = 0f; var downY = 0f; var downAt = 0L
         var longPressed = false
         var spaceDragSteps = 0
+        var spaceDragStepsY = 0
         var backspaceSwipeChunks = 0
         var glidePath = StringBuilder()
         var gliding = false
@@ -1689,7 +1690,7 @@ class LinkaKeyboardService : InputMethodService() {
                     downX = event.x; downY = event.y
                     downAt = System.currentTimeMillis()
                     longPressed = false; gliding = false
-                    spaceDragSteps = 0; backspaceSwipeChunks = 0
+                    spaceDragSteps = 0; spaceDragStepsY = 0; backspaceSwipeChunks = 0
                     swipeConsumed = false
                     glidePath = StringBuilder()
                     if (key.type == KeyType.CHAR && key.output.length == 1 &&
@@ -1750,18 +1751,35 @@ class LinkaKeyboardService : InputMethodService() {
                         }
                     } else if (key.type == KeyType.SPACE) {
                         val held = System.currentTimeMillis() - downAt
-                        // Cursor drag starts on real movement (SwiftKey/
-                        // Gboard), not after a 250ms hold; a fast short
-                        // flick still switches language on release
-                        // because no drag step has consumed it yet.
+                        // 2D cursor drag (Samsung-style, via
+                        // GboardSamsung): horizontal moves left/right,
+                        // vertical moves up/down a line. Starts on real
+                        // movement, not after a hold; a fast short flick
+                        // still switches language on release because no
+                        // drag step has consumed it yet. Once dragging,
+                        // the long-press language switch is cancelled.
                         if (spaceDragSteps != 0 ||
                             (kotlin.math.abs(dx) > dp(30) && held > 120)) {
+                            handler.removeCallbacks(longPressRunnable)
                             val steps = (dx / dp(18)).toInt()
                             while (spaceDragSteps < steps) {
                                 moveCursor(1); spaceDragSteps++; swipeConsumed = true
                             }
                             while (spaceDragSteps > steps) {
                                 moveCursor(-1); spaceDragSteps--; swipeConsumed = true
+                            }
+                        }
+                        if (spaceDragStepsY != 0 ||
+                            (kotlin.math.abs(dy) > dp(30) && held > 120)) {
+                            handler.removeCallbacks(longPressRunnable)
+                            val stepsY = (dy / dp(24)).toInt()
+                            while (spaceDragStepsY < stepsY) {
+                                moveCursorVertical(1); spaceDragStepsY++
+                                swipeConsumed = true
+                            }
+                            while (spaceDragStepsY > stepsY) {
+                                moveCursorVertical(-1); spaceDragStepsY--
+                                swipeConsumed = true
                             }
                         }
                     } else if (prefs.glideTyping && language == "en" &&
@@ -2226,6 +2244,15 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 if (pcMode()) consumePcLatch()
                 learnCurrentWord()
+                // WhatsApp Enter = new line (opt-in, GboardSamsung idea):
+                // commit a line break instead of the editor Send action.
+                val pkg = currentInputEditorInfo?.packageName
+                if (prefs.whatsappEnterNewline &&
+                    (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b")) {
+                    commit("\n")
+                    updateSuggestionsSoon()
+                    return
+                }
                 val action = currentInputEditorInfo?.imeOptions
                     ?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
                 val sent = action != EditorInfo.IME_ACTION_NONE &&
@@ -2302,11 +2329,19 @@ class LinkaKeyboardService : InputMethodService() {
         }
         lastSpaceAt = now
         val word = currentWord()
-        // Personal shortcut expansion.
-        val expansion = if (word.isNotEmpty() && !incognito()) shortcuts.get(word) else null
+        // Personal shortcut expansion (case-sensitive). A shortcut
+        // just reverted with Backspace is exempt once, so Space again
+        // keeps the trigger as typed.
+        val shortcutExemptNow = shortcutExempt == word && word.isNotEmpty()
+        if (shortcutExemptNow) shortcutExempt = null
+        val expansion = if (word.isNotEmpty() && !incognito() &&
+            !shortcutExemptNow) shortcuts.get(word) else null
         if (expansion != null) {
             ic.deleteSurroundingText(word.length, 0)
             commit("$expansion ")
+            // Backspace right after reverts to the trigger (same
+            // mechanism as the autocorrect revert below).
+            autocorrectRevert = expansion to word
             updateSuggestionsSoon()
             return
         }
@@ -2361,6 +2396,9 @@ class LinkaKeyboardService : InputMethodService() {
      *  the corrected word + trailing space is still at the cursor.
      *  Backspace reverts it (Gboard/SwiftKey); the undo chip does too. */
     private var autocorrectRevert: Pair<String, String>? = null
+
+    /** Trigger just reverted from a shortcut expansion; exempt once. */
+    private var shortcutExempt: String? = null
 
     /** Original word reverted via Backspace: skip autocorrect for it
      *  on the next Space so the user's spelling sticks. */
@@ -2587,6 +2625,16 @@ class LinkaKeyboardService : InputMethodService() {
         updateSuggestionsSoon()
     }
 
+    /** Vertical counterpart of [moveCursor] for 2D spacebar drag. */
+    private fun moveCursorVertical(direction: Int) {
+        val ic = currentInputConnection ?: return
+        val code = if (direction > 0) KeyEvent.KEYCODE_DPAD_DOWN
+            else KeyEvent.KEYCODE_DPAD_UP
+        val meta = if (selecting) KeyEvent.META_SHIFT_ON else 0
+        ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
+    }
+
     private fun moveCursor(direction: Int) {
         val ic = currentInputConnection ?: return
         val code = if (direction > 0) KeyEvent.KEYCODE_DPAD_RIGHT
@@ -2623,6 +2671,7 @@ class LinkaKeyboardService : InputMethodService() {
                     ic.commitText(original, 1)
                     autocorrectRevert = null
                     autocorrectExempt = original
+                    shortcutExempt = original
                     updateSuggestionsSoon()
                     return
                 }

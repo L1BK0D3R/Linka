@@ -275,12 +275,13 @@ class SettingsActivity : Activity() {
         }
         dark = prefs.isDark(this)
         // Soft pastel blue (light) / deep blue (dark).
-        bg = if (dark) 0xFF0D1622.toInt() else 0xFFEDF2FC.toInt()
-        card = if (dark) 0xFF182638.toInt() else Color.WHITE
-        field = if (dark) 0xFF111E30.toInt() else 0xFFE2ECFA.toInt()
+        val amoled = prefs.themeMode == "amoled"
+        bg = when { amoled -> Color.BLACK; dark -> 0xFF0D1622.toInt(); else -> 0xFFEDF2FC.toInt() }
+        card = when { amoled -> 0xFF141414.toInt(); dark -> 0xFF182638.toInt(); else -> Color.WHITE }
+        field = when { amoled -> 0xFF0A0A0A.toInt(); dark -> 0xFF111E30.toInt(); else -> 0xFFE2ECFA.toInt() }
         fg = if (dark) 0xFFEDF3FC.toInt() else 0xFF12233D.toInt()
         muted = if (dark) 0xFFA9BCD4.toInt() else 0xFF5A6B84.toInt()
-        divider = if (dark) 0xFF263850.toInt() else 0xFFD8E4F5.toInt()
+        divider = when { amoled -> 0xFF262626.toInt(); dark -> 0xFF263850.toInt(); else -> 0xFFD8E4F5.toInt() }
 
         val page = pages().firstOrNull { it.label == currentPage }
         val root = LinearLayout(this).apply {
@@ -993,7 +994,8 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(14), dp(16), dp(14))
             addView(rowLabel("Theme"))
             addView(segmented(
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
+                listOf("system" to "System", "light" to "Light", "dark" to "Dark",
+                    "amoled" to "AMOLED"),
                 prefs.themeMode
             ) { prefs.themeMode = it; buildUi() }.apply {
                 layoutParams = matchWrap(top = 10)
@@ -1120,6 +1122,10 @@ class SettingsActivity : Activity() {
             prefs.doubleSpacePeriod = it
         })
         addView(dividerView())
+        addView(switchRow("WhatsApp Enter = new line",
+            "Enter inserts a line break in WhatsApp instead of sending",
+            prefs.whatsappEnterNewline) { prefs.whatsappEnterNewline = it })
+        addView(dividerView())
         addView(switchRow("Quick Paste chip", "After copying", prefs.quickPaste) {
             prefs.quickPaste = it
         })
@@ -1138,7 +1144,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(4), dp(16), dp(16))
             addView(body("Hold a key and slide for its alternate. " +
                 "Flick Space to switch language; hold Space and drag " +
-                "for the cursor."))
+                "in any direction for the 2D cursor."))
             addView(secondaryButton("Clear learned words") {
                 RecentWords(this@SettingsActivity).clear()
                 toast("Learned words cleared")
@@ -1327,7 +1333,8 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            addView(body("Type the shortcut then Space to expand it. " +
+            addView(body("Type the shortcut then Space to expand it " +
+                "(case-sensitive; Backspace right after undoes it). " +
                 "Example: omw → On my way!"))
             val trigger = inputField("Shortcut (e.g. omw)")
             addView(trigger.apply { layoutParams = matchWrap(top = 8) })

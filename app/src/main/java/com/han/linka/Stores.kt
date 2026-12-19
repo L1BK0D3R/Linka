@@ -220,13 +220,19 @@ class EmojiRecents(context: Context) {
     }
 }
 
-/** Text shortcuts: type the trigger + Space to expand (Gboard personal dictionary). */
+/**
+ * Text shortcuts: type the trigger + Space to expand. Case-sensitive
+ * (Samsung-style, via GboardSamsung): "Omw" and "omw" can differ;
+ * an exact-case match wins, with a lowercase fallback so shortcuts
+ * saved before v1.54 (stored lowercase) keep working.
+ */
 class ShortcutStore(context: Context) {
     private val sp = context.getSharedPreferences("linka_shortcuts", Context.MODE_PRIVATE)
     fun all(): Map<String, String> =
         sp.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-    fun get(trigger: String): String? = sp.getString(trigger.lowercase(), null)
+    fun get(trigger: String): String? =
+        sp.getString(trigger, null) ?: sp.getString(trigger.lowercase(), null)
     fun put(trigger: String, expansion: String) =
-        sp.edit().putString(trigger.trim().lowercase(), expansion).apply()
+        sp.edit().putString(trigger.trim(), expansion).apply()
     fun remove(trigger: String) = sp.edit().remove(trigger).apply()
 }
