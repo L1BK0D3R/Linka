@@ -94,6 +94,31 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("suggestions", true); set(v) = sp.edit().putBoolean("suggestions", v).apply()
     var keyBorders: Boolean
         get() = sp.getBoolean("key_borders", true); set(v) = sp.edit().putBoolean("key_borders", v).apply()
+    /** Soft wave animation when suggestion strip content changes. */
+    var suggestionAnimation: Boolean
+        get() = sp.getBoolean("suggestion_animation", true)
+        set(v) = sp.edit().putBoolean("suggestion_animation", v).apply()
+    /** Toolbar tools as round chips (Samsung-style) instead of plain icons. */
+    var toolbarRoundChips: Boolean
+        get() = sp.getBoolean("toolbar_round_chips", false)
+        set(v) = sp.edit().putBoolean("toolbar_round_chips", v).apply()
+    /** Tasteful Keys Cafe-style key-press effect (scale + accent ring). */
+    var keyPressEffect: Boolean
+        get() = sp.getBoolean("key_press_effect", true)
+        set(v) = sp.edit().putBoolean("key_press_effect", v).apply()
+    /** Emoji panel cell size percent (75..150). */
+    var emojiSizePercent: Int
+        get() = sp.getInt("emoji_size_percent", 100).coerceIn(75, 150)
+        set(v) = sp.edit().putInt("emoji_size_percent", v.coerceIn(75, 150)).apply()
+    /** Key-press vibration strength percent (10..100). */
+    var vibrationIntensity: Int
+        get() = sp.getInt("vibration_intensity", 50).coerceIn(10, 100)
+        set(v) = sp.edit().putInt("vibration_intensity", v.coerceIn(10, 100)).apply()
+    /** Imported key-sound pack display name (blank = built-in sounds). */
+    var soundPackName: String
+        get() = sp.getString("sound_pack_name", "") ?: ""
+        set(v) = sp.edit().putString("sound_pack_name", v).apply()
+
     /** WhatsApp: Enter inserts a new line instead of sending. */
     var whatsappEnterNewline: Boolean
         get() = sp.getBoolean("whatsapp_enter_newline", false)

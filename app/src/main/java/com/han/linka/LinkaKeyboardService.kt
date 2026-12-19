@@ -154,6 +154,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastTapOutput = ""
     private var lastTapAt = 0L
     private var suggestionBar: LinearLayout? = null
+    private var lastSuggestionSignature: String = ""
     private var contentFrame: FrameLayout? = null
 
     private var panel = Panel.KEYBOARD
@@ -1150,6 +1151,9 @@ class LinkaKeyboardService : InputMethodService() {
             panel == Panel.TRANSLATE || panel == Panel.STICKER ||
             panel == Panel.SEARCH || panel == Panel.PASSWORD
 
+    /** Toolbar chip corner radius: round-chip mode is fully pill. */
+    private fun toolbarRadius(): Int = if (prefs.toolbarRoundChips) 22 else 12
+
     private fun moreButton(): View {
         // Highlighted while expanded, and also when the open panel is one
         // that lives in the overflow row, so the active state is never lost.
@@ -1159,8 +1163,10 @@ class LinkaKeyboardService : InputMethodService() {
             if (active) palette.onAccentContainer else palette.mutedText
         ).apply {
             contentDescription = if (toolbarExpanded) "Fewer tools" else "More tools"
-            background = if (active) rounded(palette.accentContainer, 12)
-                else keyBackground(palette.background, 12)
+            background = if (active) rounded(palette.accentContainer, toolbarRadius())
+                else keyBackground(
+                    if (prefs.toolbarRoundChips) palette.specialKeyBackground
+                    else palette.background, toolbarRadius())
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
@@ -1215,8 +1221,8 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             contentDescription = label
-            background = if (active) rounded(palette.accentContainer, 12)
-                else keyBackground(palette.specialKeyBackground, 12)
+            background = if (active) rounded(palette.accentContainer, toolbarRadius())
+                else keyBackground(palette.specialKeyBackground, toolbarRadius())
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             }
@@ -1262,8 +1268,8 @@ class LinkaKeyboardService : InputMethodService() {
                 ellipsize = TextUtils.TruncateAt.END
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(if (active) palette.onAccentContainer else palette.keyText)
-                background = if (active) rounded(palette.accentContainer, 12)
-                    else keyBackground(palette.specialKeyBackground, 12)
+                background = if (active) rounded(palette.accentContainer, toolbarRadius())
+                    else keyBackground(palette.specialKeyBackground, toolbarRadius())
                 layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
                     .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
                 setOnClickListener { feedback(); action() }
@@ -1305,8 +1311,10 @@ class LinkaKeyboardService : InputMethodService() {
             if (active) palette.onAccentContainer else palette.mutedText
         ).apply {
             contentDescription = desc
-            background = if (active) rounded(palette.accentContainer, 12)
-                else keyBackground(palette.background, 12)
+            background = if (active) rounded(palette.accentContainer, toolbarRadius())
+                else keyBackground(
+                    if (prefs.toolbarRoundChips) palette.specialKeyBackground
+                    else palette.background, toolbarRadius())
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
@@ -1699,15 +1707,18 @@ class LinkaKeyboardService : InputMethodService() {
                     // Haptic/sound + preview fire on touch-down, like
                     // SwiftKey/Gboard — waiting for release felt laggy.
                     // onKey() skips its own feedback for these keys.
-                    if (key.type == KeyType.CHAR || key.type == KeyType.SPACE ||
+                    if (key.type == KeyType.CHAR) {
+                        feedback(ClickSound.Kind.KEY)
+                    } else if (key.type == KeyType.SPACE ||
                         key.type == KeyType.ENTER || key.type == KeyType.SHIFT) {
-                        feedback()
+                        feedback(ClickSound.Kind.FUNCTION)
                     }
+                    if (prefs.keyPressEffect) pressEffect(view)
                     if (prefs.keyPreview && key.type == KeyType.CHAR) {
                         showKeyPreview(view, key.output)
                     }
                     if (key.type == KeyType.BACKSPACE) {
-                        feedback()
+                        feedback(ClickSound.Kind.BACKSPACE)
                         // Ctrl/Alt+Backspace goes out as a KeyEvent on
                         // release instead of a plain delete.
                         if (!(pcMode() && (ctrlState > 0 || altState > 0))) deleteOne()
@@ -1816,6 +1827,10 @@ class LinkaKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressRunnable)
                     view.isPressed = false
+                    if (prefs.keyPressEffect) {
+                        view.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(90L).start()
+                    }
                     val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
                     val dx = event.x - downX
                     val heldMs = System.currentTimeMillis() - downAt
@@ -1998,7 +2013,11 @@ class LinkaKeyboardService : InputMethodService() {
     // ------------------------------------------------- overlay (no window)
     private fun hideOverlay() {
         overlay?.let {
-            it.removeAllViews()
+            // Press-effect rings finish their fade on their own;
+            // everything else (preview/alternates/trail) goes now.
+            for (i in it.childCount - 1 downTo 0) {
+                if (it.getChildAt(i).tag != "press_ring") it.removeViewAt(i)
+            }
             it.setOnClickListener(null)
             it.isClickable = false
             it.isFocusable = false
@@ -3008,6 +3027,15 @@ class LinkaKeyboardService : InputMethodService() {
         val center = correction ?: suggestions.firstOrNull()
         val sides = suggestions.filter { it != center }
         val slots = listOf(sides.getOrNull(0), center, sides.getOrNull(1))
+        // Soft wave (GboardSamsung idea): slots rise/fade in with a
+        // small stagger, but only when the strip content actually
+        // changed — re-rendering the same words every keystroke
+        // would flicker.
+        val signature = slots.joinToString("|") { it ?: "" } +
+            "#" + bar.childCount
+        val waveIn = prefs.suggestionAnimation &&
+            signature != lastSuggestionSignature
+        lastSuggestionSignature = signature
         for ((index, suggestion) in slots.withIndex()) {
             if (index > 0) bar.addView(View(this).apply {
                 setBackgroundColor(palette.specialKeyBackground)
@@ -3035,6 +3063,14 @@ class LinkaKeyboardService : InputMethodService() {
                         feedback()
                         insertSuggestion(suggestion)
                     }
+                }
+                if (waveIn && suggestion != null) {
+                    alpha = 0f
+                    translationY = dp(7).toFloat()
+                    animate().alpha(1f).translationY(0f)
+                        .setStartDelay(index * 35L)
+                        .setDuration(190L)
+                        .start()
                 }
             })
         }
@@ -3287,15 +3323,72 @@ class LinkaKeyboardService : InputMethodService() {
             })
             list.addView(row)
         }
-        container.addView(ScrollView(this).apply {
+        // Floating backspace (GboardSamsung idea): delete without
+        // leaving the clipboard panel — tap deletes one, hold
+        // repeats with the usual acceleration. Floats over the
+        // list's bottom-right so entries stay full width.
+        val frame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        frame.addView(ScrollView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT)
             addView(list)
         })
+        frame.addView(floatingBackspace())
+        container.addView(frame)
         return container
     }
 
+    /** Round floating Backspace for panels; hold to repeat-delete. */
+    private fun floatingBackspace(): View {
+        var repeating = false
+        var ticks = 0
+        val repeat = object : Runnable {
+            override fun run() {
+                if (!repeating) return
+                ticks++
+                if (ticks > 22) deleteWord() else deleteOne()
+                handler.postDelayed(this, when {
+                    ticks < 6 -> 65L
+                    ticks < 14 -> 45L
+                    ticks < 22 -> 32L
+                    else -> 90L
+                })
+            }
+        }
+        return IconView(this, Icon.BACKSPACE, palette.onAccent, 26f).apply {
+            contentDescription = "Backspace — hold to keep deleting"
+            background = rounded(palette.accent, 28)
+            elevation = dp(4).toFloat()
+            layoutParams = FrameLayout.LayoutParams(dp(56), dp(56),
+                Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(14), dp(14))
+            }
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.isPressed = true
+                        feedback(ClickSound.Kind.BACKSPACE)
+                        deleteOne()
+                        repeating = true
+                        ticks = 0
+                        handler.postDelayed(repeat, 380L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        view.isPressed = false
+                        repeating = false
+                        handler.removeCallbacks(repeat)
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+    }
 
     private fun insertClipboardImage(uriString: String) {
         val ic = currentInputConnection ?: return
@@ -3730,11 +3823,17 @@ class LinkaKeyboardService : InputMethodService() {
             if (category != -2 && category != -3) {
                 emojiTypeface()?.let { typeface = it }
             }
-            textSize = when (category) { -2 -> 14f; -3 -> 22f; else -> 24f }
+            val emojiScale = prefs.emojiSizePercent / 100f
+            textSize = when (category) {
+                -2 -> 14f * emojiScale
+                -3 -> 22f * emojiScale
+                else -> 24f * emojiScale
+            }
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                0, dp((52 * emojiScale).toInt().coerceIn(40, 76)), 1f)
             if (emoji != null) {
                 setOnClickListener {
                     feedback()
@@ -5704,17 +5803,58 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ---------------------------------------------------------------- helpers
-    private fun feedback() {
+    /**
+     * Tasteful Keys Cafe-style press effect: the key dips slightly
+     * and a soft accent ring blooms from its centre on the overlay
+     * (never a window), fading out in ~260 ms. Toggle in
+     * Settings → Appearance.
+     */
+    private fun pressEffect(anchor: View) {
+        anchor.animate().scaleX(0.94f).scaleY(0.94f)
+            .setDuration(60L).start()
+        val over = overlay ?: return
+        if (over.width == 0) return
+        val a = IntArray(2); anchor.getLocationOnScreen(a)
+        val o = IntArray(2); over.getLocationOnScreen(o)
+        val size = dp(34)
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), palette.accent)
+            }
+            alpha = 0.55f
+            tag = "press_ring"
+            isClickable = false
+            isFocusable = false
+            layoutParams = FrameLayout.LayoutParams(size, size).apply {
+                leftMargin = a[0] - o[0] + anchor.width / 2 - size / 2
+                topMargin = a[1] - o[1] + anchor.height / 2 - size / 2
+            }
+        }
+        over.addView(ring)
+        ring.animate().scaleX(2.1f).scaleY(2.1f).alpha(0f)
+            .setDuration(260L)
+            .withEndAction { over.removeView(ring) }
+            .start()
+    }
+
+    private fun feedback(kind: ClickSound.Kind = ClickSound.Kind.KEY) {
         if (prefs.vibration) {
             try {
+                // Intensity slider (10..100%) maps onto the effect
+                // amplitude; devices without amplitude control just
+                // use their default strength.
+                val amplitude = (prefs.vibrationIntensity * 255 / 100)
+                    .coerceIn(1, 255)
                 getSystemService(Vibrator::class.java)?.vibrate(
-                    VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                    VibrationEffect.createOneShot(12, amplitude)
                 )
             } catch (e: Exception) {
                 // Vibration is best-effort.
             }
         }
-        if (prefs.sound) ClickSound.play(this, prefs.soundVolume)
+        if (prefs.sound) ClickSound.play(this, prefs.soundVolume, kind)
     }
 
     private fun rounded(
