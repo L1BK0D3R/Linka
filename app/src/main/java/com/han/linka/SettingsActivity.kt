@@ -11,7 +11,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -48,6 +50,8 @@ class SettingsActivity : Activity() {
     private var fg = 0
     private var muted = 0
     private var divider = 0
+    private var scrollView: ScrollView? = null
+    private var savedScrollY = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,44 +129,113 @@ class SettingsActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                 setOnClickListener { finish() }
             })
-            addView(TextView(this@SettingsActivity).apply {
-                text = "Keyboard Settings"
-                textSize = 20f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(fg)
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Keyboard Settings"
+                    textSize = 21f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(fg)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Setup · Appearance · Typing · AI"
+                    textSize = 12.5f
+                    setTextColor(muted)
+                    setPadding(0, dp(1), 0, 0)
+                })
             })
         })
         root.addView(dividerView())
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(36))
+            setPadding(dp(16), dp(14), dp(16), dp(36))
         }
-        content.addView(setupCard())
-        content.addView(sectionLabel("App update"))
-        content.addView(updateCard())
-        content.addView(sectionLabel("Appearance"))
-        content.addView(appearanceCard())
-        content.addView(sectionLabel("Typing"))
-        content.addView(typingCard())
-        content.addView(sectionLabel("Permissions"))
-        content.addView(permissionsCard())
-        content.addView(sectionLabel("Voice"))
-        content.addView(voiceCard())
-        content.addView(sectionLabel("Saved text"))
-        content.addView(savedTextCard())
-        content.addView(sectionLabel("Text shortcuts"))
-        content.addView(shortcutsCard())
-        content.addView(sectionLabel("AI (Gemini)"))
-        content.addView(aiCard())
-        content.addView(sectionLabel("Privacy"))
-        content.addView(privacyCard())
-
-        root.addView(ScrollView(this).apply {
-            setBackgroundColor(bg)
-            addView(content)
+        // Search filters whole sections by title + keywords, so a long
+        // settings list stays quick to scan. Typing never rebuilds the
+        // screen (no focus/scroll loss); it only toggles visibility.
+        val sections = mutableListOf<Triple<View, View, String>>()
+        fun addSection(label: String, icon: Icon, keywords: String, card: View) {
+            val header = sectionLabel(label, icon)
+            sections.add(Triple(header, card, (label + " " + keywords).lowercase()))
+            content.addView(header)
+            content.addView(card)
+        }
+        val noResults = body("No settings match your search.").apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(28), 0, 0)
+            visibility = View.GONE
+        }
+        val searchField = EditText(this).apply {
+            hint = "Search settings…"
+            textSize = 15f
+            setTextColor(fg)
+            setHintTextColor(muted)
+            background = bordered(field, 14)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            isSingleLine = true
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
+                    val q = c?.toString()?.trim()?.lowercase().orEmpty()
+                    var anyVisible = false
+                    for ((header, card, haystack) in sections) {
+                        val show = q.isEmpty() || q.split(" ")
+                            .all { it.isEmpty() || haystack.contains(it) }
+                        header.visibility = if (show) View.VISIBLE else View.GONE
+                        card.visibility = if (show) View.VISIBLE else View.GONE
+                        if (show) anyVisible = true
+                    }
+                    noResults.visibility =
+                        if (anyVisible) View.GONE else View.VISIBLE
+                }
+                override fun afterTextChanged(e: Editable?) {}
+            })
+        }
+        content.addView(searchField)
+        content.addView(noResults)
+        // Setup has no section label (it is the first thing to do).
+        val setup = setupCard()
+        sections.add(Triple(View(this), setup,
+            "setup enable switch keyboard try typing"))
+        content.addView(setup.apply {
+            layoutParams = matchWrap(top = 14)
         })
+        addSection("App update", Icon.UNDO,
+            "update version github release download install token", updateCard())
+        addSection("Appearance", Icon.EMOJI,
+            "theme light dark accent color key height label size number row borders pc layout function",
+            appearanceCard())
+        addSection("Typing", Icon.KEYBOARD,
+            "auto correct suggestions vibration sound glide preview capitalize double space paste long press learned",
+            typingCard())
+        addSection("Permissions", Icon.CHECK,
+            "microphone mic permission internet vibration", permissionsCard())
+        addSection("Voice", Icon.MIC,
+            "voice offline myanmar speech model download mic dictate", voiceCard())
+        addSection("Saved text", Icon.BOOKMARK,
+            "saved text replies address links bookmark", savedTextCard())
+        addSection("Text shortcuts", Icon.EDIT,
+            "shortcuts expand abbreviation omw", shortcutsCard())
+        addSection("AI (Gemini)", Icon.SPARKLE,
+            "ai gemini api key model rewrite grammar translate tone", aiCard())
+        addSection("Privacy", Icon.PIN,
+            "privacy data clipboard learned local", privacyCard())
+
+        savedScrollY = scrollView?.scrollY ?: savedScrollY
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg)
+            isFillViewport = true
+            addView(content)
+        }
+        scrollView = scroll
+        root.addView(scroll)
         setContentView(root)
+        // Restore position after rebuilds (theme/accent/resume) and
+        // fade the content in gently instead of a hard swap.
+        if (savedScrollY > 0) scroll.post { scroll.scrollTo(0, savedScrollY) }
+        content.alpha = 0f
+        content.animate().alpha(1f).setDuration(180).start()
     }
 
     private fun setupCard(): View = cardView {
@@ -790,19 +863,28 @@ class SettingsActivity : Activity() {
     }
 
     // ------------------------------------------------------------- helpers
-    private fun sectionLabel(title: String) = TextView(this).apply {
-        text = title.uppercase()
-        textSize = 12.5f
-        letterSpacing = 0.1f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(muted)
-        setPadding(dp(2), dp(24), 0, dp(10))
-    }
+    private fun sectionLabel(title: String, icon: Icon): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(26), 0, dp(10))
+            addView(IconView(this@SettingsActivity, icon, prefs.accent, 17f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = title.uppercase()
+                textSize = 12.5f
+                letterSpacing = 0.1f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(muted)
+                setPadding(dp(7), 0, 0, 0)
+            })
+        }
 
     private fun cardView(fill: LinearLayout.() -> Unit): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bordered(card, 16)
+            background = bordered(card, 18)
             clipToOutline = true
             fill()
         }

@@ -1688,12 +1688,6 @@ class LinkaKeyboardService : InputMethodService() {
                 prefs.pcFunctionRow = !prefs.pcFunctionRow
                 refresh()
             }
-            bar.addView(TextView(this).apply {
-                text = "Computer layout · 🌐 switches EN / မြန်မာ / PC"
-                textSize = 12.5f; setTextColor(palette.mutedText)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
-            })
             return
         }
         if (incognito()) {
@@ -1734,15 +1728,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             return
         }
-        if (!prefs.suggestions) {
-            bar.addView(TextView(this).apply {
-                text = when { pcMode() -> "PC"; language == "my" -> "မြန်မာ"; else -> "English" }
-                textSize = 13f; setTextColor(palette.mutedText)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
-            })
-            return
-        }
+        if (!prefs.suggestions) return
         // Undo / Quick Paste / calculator chips come first.
         undoInsert?.let { inserted ->
             bar.addView(chip("Undo") {
@@ -1791,16 +1777,7 @@ class LinkaKeyboardService : InputMethodService() {
             language == "my" -> Dictionary.suggestMyanmar(prefix, recentWords.all())
             else -> Dictionary.suggest(prefix, recentWords.all())
         }
-        if (suggestions.isEmpty() && bar.childCount == 0) {
-            bar.addView(TextView(this).apply {
-                text = when { pcMode() -> "PC"; language == "my" -> "မြန်မာ"; else -> "English" }
-                textSize = 13f
-                setTextColor(palette.mutedText)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
-            })
-            return
-        }
+        if (suggestions.isEmpty() && bar.childCount == 0) return
         for ((index, suggestion) in suggestions.withIndex()) {
             if (index > 0) bar.addView(View(this).apply {
                 setBackgroundColor(palette.specialKeyBackground)
@@ -2371,11 +2348,12 @@ class LinkaKeyboardService : InputMethodService() {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // Recent emoji + kaomoji tabs before the categories.
-        for ((index, icon) in listOf(-1 to "🕐", -2 to "(^^)")) {
+        for ((index, icon) in listOf(-1 to "🕐", -2 to "(^^)", -3 to "★")) {
             tabs.addView(TextView(this).apply {
                 text = icon
-                if (index != -2) emojiTypeface()?.let { typeface = it }
-                textSize = if (index == -2) 13f else 20f
+                setTextColor(palette.keyText)
+                if (index == -1) emojiTypeface()?.let { typeface = it }
+                textSize = if (index == -2) 13f else if (index == -3) 22f else 20f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
                 background = rounded(
@@ -2425,6 +2403,7 @@ class LinkaKeyboardService : InputMethodService() {
         val emojis = when (emojiCategory) {
             -1 -> emojiRecents.all().ifEmpty { listOf("🕐") }
             -2 -> KaomojiData.items
+            -3 -> EmojiData.SpecialData.items
             else -> EmojiData.categories[emojiCategory].second
         }
         val cols = if (emojiCategory == -2) 3 else 8
@@ -2435,8 +2414,15 @@ class LinkaKeyboardService : InputMethodService() {
                 val emoji = emojis.getOrNull(i + j)
                 row.addView(TextView(this).apply {
                     text = emoji ?: ""
-                    if (emojiCategory != -2) emojiTypeface()?.let { typeface = it }
-                    textSize = if (emojiCategory == -2) 14f else 24f
+                    setTextColor(palette.keyText)
+                    // Special characters are text glyphs: normal font,
+                    // not the color emoji font, so they stay crisp.
+                    if (emojiCategory != -2 && emojiCategory != -3) {
+                        emojiTypeface()?.let { typeface = it }
+                    }
+                    textSize = when (emojiCategory) {
+                        -2 -> 14f; -3 -> 22f; else -> 24f
+                    }
                     isSingleLine = true
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
