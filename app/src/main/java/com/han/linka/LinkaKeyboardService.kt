@@ -53,9 +53,12 @@ import android.widget.ImageView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.content.res.ColorStateList
 import java.io.File
+import java.security.SecureRandom
 import java.nio.ByteBuffer
 import java.text.BreakIterator
 import java.util.Locale
@@ -103,7 +106,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 
 class LinkaKeyboardService : InputMethodService() {
 
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER }
+    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER, SEARCH, PASSWORD }
     private enum class Shift { OFF, ONCE, CAPS }
 
     private lateinit var prefs: Prefs
@@ -186,6 +189,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var emojiResultsBox: LinearLayout? = null
     private var emojiChipsBox: LinearLayout? = null
     private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
+    private var webSearchCapture = false
+    private var webSearchQuery = ""
+    private var generatedPassword = ""
     private var translateCapture = false
     private var translateInput = ""
     private var translateResult: String? = null
@@ -337,6 +343,10 @@ class LinkaKeyboardService : InputMethodService() {
                     translateCapture = false
                     showPanel(Panel.TRANSLATE)
                 }
+                webSearchCapture -> {
+                    webSearchCapture = false
+                    showPanel(Panel.SEARCH)
+                }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
                 toolbarExpanded -> {
@@ -436,6 +446,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
         capsLock = false; ctrlState = 0; altState = 0
         emojiSearchMode = false; emojiSearchCapture = false
+        webSearchCapture = false
         langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
         toolbarExpanded = false
@@ -1078,6 +1089,7 @@ class LinkaKeyboardService : InputMethodService() {
         })
         if (toolbarExpanded) {
             container.addView(buildExpandedToolbar())
+            container.addView(buildExpandedToolbarTools())
             container.addView(buildExpandedToolbar2())
         }
         return container
@@ -1141,7 +1153,8 @@ class LinkaKeyboardService : InputMethodService() {
     /** Panels reachable only from the expanded row. */
     private fun overflowPanelActive(): Boolean =
         panel == Panel.SAVED || panel == Panel.EMOJI || panel == Panel.READ ||
-            panel == Panel.TRANSLATE || panel == Panel.STICKER
+            panel == Panel.TRANSLATE || panel == Panel.STICKER ||
+            panel == Panel.SEARCH || panel == Panel.PASSWORD
 
     private fun moreButton(): View {
         // Highlighted while expanded, and also when the open panel is one
@@ -1177,9 +1190,24 @@ class LinkaKeyboardService : InputMethodService() {
         }
         row.addView(expandedTool(Icon.BOOKMARK, "Saved", Panel.SAVED))
         row.addView(expandedTool(Icon.EMOJI, "Emoji", Panel.EMOJI))
-        row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
         row.addView(expandedTool(Icon.GLOBE, "Translate", Panel.TRANSLATE))
+        row.addView(expandedTool(Icon.SEARCH, "Search", Panel.SEARCH) { openSearchPanel() })
+        return row
+    }
+
+    /** Second tools row: Read / Sticker / Password / Settings. */
+    private fun buildExpandedToolbarTools(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+            )
+            setPadding(dp(2), 0, dp(2), dp(4))
+        }
+        row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
         row.addView(expandedTool(Icon.EMOJI, "Sticker", Panel.STICKER))
+        row.addView(expandedTool(Icon.LOCK, "Password", Panel.PASSWORD) { openPasswordPanel() })
         row.addView(expandedTool(Icon.GEAR, "Settings", null) { openSettings() })
         return row
     }
@@ -1337,6 +1365,7 @@ class LinkaKeyboardService : InputMethodService() {
             langQuery = ""
             restoreSplitLanguage()
         }
+        if (changed && target != Panel.SEARCH) webSearchCapture = false
         if (changed && target != Panel.EMOJI && emojiSearchMode) {
             emojiSearchMode = false
             emojiSearchCapture = false
@@ -1362,6 +1391,8 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.READ -> buildReadPanel()
                 Panel.TRANSLATE -> buildTranslatePanel()
                 Panel.STICKER -> buildStickerPanel()
+                Panel.SEARCH -> buildSearchPanel()
+                Panel.PASSWORD -> buildPasswordPanel()
             }
         )
     }
@@ -2149,6 +2180,8 @@ class LinkaKeyboardService : InputMethodService() {
                             if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
                         langPickerSide != null ->
                             if (langQuery.isNotEmpty() && !langQuery.endsWith(" ")) langQuery += " "
+                        webSearchCapture ->
+                            if (webSearchQuery.isNotEmpty() && !webSearchQuery.endsWith(" ")) webSearchQuery += " "
                         else -> translateInput += " "
                     }
                     onCaptureChanged()
@@ -2189,6 +2222,11 @@ class LinkaKeyboardService : InputMethodService() {
                 if (translateCapture) {
                     translateCapture = false
                     runTranslate()
+                    return
+                }
+                if (webSearchCapture) {
+                    webSearchCapture = false
+                    runWebSearch()
                     return
                 }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
@@ -2450,7 +2488,7 @@ class LinkaKeyboardService : InputMethodService() {
     /** Typing is being captured by a search/translate field. */
     private fun captureActive(): Boolean =
         gifSearchCapture || emojiSearchCapture || translateCapture ||
-            langPickerSide != null
+            webSearchCapture || langPickerSide != null
 
     /** A captured field changed: live-update its UI in place. */
     private fun onCaptureChanged() {
@@ -2476,6 +2514,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += text.trim()
                 emojiSearchCapture -> emojiQuery += text.trim()
                 langPickerSide != null -> langQuery += text.trim()
+                webSearchCapture -> webSearchQuery += text
                 else -> translateInput += text
             }
             onCaptureChanged()
@@ -2496,6 +2535,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += output
                 emojiSearchCapture -> emojiQuery += output
                 langPickerSide != null -> langQuery += output
+                webSearchCapture -> webSearchQuery += output
                 else -> translateInput += output
             }
             onCaptureChanged()
@@ -2573,6 +2613,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
                 emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
                 langPickerSide != null -> if (langQuery.isNotEmpty()) langQuery = langQuery.dropLast(1)
+                webSearchCapture -> if (webSearchQuery.isNotEmpty()) webSearchQuery = webSearchQuery.dropLast(1)
                 else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
             }
             onCaptureChanged()
@@ -2629,6 +2670,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery = trimWord(gifQuery)
                 emojiSearchCapture -> emojiQuery = trimWord(emojiQuery)
                 langPickerSide != null -> langQuery = trimWord(langQuery)
+                webSearchCapture -> webSearchQuery = trimWord(webSearchQuery)
                 else -> translateInput = trimWord(translateInput)
             }
             onCaptureChanged()
@@ -2734,11 +2776,12 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+        if (gifSearchCapture || emojiSearchCapture || translateCapture || webSearchCapture) {
             bar.addView(TextView(this).apply {
                 text = when {
                     gifSearchCapture -> "GIF: " + gifQuery.ifEmpty { "type to search…" }
                     emojiSearchCapture -> "Emoji: " + emojiQuery.ifEmpty { "type a name…" }
+                    webSearchCapture -> webSearchQuery.ifEmpty { "Type to search the web…" }
                     else -> translateInput.ifEmpty { "Type to translate…" }
                 }
                 textSize = 14f; setTextColor(palette.keyText)
@@ -2756,6 +2799,10 @@ class LinkaKeyboardService : InputMethodService() {
                         emojiSearchCapture = false
                         showPanel(Panel.EMOJI)
                     }
+                    webSearchCapture -> {
+                        webSearchCapture = false
+                        runWebSearch()
+                    }
                     else -> { translateCapture = false; runTranslate() }
                 }
             })
@@ -2769,6 +2816,10 @@ class LinkaKeyboardService : InputMethodService() {
                     emojiSearchCapture -> {
                         emojiSearchCapture = false
                         showPanel(Panel.EMOJI)
+                    }
+                    webSearchCapture -> {
+                        webSearchCapture = false
+                        showPanel(Panel.SEARCH)
                     }
                     else -> {
                         translateCapture = false
@@ -3011,6 +3062,8 @@ class LinkaKeyboardService : InputMethodService() {
                 return
             }
             val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+            // A password generated here must never enter clipboard history.
+            if (generatedPassword.isNotEmpty() && text == generatedPassword) return
             // Skip the clip the user just deleted/cleared; it is still the
             // system clipboard, so without this it reappears immediately.
             if (text.trim() == clipboardStore.suppressedText()) return
@@ -3924,6 +3977,365 @@ class LinkaKeyboardService : InputMethodService() {
                 "This app does not accept stickers here — copied, " +
                     "paste where supported", Toast.LENGTH_LONG).show()
         }
+    }
+
+
+    // ------------------------------------------------------ web search
+    /**
+     * Search the web from the keyboard (v1.52): type a query here (or
+     * start from the selected / already-typed text) and it opens in
+     * the browser. Engine chips: Google / DuckDuckGo / Bing / YouTube,
+     * remembered. A query that is already a URL/domain opens directly.
+     */
+    private fun openSearchPanel() {
+        if (panel == Panel.SEARCH) { showPanel(Panel.KEYBOARD); return }
+        val selected = currentInputConnection?.getSelectedText(0)
+            ?.toString()?.trim()
+        if (!selected.isNullOrEmpty()) webSearchQuery = selected
+        showPanel(Panel.SEARCH)
+    }
+
+    private fun searchEngines(): List<Triple<String, String, String>> = listOf(
+        Triple("google", "Google", "https://www.google.com/search?q="),
+        Triple("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q="),
+        Triple("bing", "Bing", "https://www.bing.com/search?q="),
+        Triple("youtube", "YouTube",
+            "https://www.youtube.com/results?search_query=")
+    )
+
+    private fun runWebSearch() {
+        val query = webSearchQuery.trim()
+        if (query.isEmpty()) {
+            Toast.makeText(this, "Type something to search",
+                Toast.LENGTH_SHORT).show()
+            showPanel(Panel.SEARCH)
+            return
+        }
+        val url = when {
+            query.startsWith("http://", true) ||
+                query.startsWith("https://", true) -> query
+            !query.contains(' ') &&
+                Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(/\\S*)?$")
+                    .matches(query) -> "https://$query"
+            else -> {
+                val base = searchEngines()
+                    .firstOrNull { it.first == prefs.searchEngine }?.third
+                    ?: searchEngines()[0].third
+                base + Uri.encode(query)
+            }
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            requestHideSelf(0)
+        } catch (e: Exception) {
+            Toast.makeText(this, "No browser found",
+                Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun buildSearchPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Search web", Icon.SEARCH, null) {})
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        body.addView(TextView(this).apply {
+            text = webSearchQuery.ifEmpty { "Tap here and type to search…" }
+            textSize = 15f
+            setTextColor(
+                if (webSearchQuery.isEmpty()) palette.mutedText
+                else palette.keyText)
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            setOnClickListener {
+                feedback()
+                webSearchCapture = true
+                showPanel(Panel.KEYBOARD)
+                updateSuggestionsSoon()
+            }
+        })
+        // Engine chips (remembered choice).
+        val engines = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+        for ((id, label, _) in searchEngines()) {
+            val active = prefs.searchEngine == id
+            engines.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+                setTextColor(
+                    if (active) palette.onAccentContainer
+                    else palette.keyText)
+                background = if (active)
+                    rounded(palette.accentContainer, 16)
+                else keyBackground(palette.specialKeyBackground, 16)
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+                    .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                setOnClickListener {
+                    prefs.searchEngine = id
+                    showPanel(Panel.SEARCH)
+                }
+            })
+        }
+        body.addView(engines)
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+        buttons.addView(smallButton("Use selected / typed text") {
+            val ic = currentInputConnection
+            val selected = ic?.getSelectedText(0)?.toString()?.trim()
+            webSearchQuery = if (!selected.isNullOrEmpty()) selected else
+                (ic?.getTextBeforeCursor(1000, 0)?.toString() ?: "")
+                    .substringAfterLast('\n').trim()
+            showPanel(Panel.SEARCH)
+        })
+        buttons.addView(smallButton("Search") { runWebSearch() })
+        if (webSearchQuery.isNotEmpty()) {
+            buttons.addView(smallButton("Clear") {
+                webSearchQuery = ""
+                showPanel(Panel.SEARCH)
+            })
+        }
+        body.addView(buttons)
+        body.addView(TextView(this).apply {
+            text = "Opens in your browser. A typed URL or domain " +
+                "(e.g. example.com) opens directly."
+            textSize = 12.5f
+            setTextColor(palette.mutedText)
+            setPadding(dp(10), dp(8), dp(10), dp(4))
+        })
+        container.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        })
+        return container
+    }
+
+    // ------------------------------------------------- password generator
+    /**
+     * Password generator in the keyboard (v1.52): SecureRandom,
+     * length 8–64, numbers / symbols / uppercase toggles (lowercase
+     * always on), at least one character from every enabled class.
+     * Copy marks the clip sensitive and it is never captured into
+     * clipboard history; Insert types it into the current field.
+     */
+    private fun openPasswordPanel() {
+        if (panel == Panel.PASSWORD) { showPanel(Panel.KEYBOARD); return }
+        generatedPassword = generatePassword()
+        showPanel(Panel.PASSWORD)
+    }
+
+    private fun passwordClasses(): List<String> {
+        val classes = mutableListOf("abcdefghijklmnopqrstuvwxyz")
+        if (prefs.passwordUppercase) {
+            classes.add("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        }
+        if (prefs.passwordNumbers) classes.add("0123456789")
+        if (prefs.passwordSymbols) classes.add("!@#\$%^&*()-_=+[]{}<>?")
+        return classes
+    }
+
+    private fun generatePassword(): String {
+        val random = SecureRandom()
+        val classes = passwordClasses()
+        val pool = classes.joinToString("")
+        val length = prefs.passwordLength.coerceIn(8, 64)
+        val chars = ArrayList<Char>(length)
+        // Guarantee every enabled class appears at least once.
+        for (cls in classes) chars.add(cls[random.nextInt(cls.length)])
+        while (chars.size < length) {
+            chars.add(pool[random.nextInt(pool.length)])
+        }
+        // Fisher–Yates shuffle with the same secure source.
+        for (i in chars.size - 1 downTo 1) {
+            val j = random.nextInt(i + 1)
+            val tmp = chars[i]; chars[i] = chars[j]; chars[j] = tmp
+        }
+        return chars.joinToString("")
+    }
+
+    private fun passwordStrength(): String {
+        val poolSize = passwordClasses().sumOf { it.length }
+        val bits = (prefs.passwordLength *
+            (kotlin.math.ln(poolSize.toDouble()) / kotlin.math.ln(2.0)))
+            .toInt()
+        val label = when {
+            bits < 50 -> "Weak"
+            bits < 75 -> "Fair"
+            bits < 110 -> "Strong"
+            else -> "Very strong"
+        }
+        return "$label · ~$bits bits"
+    }
+
+    private fun buildPasswordPanel(): View {
+        if (generatedPassword.isEmpty()) {
+            generatedPassword = generatePassword()
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Password generator", Icon.LOCK,
+            "New") {
+            generatedPassword = generatePassword()
+            showPanel(Panel.PASSWORD)
+        })
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        body.addView(TextView(this).apply {
+            text = generatedPassword
+            textSize = 17f
+            typeface = Typeface.MONOSPACE
+            setTextColor(palette.keyText)
+            gravity = Gravity.CENTER
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(6), dp(4), dp(6), dp(2)) }
+            contentDescription = "Generated password. Tap for a new one."
+            setOnClickListener {
+                feedback()
+                generatedPassword = generatePassword()
+                showPanel(Panel.PASSWORD)
+            }
+        })
+        body.addView(TextView(this).apply {
+            text = passwordStrength()
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTextColor(palette.mutedText)
+            setPadding(dp(10), dp(2), dp(10), dp(4))
+        })
+        // Length slider 8..64 with live label; regenerate on release.
+        val lengthLabel = TextView(this).apply {
+            text = "Length: ${prefs.passwordLength}"
+            textSize = 14f
+            setTextColor(palette.keyText)
+            setPadding(dp(10), dp(4), dp(10), 0)
+        }
+        body.addView(lengthLabel)
+        body.addView(SeekBar(this).apply {
+            max = 56 // 8..64
+            progress = prefs.passwordLength - 8
+            progressTintList = ColorStateList.valueOf(palette.accent)
+            thumbTintList = ColorStateList.valueOf(palette.accent)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+            ).apply { setMargins(dp(8), 0, dp(8), 0) }
+            setOnSeekBarChangeListener(
+                object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(
+                        bar: SeekBar?, value: Int, fromUser: Boolean
+                    ) {
+                        if (fromUser) {
+                            prefs.passwordLength = value + 8
+                            lengthLabel.text =
+                                "Length: ${prefs.passwordLength}"
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {
+                        generatedPassword = generatePassword()
+                        showPanel(Panel.PASSWORD)
+                    }
+                })
+        })
+        // Option toggles; changing one regenerates immediately.
+        val toggles = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+        fun toggle(label: String, checked: Boolean, flip: () -> Unit) {
+            toggles.addView(TextView(this).apply {
+                text = if (checked) "$label ✓" else label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+                setTextColor(
+                    if (checked) palette.onAccentContainer
+                    else palette.keyText)
+                background = if (checked)
+                    rounded(palette.accentContainer, 16)
+                else keyBackground(palette.specialKeyBackground, 16)
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+                    .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                setOnClickListener {
+                    flip()
+                    generatedPassword = generatePassword()
+                    showPanel(Panel.PASSWORD)
+                }
+            })
+        }
+        toggle("Numbers", prefs.passwordNumbers) {
+            prefs.passwordNumbers = !prefs.passwordNumbers
+        }
+        toggle("Symbols", prefs.passwordSymbols) {
+            prefs.passwordSymbols = !prefs.passwordSymbols
+        }
+        toggle("Uppercase", prefs.passwordUppercase) {
+            prefs.passwordUppercase = !prefs.passwordUppercase
+        }
+        body.addView(toggles)
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(2))
+        }
+        buttons.addView(smallButton("Insert") {
+            currentInputConnection?.commitText(generatedPassword, 1)
+            showPanel(Panel.KEYBOARD)
+        })
+        buttons.addView(smallButton("Copy") {
+            val clip = ClipData.newPlainText(
+                "password", generatedPassword)
+            if (Build.VERSION.SDK_INT >= 33) {
+                clip.description.extras =
+                    android.os.PersistableBundle().apply {
+                        putBoolean(
+                            ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+            }
+            // Belt and braces: also suppress history capture here.
+            clipboardStore.suppress(generatedPassword, null)
+            getSystemService(ClipboardManager::class.java)
+                ?.setPrimaryClip(clip)
+            Toast.makeText(this@LinkaKeyboardService,
+                "Copied — not saved in clipboard history",
+                Toast.LENGTH_SHORT).show()
+        })
+        buttons.addView(smallButton("Regenerate") {
+            generatedPassword = generatePassword()
+            showPanel(Panel.PASSWORD)
+        })
+        body.addView(buttons)
+        container.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        })
+        return container
     }
 
     // -------------------------------------------------------------- translate

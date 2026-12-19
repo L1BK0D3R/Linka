@@ -14,7 +14,7 @@ import kotlin.math.sin
 enum class Icon {
     CLIPBOARD, BOOKMARK, EDIT, EMOJI, SPARKLE, MIC, SPEAKER, CHEVRON_DOWN,
     GEAR, CLOSE, PIN, CHECK, BACKSPACE, SHIFT, GLOBE, ENTER, UNDO, REDO,
-    KEYBOARD, PLAY, STOP, PLUS, MORE
+    KEYBOARD, PLAY, STOP, PLUS, MORE, SEARCH, LOCK, REFRESH
 }
 
 class IconView(
@@ -258,6 +258,32 @@ class IconView(
             Icon.PLUS -> {
                 line(c, 12f, 5f, 12f, 19f)
                 line(c, 5f, 12f, 19f, 12f)
+            }
+            Icon.SEARCH -> {
+                circle(c, 10.5f, 10.5f, 6.2f)
+                line(c, 15.2f, 15.2f, 20.5f, 20.5f)
+            }
+            Icon.LOCK -> {
+                roundRect(c, 5.5f, 10.5f, 18.5f, 20.5f, 2.2f)
+                path(c) {
+                    moveTo(8.5f, 10.5f); lineTo(8.5f, 7.8f)
+                    cubicTo(8.5f, 5.2f, 10.1f, 3.8f, 12f, 3.8f)
+                    cubicTo(13.9f, 3.8f, 15.5f, 5.2f, 15.5f, 7.8f)
+                    lineTo(15.5f, 10.5f)
+                }
+                circle(c, 12f, 15.2f, 1.5f, filled = true)
+            }
+            Icon.REFRESH -> {
+                path(c) {
+                    moveTo(19.5f, 12f)
+                    cubicTo(19.5f, 16.1f, 16.1f, 19.5f, 12f, 19.5f)
+                    cubicTo(7.9f, 19.5f, 4.5f, 16.1f, 4.5f, 12f)
+                    cubicTo(4.5f, 7.9f, 7.9f, 4.5f, 12f, 4.5f)
+                    cubicTo(14.6f, 4.5f, 16.8f, 5.9f, 18.2f, 8f)
+                }
+                path(c) {
+                    moveTo(18.6f, 3.8f); lineTo(18.4f, 8.4f); lineTo(13.9f, 8.2f)
+                }
             }
             Icon.MORE -> {
                 circle(c, 5f, 12f, 1.55f, filled = true)

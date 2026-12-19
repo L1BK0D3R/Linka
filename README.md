@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.51**
+- Package: `com.han.linka` · Current version: **1.52**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -47,7 +47,19 @@ inline password autofill, translate, and optional Gemini AI actions.
 Clipboard history (50, pin/delete/clear, sensitive clips not stored,
 image insert) · text editing (cursor/word/select/copy/cut/paste,
 undo/redo) · saved text with one-tap Undo · quick-paste chip ·
-number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · ⋯ More menu.
+number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · ⋯ More menu
+(Saved / Emoji / Translate / Search / Read / Sticker / Password /
+Settings, then incognito / one-hand / height / PC modes).
+
+- **Search web** (⋯ → Search) — type a query in the keyboard (or
+  start from the selected / already-typed text) and it opens in the
+  browser; Google / DuckDuckGo / Bing / YouTube engine chips are
+  remembered, and a typed URL/domain opens directly.
+- **Password generator** (⋯ → Password) — `SecureRandom`, length
+  8–64 slider, Numbers / Symbols / Uppercase toggles (lowercase
+  always on, every enabled class guaranteed), strength estimate,
+  Insert into the field or Copy. Copies are marked sensitive and
+  are never captured into clipboard history.
 
 ### Emoji, GIF & stickers
 
@@ -122,7 +134,7 @@ saved text, shortcuts and learned words (JSON export, merge import).
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.51 (build N)"). In-app: **entering the app automatically
+"Version 1.52 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version

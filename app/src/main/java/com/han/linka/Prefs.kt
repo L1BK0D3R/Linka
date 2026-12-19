@@ -207,6 +207,24 @@ class Prefs(context: Context) {
     private fun putStringList(key: String, values: List<String>) =
         sp.edit().putString(key, values.joinToString("\u0001")).apply()
 
+    // ---- Password generator + web search (v1.52) ----
+    var passwordLength: Int
+        get() = sp.getInt("password_length", 16)
+        set(v) = sp.edit().putInt("password_length", v.coerceIn(8, 64)).apply()
+    var passwordNumbers: Boolean
+        get() = sp.getBoolean("password_numbers", true)
+        set(v) = sp.edit().putBoolean("password_numbers", v).apply()
+    var passwordSymbols: Boolean
+        get() = sp.getBoolean("password_symbols", true)
+        set(v) = sp.edit().putBoolean("password_symbols", v).apply()
+    var passwordUppercase: Boolean
+        get() = sp.getBoolean("password_uppercase", true)
+        set(v) = sp.edit().putBoolean("password_uppercase", v).apply()
+    /** Web-search engine id: google / duckduckgo / bing / youtube. */
+    var searchEngine: String
+        get() = sp.getString("search_engine", "google") ?: "google"
+        set(v) = sp.edit().putString("search_engine", v).apply()
+
     /** Last used language/layout: "en", "my", or "pc" (computer). */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"
