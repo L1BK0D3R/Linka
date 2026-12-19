@@ -1191,7 +1191,14 @@ class SettingsActivity : Activity() {
                 text = "Typing, learned words and clipboard stay on " +
                     "this device. Network is used only for AI and GIF " +
                     "search (your keys), the voice model download, and " +
-                    "update checks."
+                    "update checks.\n\n" +
+                    "Password autofill: on login fields this keyboard " +
+                    "shows inline suggestions from your chosen autofill " +
+                    "service (e.g. Bitwarden). The keyboard cannot read " +
+                    "your vault — Android hands it opaque chips, and " +
+                    "tapping one fills the field. Set Bitwarden as the " +
+                    "autofill service and enable inline suggestions in " +
+                    "Bitwarden for the chips to appear here."
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)

@@ -35,7 +35,20 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.provider.Settings
+import android.util.Size
+import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestion
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
+import android.widget.inline.InlinePresentationSpec
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.common.ImageViewStyle
+import androidx.autofill.inline.common.TextViewStyle
+import androidx.autofill.inline.common.ViewStyle
+import androidx.autofill.inline.v1.InlineSuggestionUi
+import java.util.concurrent.Executors
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.HorizontalScrollView
@@ -227,6 +240,15 @@ class LinkaKeyboardService : InputMethodService() {
 
     private var aiStatus = ""
     private var aiResult: String? = null
+    private var aiEmojis: List<String> = emptyList()
+    // Inline autofill (Bitwarden / Google Password Manager / ...):
+    // the system + the user's autofill service own the vault; the
+    // keyboard only renders the opaque suggestion chips it is handed
+    // and can never read the credentials inside them.
+    private var fieldLogin = false
+    private var inlineSuggestions: List<InlineSuggestion> = emptyList()
+    private var inlineGeneration = 0
+    private val inlineExecutor = Executors.newSingleThreadExecutor()
     private var aiSourceText = ""
     private var aiHadSelection = false
 
@@ -411,6 +433,21 @@ class LinkaKeyboardService : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_URI
+        // Login fields: password/email variations, or a hint/label/
+        // field name that says so (many apps use plain text fields
+        // for usernames). Drives the 🔐 Autofill chip; the actual
+        // credential chips arrive via onInlineSuggestionsResponse.
+        val fieldText = listOfNotNull(
+            info?.hintText?.toString(), info?.label?.toString(),
+            info?.fieldName
+        ).joinToString(" ").lowercase()
+        fieldLogin = fieldIncognito ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            Regex("password|passwd|username|user name|login|sign.in|e-?mail|otp|one.time")
+                .containsMatchIn(fieldText)
+        inlineSuggestions = emptyList()
+        inlineGeneration++
         if (language != "pc" && (klass == InputType.TYPE_CLASS_NUMBER ||
             klass == InputType.TYPE_CLASS_PHONE ||
             klass == InputType.TYPE_CLASS_DATETIME)) {
@@ -427,9 +464,125 @@ class LinkaKeyboardService : InputMethodService() {
         if (listening) speechRecognizer?.cancel()
         listening = false
         offlineVoice?.cancel()
+        inlineSuggestions = emptyList()
+        inlineGeneration++
+        fieldLogin = false
         voiceActive = false
         voicePartial = ""
         super.onFinishInputView(finishingInput)
+    }
+
+    // ------------------------------------------------- inline autofill
+    /**
+     * Android 11+ inline autofill: when a login field is focused, the
+     * platform asks the keyboard for a request, then hands it chips
+     * from the user's chosen autofill service (Bitwarden, Google
+     * Password Manager, ...). Linka cannot read any vault itself —
+     * it only displays these opaque chips in the suggestion strip;
+     * tapping one lets the system fill the field.
+     */
+    override fun onCreateInlineSuggestionsRequest(
+        uiExtras: Bundle
+    ): InlineSuggestionsRequest? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        if (!::prefs.isInitialized) prefs = Prefs(this)
+        val pal = Palette.of(prefs, this)
+        val chipStyle = ViewStyle.Builder()
+            .setBackground(
+                android.graphics.drawable.Icon.createWithResource(
+                        this, R.drawable.autofill_chip)
+                    .setTint(pal.accentContainer)
+            )
+            .setPadding(dp(12), 0, dp(12), 0)
+            .build()
+        val style = InlineSuggestionUi.newStyleBuilder()
+            .setSingleIconChipStyle(chipStyle)
+            .setChipStyle(chipStyle)
+            .setTitleStyle(
+                TextViewStyle.Builder()
+                    .setTextColor(pal.onAccentContainer)
+                    .setTextSize(14f).build()
+            )
+            .setSubtitleStyle(
+                TextViewStyle.Builder()
+                    .setTextColor(pal.mutedText)
+                    .setTextSize(12f).build()
+            )
+            .setStartIconStyle(
+                ImageViewStyle.Builder()
+                    .setPadding(0, 0, dp(6), 0).build()
+            )
+            .setEndIconStyle(
+                ImageViewStyle.Builder()
+                    .setPadding(dp(6), 0, 0, 0).build()
+            )
+            .build()
+        val styles = UiVersions.newStylesBuilder().addStyle(style).build()
+        val spec = InlinePresentationSpec.Builder(
+            Size(dp(64), dp(40)),
+            Size(resources.displayMetrics.widthPixels, dp(40))
+        ).setStyle(styles).build()
+        return InlineSuggestionsRequest.Builder(listOf(spec))
+            .setMaxSuggestionCount(6)
+            .build()
+    }
+
+    override fun onInlineSuggestionsResponse(
+        response: InlineSuggestionsResponse
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        // Pinned (e.g. the password-manager action chip) first.
+        inlineSuggestions = response.inlineSuggestions
+            .sortedByDescending { it.info.isPinned }
+        inlineGeneration++
+        updateSuggestions()
+        return inlineSuggestions.isNotEmpty()
+    }
+
+    /**
+     * 🔐 chip tap on a login field with no inline chips yet. The IME
+     * cannot force the host app's field to autofill (requestAutofill
+     * only works on views in the host window), so: try it on our own
+     * root as a best effort, and otherwise guide/open the system
+     * autofill-service picker where Bitwarden is chosen.
+     */
+    private fun onAutofillChip() {
+        val am = getSystemService(AutofillManager::class.java)
+        val hasService = Build.VERSION.SDK_INT >= 26 &&
+            am?.hasEnabledAutofillServices() == true
+        if (!hasService) {
+            Toast.makeText(
+                this,
+                "Choose Bitwarden (or your password manager) as the " +
+                    "autofill service, then tap the login field again.",
+                Toast.LENGTH_LONG
+            ).show()
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
+                        .setData(Uri.parse("package:$packageName"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Exception) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (e2: Exception) { /* nothing else to do */ }
+            }
+            return
+        }
+        // Best-effort trigger; if the host field already ran autofill
+        // and returned nothing, the chips simply have nothing to show.
+        try { root?.let { am?.requestAutofill(it) } } catch (e: Exception) { }
+        Toast.makeText(
+            this,
+            "No autofill suggestion for this field yet. In Bitwarden, " +
+                "enable Autofill + inline suggestions, then tap the " +
+                "field again.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     /** Rebuilds toolbar + current panel (theme/prefs may have changed). */
@@ -2322,6 +2475,43 @@ class LinkaKeyboardService : InputMethodService() {
                 prefs.pcFunctionRow = !prefs.pcFunctionRow
                 refresh()
             }
+            return
+        }
+        // Inline autofill chips (password manager) own the strip on
+        // login fields — even though those fields are incognito for
+        // learning. The chip views are inflated by the system; their
+        // contents stay opaque to the keyboard.
+        if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
+            val generation = inlineGeneration
+            for (suggestion in inlineSuggestions) {
+                try {
+                    suggestion.inflate(
+                        this, Size(dp(240), dp(40)), inlineExecutor
+                    ) { view ->
+                        handler.post {
+                            if (generation != inlineGeneration) {
+                                return@post
+                            }
+                            val strip = suggestionBar ?: return@post
+                            (view.parent as? ViewGroup)?.removeView(view)
+                            view.layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
+                            ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                            strip.addView(view)
+                        }
+                    }
+                } catch (e: Exception) { /* skip a broken chip */ }
+            }
+            return
+        }
+        if (fieldLogin) {
+            bar.addView(chip("🔐 Autofill") { onAutofillChip() })
+            bar.addView(TextView(this).apply {
+                text = "Login field"
+                textSize = 13f; setTextColor(palette.mutedText)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), 0, dp(8), 0)
+            })
             return
         }
         if (incognito()) {
@@ -4219,13 +4409,16 @@ class LinkaKeyboardService : InputMethodService() {
             "grammar" to "Fix grammar",
             "translate" to "EN ⇄ မြန်မာ",
             "formal" to "Formal",
-            "shorten" to "Shorten"
+            "shorten" to "Shorten",
+            "emoji" to "Emoji ✨"
         )
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((action, label) in actions) {
             actionRow.addView(TextView(this).apply {
                 text = label
-                textSize = 13f
+                textSize = 12.5f
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
                 setTextColor(palette.onAccentContainer)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -4288,6 +4481,35 @@ class LinkaKeyboardService : InputMethodService() {
             setTextColor(palette.mutedText)
             setPadding(dp(10), dp(8), dp(10), dp(4))
         })
+        if (aiEmojis.isNotEmpty()) {
+            val emojiRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            for (emoji in aiEmojis) {
+                emojiRow.addView(TextView(this).apply {
+                    text = emoji
+                    textSize = 24f
+                    gravity = Gravity.CENTER
+                    background = rounded(palette.keyBackground, 12, palette.outline)
+                    layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                        .apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                    setOnClickListener {
+                        feedback()
+                        commit(emoji)
+                        emojiRecents.add(emoji)
+                    }
+                })
+            }
+            body.addView(HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(emojiRow)
+            })
+            body.addView(smallButton("Insert all") {
+                commit(aiEmojis.joinToString(" "))
+                aiEmojis.forEach { emojiRecents.add(it) }
+            })
+        }
         aiResult?.let { result ->
             body.addView(TextView(this).apply {
                 text = result
@@ -4336,6 +4558,14 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.AI)
             return
         }
+        if (action == "emoji" && prefs.geminiApiKey.isBlank()) {
+            // Offline keyword fallback — emoji suggest works with no key.
+            aiEmojis = AiClient.localEmojis(aiSourceText)
+            aiResult = null
+            aiStatus = "Emoji for your text (offline) — tap to insert:"
+            showPanel(Panel.AI)
+            return
+        }
         if (prefs.geminiApiKey.isBlank()) {
             aiStatus = "No API key yet — tap Settings above and paste your Gemini key."
             showPanel(Panel.AI)
@@ -4343,6 +4573,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         aiStatus = "Thinking…"
         aiResult = null
+        aiEmojis = emptyList()
         showPanel(Panel.AI)
         val apiKey = prefs.geminiApiKey
         val model = prefs.geminiModel
@@ -4352,12 +4583,27 @@ class LinkaKeyboardService : InputMethodService() {
             handler.post {
                 when (result) {
                     is AiClient.Result.Ok -> {
-                        aiResult = result.text
-                        aiStatus = "Done — insert or replace:"
+                        if (action == "emoji") {
+                            val parsed = AiClient.parseEmojis(result.text)
+                            aiEmojis = parsed.ifEmpty {
+                                AiClient.localEmojis(aiSourceText)
+                            }
+                            aiResult = null
+                            aiStatus = "Emoji for your text — tap to insert:"
+                        } else {
+                            aiResult = result.text
+                            aiStatus = "Done — insert or replace:"
+                        }
                     }
                     is AiClient.Result.Error -> {
                         aiResult = null
-                        aiStatus = result.message
+                        if (action == "emoji") {
+                            aiEmojis = AiClient.localEmojis(aiSourceText)
+                            aiStatus = "Emoji for your text (offline) — " +
+                                "tap to insert:"
+                        } else {
+                            aiStatus = result.message
+                        }
                     }
                 }
                 if (panel == Panel.AI) showPanel(Panel.AI)

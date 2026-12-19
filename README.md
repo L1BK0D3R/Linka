@@ -9,8 +9,22 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.38)
+## Features (v1.39)
 
+- **AI emoji suggest + inline autofill (v1.39)** — AI panel gains an
+  "Emoji ✨" action: Gemini suggests emojis matching the typed/selected
+  text (tap a chip to insert, or Insert all); with no API key or on
+  Gemini failure an offline English+Myanmar keyword fallback answers
+  instead. Login fields now support Android 11+ inline autofill
+  (`supportsInlineSuggestions` + `onCreateInlineSuggestionsRequest` /
+  `onInlineSuggestionsResponse`, AndroidX autofill chip styles): chips
+  from the user's autofill service (Bitwarden, Google Password
+  Manager, ...) render in the suggestion strip and fill the field on
+  tap. The keyboard cannot read any vault — Android hands it opaque
+  chips. Password/email/username-looking fields show a "🔐 Autofill"
+  chip when no inline chips arrived yet; tapping it opens the system
+  autofill-service picker if none is set, or explains the Bitwarden
+  inline-suggestions setting. Settings → Privacy explains this too.
 - **Emoji search / translate languages / typing feel (v1.36)** —
   Emoji search is now Gboard-style: a search field sits on top of the
   emoji panel, tapping it keeps the panel and slides the keyboard in

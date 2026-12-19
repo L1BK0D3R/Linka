@@ -188,7 +188,81 @@ object AiClient {
         "translate" -> "Translate the following text: if it is Burmese (Myanmar), " +
             "translate to English; otherwise translate to Burmese (Myanmar Unicode). " +
             "Reply with only the translation, no explanation:\n\n$text"
+        "emoji" -> "Suggest 8 emojis that match the mood and meaning of " +
+            "the following text. Reply with only the emojis separated by " +
+            "spaces, no words, no explanation:\n\n$text"
         else -> text
+    }
+
+    /**
+     * Extract emoji clusters from a Gemini reply (it sometimes adds
+     * words despite instructions). Grapheme-cluster based so ZWJ /
+     * skin-tone / flag sequences stay whole; letters, digits, Myanmar
+     * and CJK text are dropped.
+     */
+    fun parseEmojis(reply: String): List<String> {
+        val out = mutableListOf<String>()
+        val it = java.text.BreakIterator.getCharacterInstance()
+        it.setText(reply)
+        var start = it.first()
+        var end = it.next()
+        while (end != java.text.BreakIterator.DONE) {
+            val cluster = reply.substring(start, end).trim()
+            if (cluster.isNotEmpty()) {
+                val cp = cluster.codePointAt(0)
+                val isEmoji = cp >= 0x203C && cp !in 0x4E00..0x9FFF &&
+                    cp !in 0xAC00..0xD7AF &&
+                    !cluster.all { it.isLetterOrDigit() || it.isWhitespace() }
+                if (isEmoji && cluster !in out) out.add(cluster)
+            }
+            start = end; end = it.next()
+        }
+        return out.take(12)
+    }
+
+    /**
+     * Offline emoji suggestions (no API key / Gemini failed): keyword
+     * matching over English + Myanmar mood/topic words. Always returns
+     * something usable.
+     */
+    fun localEmojis(text: String): List<String> {
+        val t = text.lowercase()
+        val rules: List<Pair<List<String>, List<String>>> = listOf(
+            listOf("love", "ချစ်", "အချစ်") to listOf("❤️", "🥰", "😍", "💕", "😘", "🫶"),
+            listOf("happy", "glad", "ပျော်", "ဝမ်းသာ") to listOf("😊", "😄", "🥳", "✨", "🎉", "😁"),
+            listOf("sad", "sorry", "ဝမ်းနည်း", "တောင်းပန်") to listOf("😢", "🥺", "🙏", "💙", "😔", "🫂"),
+            listOf("angry", "စိတ်ဆိုး", "ဒေါသ") to listOf("😤", "😠", "🔥", "💢", "😡", "🙄"),
+            listOf("tired", "sleep", "ပင်ပန်း", "အိပ်") to listOf("😴", "🥱", "💤", "🛌", "😮‍💨", "☕"),
+            listOf("thank", "ကျေးဇူး") to listOf("🙏", "😊", "💛", "✨", "🫶", "👍"),
+            listOf("birthday", "မွေးနေ့") to listOf("🎂", "🎉", "🎈", "🥳", "🎁", "✨"),
+            listOf("food", "eat", "hungry", "စား", "ဗိုက်") to listOf("🍜", "😋", "🍚", "🤤", "🍔", "🥘"),
+            listOf("coffee", "tea", "ကော်ဖီ", "လက်ဖက်ရည်") to listOf("☕", "🍵", "😌", "🧋", "✨", "🫖"),
+            listOf("money", "pay", "ပိုက်ဆံ", "ငွေ") to listOf("💰", "💸", "🤑", "💳", "🧾", "✨"),
+            listOf("work", "busy", "အလုပ်", "အလုပ်ရှုပ်") to listOf("💼", "💻", "😅", "⏰", "💪", "📋"),
+            listOf("cat", "ကြောင်") to listOf("🐱", "😺", "🐾", "😻", "🙀", "💛"),
+            listOf("dog", "ခွေး") to listOf("🐶", "🐕", "🐾", "🥺", "💛", "🦴"),
+            listOf("rain", "မိုး") to listOf("🌧️", "☔", "💧", "🌈", "😌", "⛈️"),
+            listOf("hot", "sun", "ပူ", "နေ") to listOf("☀️", "🥵", "🔥", "😎", "🧊", "🌤️"),
+            listOf("travel", "trip", "ခရီး") to listOf("✈️", "🧳", "📸", "🌍", "🚗", "✨"),
+            listOf("music", "song", "သီချင်း") to listOf("🎵", "🎶", "🎧", "🎤", "💃", "✨"),
+            listOf("football", "soccer", "ဘောလုံး") to listOf("⚽", "🏆", "🔥", "💪", "🎉", "😎"),
+            listOf("game", "ဂိမ်း") to listOf("🎮", "🕹️", "🔥", "🏆", "😎", "🎲"),
+            listOf("good luck", "ကံကောင်း") to listOf("🍀", "✨", "💪", "🙏", "🌟", "👍"),
+            listOf("congrat", "ဂုဏ်ယူ") to listOf("🎉", "🥳", "🏆", "👏", "✨", "🎊"),
+            listOf("sick", "နေမကောင်း", "ဖျား") to listOf("🤒", "😷", "💊", "🙏", "🍵", "🛌"),
+            listOf("funny", "laugh", "ရယ်") to listOf("🤣", "😂", "😆", "🤭", "😜", "💀"),
+            listOf("miss", "လွမ်း") to listOf("🥺", "💙", "🫂", "😔", "✨", "💭"),
+            listOf("ok", "yes", "ဟုတ်", "ရပြီ", "ကောင်း") to listOf("👍", "✅", "😊", "🙏", "✨", "💪")
+        )
+        val out = mutableListOf<String>()
+        for ((keys, emojis) in rules) {
+            if (keys.any { t.contains(it) }) {
+                for (e in emojis) if (e !in out) out.add(e)
+            }
+            if (out.size >= 8) break
+        }
+        if (out.isEmpty()) out.addAll(listOf("😊", "👍", "✨", "🙏", "💪", "😄", "❤️", "🔥"))
+        return out.take(8)
     }
 
     /** Translate-panel prompt: explicit source/target languages. */

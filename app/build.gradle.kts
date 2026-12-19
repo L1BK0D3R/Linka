@@ -60,7 +60,7 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "1.38"
+        versionName = "1.39"
         // ONNX Runtime ships large native libs; keep the two ABIs that
         // cover Han's phone and emulators so the APK stays reasonable.
         ndk {
@@ -112,4 +112,7 @@ dependencies {
     // ONNX Runtime runs the offline Myanmar voice model (downloaded
     // separately, see OfflineVoice.kt / MBoard MIT credit in README).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
+    // Inline autofill chip styles (UiVersions) so password managers
+    // like Bitwarden render their suggestions in the keyboard strip.
+    implementation("androidx.autofill:autofill:1.1.0")
 }
