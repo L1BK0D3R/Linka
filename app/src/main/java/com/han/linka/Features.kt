@@ -446,10 +446,19 @@ object ClipboardImages {
         if (isOwn(context, source)) return source
         return try {
             val resolver = context.contentResolver
-            val mime = resolver.getType(source)?.lowercase()
-                ?: mimeHint?.lowercase()?.takeIf { it.startsWith("image/") && it != "image/*" }
-                ?: "image/jpeg"
-            if (!mime.startsWith("image/")) return null
+            // getType() can throw without a read grant on the
+            // source URI; that must not abort the copy attempt —
+            // openInputStream + decode-bounds below are the real
+            // validation. octet-stream photos are tried too.
+            val reported = try { resolver.getType(source)?.lowercase() }
+                catch (e: Exception) { null }
+            val mime = reported?.takeIf {
+                    it.startsWith("image/") && it != "image/*" }
+                ?: mimeHint?.lowercase()
+                    ?.takeIf { it.startsWith("image/") && it != "image/*" }
+                ?: if (reported == null ||
+                    reported == "application/octet-stream") "image/jpeg"
+                else return null
             val hash = MessageDigest.getInstance("SHA-256")
                 .digest(source.toString().toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }.take(24)
