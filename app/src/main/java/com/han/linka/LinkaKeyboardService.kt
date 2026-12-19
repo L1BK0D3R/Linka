@@ -166,11 +166,45 @@ class LinkaKeyboardService : InputMethodService() {
     private var gifSearchCapture = false
     private var emojiSearchCapture = false
     private var emojiQuery = ""
+    // Gboard-style emoji search (v1.36): search field on top of the
+    // emoji panel; tapping it keeps the panel and shows the keyboard
+    // under live results instead of leaving for a capture screen.
+    private var emojiSearchMode = false
+    private var emojiSearchField: TextView? = null
+    private var emojiResultsBox: LinearLayout? = null
+    private var emojiChipsBox: LinearLayout? = null
+    private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
     private var translateCapture = false
     private var translateInput = ""
     private var translateResult: String? = null
     private var translateStatus = ""
-    private var translatePair = 0
+    // Language picker sheet: null = closed, 0 = source, 1 = target.
+    private var langPickerSide: Int? = null
+    private var langQuery = ""
+    private var langListBox: LinearLayout? = null
+    private var langSearchField: TextView? = null
+    private val langSearchDebounce = Runnable { refreshLangList() }
+    // Language to restore after emoji/language search forced English
+    // keys (search terms are English; Myanmar keys can't type them).
+    private var splitPrevLanguage: String? = null
+
+    private fun forceEnglishForSearch() {
+        if (language != "en") {
+            splitPrevLanguage = language
+            language = "en"
+            symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
+            shift = Shift.OFF
+        }
+    }
+
+    private fun restoreSplitLanguage() {
+        val prev = splitPrevLanguage
+        splitPrevLanguage = null
+        if (prev != null && language == "en") {
+            language = prev
+            shift = Shift.OFF
+        }
+    }
     private val gifPreviewCache = LinkedHashMap<String, ByteArray>()
     private var numpadLayer = false
     private var moreSymbolsLayer = false
@@ -240,6 +274,8 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
             when {
+                emojiSearchMode -> exitEmojiSearch()
+                langPickerSide != null -> closeLangPicker()
                 gifSearchCapture -> {
                     gifSearchCapture = false
                     emojiCategory = -4
@@ -247,7 +283,6 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 emojiSearchCapture -> {
                     emojiSearchCapture = false
-                    emojiCategory = -5
                     showPanel(Panel.EMOJI)
                 }
                 translateCapture -> {
@@ -352,6 +387,8 @@ class LinkaKeyboardService : InputMethodService() {
         language = prefs.language
         if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
         capsLock = false; ctrlState = 0; altState = 0
+        emojiSearchMode = false; emojiSearchCapture = false
+        langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
         toolbarExpanded = false
         symbolsLayer = false
@@ -456,8 +493,17 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Height of the content frame for the currently shown panel. */
-    private fun contentHeightDp(): Int =
-        if (panel == Panel.EMOJI) emojiPanelHeightDp() else panelHeightDp()
+    private fun contentHeightDp(): Int = when {
+        // Emoji search split: field + chips + ~3 result rows above a
+        // full keyboard (Gboard grows the IME the same way).
+        panel == Panel.EMOJI && emojiSearchMode ->
+            panelHeightDp() + 46 + 40 + 156
+        // Language picker split: field + list above a full keyboard.
+        panel == Panel.TRANSLATE && langPickerSide != null ->
+            panelHeightDp() + 46 + 252
+        panel == Panel.EMOJI -> emojiPanelHeightDp()
+        else -> panelHeightDp()
+    }
 
     /**
      * Drag handle shown at the top of the emoji/GIF panel: drag up/down
@@ -837,6 +883,19 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun showPanel(target: Panel) {
         val changed = panel != target
+        if (changed && target == Panel.EMOJI && !emojiSearchMode) {
+            emojiQuery = ""
+        }
+        if (changed && target != Panel.TRANSLATE && langPickerSide != null) {
+            langPickerSide = null
+            langQuery = ""
+            restoreSplitLanguage()
+        }
+        if (changed && target != Panel.EMOJI && emojiSearchMode) {
+            emojiSearchMode = false
+            emojiSearchCapture = false
+            restoreSplitLanguage()
+        }
         panel = target
         if (changed && root != null && contentFrame != null) refreshToolbar()
         val frame = contentFrame ?: return
@@ -861,6 +920,14 @@ class LinkaKeyboardService : InputMethodService() {
         )
     }
 
+    /**
+     * Rebuilds the keyboard in place. In split modes (emoji search /
+     * language picker) the keyboard lives inside another panel, so
+     * rebuilding must stay on that panel — jumping to Panel.KEYBOARD
+     * would kick the user out of search on Shift/language switch.
+     */
+    private fun rebuildKeyboard() = showPanel(panel)
+
     private fun openSettings(requestMic: Boolean = false) {
         startActivity(
             Intent(this, SettingsActivity::class.java)
@@ -880,11 +947,11 @@ class LinkaKeyboardService : InputMethodService() {
         else -> Layouts.english(shift != Shift.OFF, prefs.numberRow)
     }
 
-    private fun buildKeyboard(): View {
+    private fun buildKeyboard(heightDp: Int = panelHeightDp()): View {
         keyViews.clear()
         val rows = currentRows()
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val rowHeight = (panelHeightDp() / rows.size).coerceAtLeast(38)
+        val rowHeight = (heightDp / rows.size).coerceAtLeast(38)
         for (rowKeys in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1085,6 +1152,7 @@ class LinkaKeyboardService : InputMethodService() {
         var downX = 0f; var downY = 0f; var downAt = 0L
         var longPressed = false
         var spaceDragSteps = 0
+        var backspaceSwipeChunks = 0
         var glidePath = StringBuilder()
         var gliding = false
         var altViews: List<TextView> = emptyList()
@@ -1108,10 +1176,18 @@ class LinkaKeyboardService : InputMethodService() {
                 startPcRepeat(key)
             } else when (key.type) {
                 KeyType.BACKSPACE -> startBackspaceRepeat()
+                KeyType.SHIFT -> {
+                    // Hold Shift = Caps Lock (Gboard); double-tap also works.
+                    if (!pcMode() && shift != Shift.CAPS) {
+                        feedback()
+                        shift = Shift.CAPS
+                        rebuildKeyboard()
+                    }
+                }
                 KeyType.SPACE -> switchLanguage()
                 KeyType.SYMBOLS -> {
                     numpadLayer = true; symbolsLayer = false; moreSymbolsLayer = false
-                    hideOverlay(); showPanel(Panel.KEYBOARD)
+                    hideOverlay(); rebuildKeyboard()
                 }
                 KeyType.ENTER -> commit("\n")
                 KeyType.CHAR -> {
@@ -1145,11 +1221,19 @@ class LinkaKeyboardService : InputMethodService() {
                     downX = event.x; downY = event.y
                     downAt = System.currentTimeMillis()
                     longPressed = false; gliding = false
-                    spaceDragSteps = 0; swipeConsumed = false
+                    spaceDragSteps = 0; backspaceSwipeChunks = 0
+                    swipeConsumed = false
                     glidePath = StringBuilder()
                     if (key.type == KeyType.CHAR && key.output.length == 1 &&
                         key.output[0].isLetter()) glidePath.append(key.output.lowercase())
                     view.isPressed = true
+                    // Haptic/sound + preview fire on touch-down, like
+                    // SwiftKey/Gboard — waiting for release felt laggy.
+                    // onKey() skips its own feedback for these keys.
+                    if (key.type == KeyType.CHAR || key.type == KeyType.SPACE ||
+                        key.type == KeyType.ENTER || key.type == KeyType.SHIFT) {
+                        feedback()
+                    }
                     if (prefs.keyPreview && key.type == KeyType.CHAR) {
                         showKeyPreview(view, key.output)
                     }
@@ -1159,7 +1243,9 @@ class LinkaKeyboardService : InputMethodService() {
                         // release instead of a plain delete.
                         if (!(pcMode() && (ctrlState > 0 || altState > 0))) deleteOne()
                     }
-                    handler.postDelayed(longPressRunnable, prefs.longPressMs.toLong())
+                    handler.postDelayed(longPressRunnable,
+                        if (key.type == KeyType.BACKSPACE) 300L
+                        else prefs.longPressMs.toLong())
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -1180,10 +1266,29 @@ class LinkaKeyboardService : InputMethodService() {
                             highlightAlt(altViews, best)
                             feedback()
                         }
+                    } else if (key.type == KeyType.BACKSPACE && !pcMode() &&
+                        dx < -dp(36)) {
+                        // Swipe-left on Backspace (SwiftKey): delete a
+                        // word per swipe chunk, live as the finger moves
+                        // — not one word on release plus the first char.
+                        val chunks = ((-dx) / dp(36)).toInt()
+                        while (backspaceSwipeChunks < chunks) {
+                            backspaceSwipeChunks++
+                            swipeConsumed = true
+                            handler.removeCallbacks(longPressRunnable)
+                            stopBackspaceRepeat()
+                            feedback()
+                            deleteWord()
+                        }
                     } else if (key.type == KeyType.SPACE) {
                         val held = System.currentTimeMillis() - downAt
-                        if (held > 250 || spaceDragSteps != 0) {
-                            val steps = (dx / dp(24)).toInt()
+                        // Cursor drag starts on real movement (SwiftKey/
+                        // Gboard), not after a 250ms hold; a fast short
+                        // flick still switches language on release
+                        // because no drag step has consumed it yet.
+                        if (spaceDragSteps != 0 ||
+                            (kotlin.math.abs(dx) > dp(30) && held > 120)) {
+                            val steps = (dx / dp(18)).toInt()
                             while (spaceDragSteps < steps) {
                                 moveCursor(1); spaceDragSteps++; swipeConsumed = true
                             }
@@ -1256,7 +1361,9 @@ class LinkaKeyboardService : InputMethodService() {
                         }
                         key.type == KeyType.BACKSPACE -> {
                             stopBackspaceRepeat()
-                            if (dx < -dp(40) && !pcMode()) {
+                            if (swipeConsumed) {
+                                // Word(s) already deleted during the swipe.
+                            } else if (dx < -dp(40) && !pcMode()) {
                                 feedback(); deleteWord()
                             } else if (pcMode() && (ctrlState > 0 || altState > 0)) {
                                 onKey(key)
@@ -1340,14 +1447,13 @@ class LinkaKeyboardService : InputMethodService() {
         val candidates = Dictionary.glideCandidates(
             path, if (incognito()) emptyList() else recentWords.all())
         if (candidates.isEmpty()) return
-        feedback()
         val word = candidates[0]
         val text = if (shift != Shift.OFF) word.replaceFirstChar { it.uppercaseChar() }
             else word
         commit("$text ")
         if (!incognito()) recentWords.learn(word)
         glideAlternatives = candidates.drop(1)
-        if (shift == Shift.ONCE) { shift = Shift.OFF; showPanel(Panel.KEYBOARD) }
+        if (shift == Shift.ONCE) { shift = Shift.OFF; rebuildKeyboard() }
         updateSuggestionsSoon()
     }
 
@@ -1427,16 +1533,16 @@ class LinkaKeyboardService : InputMethodService() {
     private fun showKeyPreview(anchor: View, label: String) {
         val over = overlay ?: return
         over.removeAllViews()
-        val w = dp(52); val h = dp(56)
+        val w = dp(54); val h = dp(64)
         val (x, y) = overlayPos(anchor, w, h)
         over.addView(TextView(this).apply {
             text = displayLabel(label)
             if (isEmojiText(label)) emojiTypeface()?.let { typeface = it }
-            textSize = 24f
+            textSize = 27f
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
+            background = rounded(palette.keyBackground, 14, palette.outline)
             elevation = dp(6).toFloat()
             layoutParams = FrameLayout.LayoutParams(w, h).apply {
                 leftMargin = x; topMargin = y
@@ -1516,7 +1622,10 @@ class LinkaKeyboardService : InputMethodService() {
             tv.isClickable = true
             tv.setOnClickListener {
                 feedback()
+                val wasCapture = emojiSearchCapture
+                emojiSearchCapture = false
                 commit(alternates[i])
+                emojiSearchCapture = wasCapture
                 emojiRecents.add(alternates[i])
                 hideOverlay()
             }
@@ -1526,7 +1635,11 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun onKey(key: KeyDef) {
-        feedback()
+        // CHAR/SPACE/ENTER/SHIFT/BACKSPACE already buzzed on touch-down.
+        if (key.type !in listOf(KeyType.CHAR, KeyType.SPACE,
+                KeyType.ENTER, KeyType.SHIFT, KeyType.BACKSPACE)) {
+            feedback()
+        }
         when (key.type) {
             KeyType.CHAR -> {
                 quickPasteText = null
@@ -1556,15 +1669,15 @@ class LinkaKeyboardService : InputMethodService() {
             }
             KeyType.CTRL -> {
                 ctrlState = (ctrlState + 1) % 3 // off -> latch -> lock -> off
-                showPanel(Panel.KEYBOARD); updateSuggestionsSoon()
+                rebuildKeyboard(); updateSuggestionsSoon()
             }
             KeyType.ALT -> {
                 altState = (altState + 1) % 3
-                showPanel(Panel.KEYBOARD); updateSuggestionsSoon()
+                rebuildKeyboard(); updateSuggestionsSoon()
             }
             KeyType.CAPS_LOCK -> {
                 capsLock = !capsLock
-                showPanel(Panel.KEYBOARD); updateSuggestionsSoon()
+                rebuildKeyboard(); updateSuggestionsSoon()
             }
             KeyType.PC_FN -> {
                 prefs.pcFunctionRow = !prefs.pcFunctionRow
@@ -1573,22 +1686,24 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.NUMPAD -> {
                 numpadLayer = true
                 symbolsLayer = false
-                showPanel(Panel.KEYBOARD)
+                rebuildKeyboard()
             }
             KeyType.NUMPAD_LANG -> {
                 numpadMyanmar = !numpadMyanmar
-                showPanel(Panel.KEYBOARD)
+                rebuildKeyboard()
             }
             KeyType.SPACE -> {
-                if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+                if (captureActive()) {
                     when {
                         gifSearchCapture ->
                             if (gifQuery.isNotEmpty() && !gifQuery.endsWith(" ")) gifQuery += " "
                         emojiSearchCapture ->
                             if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
+                        langPickerSide != null ->
+                            if (langQuery.isNotEmpty() && !langQuery.endsWith(" ")) langQuery += " "
                         else -> translateInput += " "
                     }
-                    updateSuggestionsSoon()
+                    onCaptureChanged()
                 } else if (pcMode()) {
                     if (ctrlState > 0 || altState > 0) {
                         sendPcKeyEvent(KeyEvent.KEYCODE_SPACE)
@@ -1602,9 +1717,24 @@ class LinkaKeyboardService : InputMethodService() {
                     submitGifSearch()
                     return
                 }
+                if (emojiSearchMode) {
+                    // Enter = done searching: remember the term and
+                    // drop back to the full emoji panel (results stay).
+                    prefs.rememberEmojiSearch(emojiQuery)
+                    exitEmojiSearch(keepQuery = true)
+                    return
+                }
+                if (langPickerSide != null) {
+                    // Enter picks the first match, Gboard-style.
+                    val first = langPickerItems().firstOrNull {
+                        it.code != TranslateLanguage.AUTO_CODE ||
+                            langPickerSide == 0
+                    }
+                    if (first != null) pickLanguage(first) else closeLangPicker()
+                    return
+                }
                 if (emojiSearchCapture) {
                     emojiSearchCapture = false
-                    emojiCategory = -5
                     showPanel(Panel.EMOJI)
                     return
                 }
@@ -1650,26 +1780,26 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     lastShiftTap = now
                 }
-                showPanel(Panel.KEYBOARD)
+                rebuildKeyboard()
             }
             KeyType.SWITCH_LANG -> switchLanguage()
             KeyType.SYMBOLS -> {
                 symbolsLayer = true
                 moreSymbolsLayer = false
                 numpadLayer = false
-                showPanel(Panel.KEYBOARD)
+                rebuildKeyboard()
             }
             KeyType.MORE_SYMBOLS -> {
                 moreSymbolsLayer = true
                 symbolsLayer = false
                 numpadLayer = false
-                showPanel(Panel.KEYBOARD)
+                rebuildKeyboard()
             }
             KeyType.LETTERS -> {
                 symbolsLayer = false
                 moreSymbolsLayer = false
                 numpadLayer = false
-                showPanel(Panel.KEYBOARD)
+                rebuildKeyboard()
             }
             KeyType.EMOJI -> showPanel(Panel.EMOJI)
         }
@@ -1684,13 +1814,14 @@ class LinkaKeyboardService : InputMethodService() {
         val now = System.currentTimeMillis()
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         // Double-space -> ". " (or "။ " in Myanmar).
-        if (prefs.doubleSpacePeriod && now - lastSpaceAt < 500 &&
+        if (prefs.doubleSpacePeriod && now - lastSpaceAt < 650 &&
             before.endsWith(" ") && before.length >= 2 &&
             !before[before.length - 2].isWhitespace() &&
             before[before.length - 2] !in ".!?။၊") {
             ic.deleteSurroundingText(1, 0)
             commit(if (language == "my") "။ " else ". ")
             lastSpaceAt = 0
+            maybeAutoShift()
             updateSuggestionsSoon()
             return
         }
@@ -1725,7 +1856,26 @@ class LinkaKeyboardService : InputMethodService() {
             if (prev != null) bigrams.learn(prev, typed)
         }
         commit(" ")
+        maybeAutoShift()
         updateSuggestionsSoon()
+    }
+
+    /**
+     * After ". " / "! " / "? " (or a newline) light Shift for the next
+     * letter, Gboard-style — auto-capitalize used to happen invisibly
+     * with Shift unlit, which read as a bug. Typing the letter (or
+     * tapping Shift) consumes it as usual.
+     */
+    private fun maybeAutoShift() {
+        if (!prefs.autoCapitalize || language != "en" ||
+            shift != Shift.OFF || captureActive()) return
+        val before = currentInputConnection
+            ?.getTextBeforeCursor(8, 0)?.toString() ?: return
+        if (Regex("[.!?]\\s$").containsMatchIn(before) ||
+            Regex("\n\\s*$").containsMatchIn(before)) {
+            shift = Shift.ONCE
+            rebuildKeyboard()
+        }
     }
 
     private var autocorrectRevert: Pair<String, String>? = null
@@ -1733,7 +1883,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun afterCharCommitted() {
         if (shift == Shift.ONCE) {
             shift = Shift.OFF
-            showPanel(Panel.KEYBOARD)
+            rebuildKeyboard()
         }
         updateSuggestionsSoon()
     }
@@ -1752,7 +1902,11 @@ class LinkaKeyboardService : InputMethodService() {
         moreSymbolsLayer = false
         shift = Shift.OFF
         capsLock = false; ctrlState = 0; altState = 0
-        panel = Panel.KEYBOARD
+        // In split search/picker modes stay in the panel; the rebuilt
+        // keyboard just changes language under the results/list.
+        if (!emojiSearchMode && langPickerSide == null) {
+            panel = Panel.KEYBOARD
+        }
         refresh()
     }
 
@@ -1787,7 +1941,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (ctrlState == 1) { ctrlState = 0; changed = true }
         if (altState == 1) { altState = 0; changed = true }
         if (shift == Shift.ONCE) { shift = Shift.OFF; changed = true }
-        if (changed && panel == Panel.KEYBOARD) showPanel(Panel.KEYBOARD)
+        if (changed) rebuildKeyboard()
     }
 
     private var pcRepeatKey: KeyDef? = null
@@ -1834,15 +1988,38 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------------------ text input
+    /** Typing is being captured by a search/translate field. */
+    private fun captureActive(): Boolean =
+        gifSearchCapture || emojiSearchCapture || translateCapture ||
+            langPickerSide != null
+
+    /** A captured field changed: live-update its UI in place. */
+    private fun onCaptureChanged() {
+        when {
+            emojiSearchMode -> {
+                updateEmojiSearchField()
+                handler.removeCallbacks(emojiSearchDebounce)
+                handler.postDelayed(emojiSearchDebounce, 90)
+            }
+            langPickerSide != null -> {
+                updateLangSearchField()
+                handler.removeCallbacks(langSearchDebounce)
+                handler.postDelayed(langSearchDebounce, 80)
+            }
+            else -> updateSuggestionsSoon()
+        }
+    }
+
     private fun commit(text: String) {
-        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+        if (captureActive()) {
             // Typing goes to the capture field, not the host app.
             when {
                 gifSearchCapture -> gifQuery += text.trim()
                 emojiSearchCapture -> emojiQuery += text.trim()
+                langPickerSide != null -> langQuery += text.trim()
                 else -> translateInput += text
             }
-            updateSuggestionsSoon()
+            onCaptureChanged()
             return
         }
         currentInputConnection?.commitText(text, 1)
@@ -1855,13 +2032,14 @@ class LinkaKeyboardService : InputMethodService() {
      * - English auto-capitalize at the start of a sentence.
      */
     private fun commitChar(output: String) {
-        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+        if (captureActive()) {
             when {
                 gifSearchCapture -> gifQuery += output
                 emojiSearchCapture -> emojiQuery += output
+                langPickerSide != null -> langQuery += output
                 else -> translateInput += output
             }
-            updateSuggestionsSoon()
+            onCaptureChanged()
             return
         }
         glideAlternatives = emptyList()
@@ -1882,6 +2060,22 @@ class LinkaKeyboardService : InputMethodService() {
                 ic.deleteSurroundingText(1, 0)
                 ic.commitText(output + "ေ", 1)
                 return
+            }
+        }
+        // Punctuation auto-spacing (SwiftKey/Gboard): "hello ." ->
+        // "hello." (drop the space before closing punctuation), and
+        // "hello.World" -> "hello. World" (space after sentence end
+        // before a capital). Skipped in email/URL/password fields.
+        if (!fieldNoCorrect && output.length == 1) {
+            val punct = output[0]
+            if (punct in ".,!?;:%)]}" && before.length >= 2 &&
+                before.endsWith(" ") &&
+                !before[before.length - 2].isWhitespace()) {
+                ic.deleteSurroundingText(1, 0)
+            } else if (punct.isUpperCase() && before.length >= 2 &&
+                before.last() in ".!?" &&
+                before[before.length - 2].isLowerCase()) {
+                ic.commitText(" ", 1)
             }
         }
         var text = output
@@ -1914,13 +2108,14 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun deleteOne() {
-        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+        if (captureActive()) {
             when {
                 gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
                 emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
+                langPickerSide != null -> if (langQuery.isNotEmpty()) langQuery = langQuery.dropLast(1)
                 else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
             }
-            updateSuggestionsSoon()
+            onCaptureChanged()
             return
         }
         val ic = currentInputConnection ?: return
@@ -1943,6 +2138,22 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun deleteWord() {
+        if (captureActive()) {
+            fun trimWord(v: String): String {
+                var i = v.length
+                while (i > 0 && v[i - 1].isWhitespace()) i--
+                while (i > 0 && !v[i - 1].isWhitespace()) i--
+                return v.substring(0, i)
+            }
+            when {
+                gifSearchCapture -> gifQuery = trimWord(gifQuery)
+                emojiSearchCapture -> emojiQuery = trimWord(emojiQuery)
+                langPickerSide != null -> langQuery = trimWord(langQuery)
+                else -> translateInput = trimWord(translateInput)
+            }
+            onCaptureChanged()
+            return
+        }
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         if (before.isEmpty()) return
@@ -1954,19 +2165,31 @@ class LinkaKeyboardService : InputMethodService() {
         updateSuggestionsSoon()
     }
 
+    private var backspaceRepeatTicks = 0
     private val backspaceRunnable = object : Runnable {
         override fun run() {
             if (!backspaceRepeating) return
-            deleteOne()
-            handler.postDelayed(this, 60)
+            backspaceRepeatTicks++
+            // Accelerate like Gboard/SwiftKey: chars get faster, then
+            // whole words go — clearing a long line no longer crawls
+            // at a flat 60ms/char.
+            if (backspaceRepeatTicks > 22) deleteWord() else deleteOne()
+            val delay = when {
+                backspaceRepeatTicks < 6 -> 65L
+                backspaceRepeatTicks < 14 -> 45L
+                backspaceRepeatTicks < 22 -> 32L
+                else -> 140L // word-at-a-time pace
+            }
+            handler.postDelayed(this, delay)
         }
     }
 
     private fun startBackspaceRepeat() {
         if (backspaceRepeating) return
         backspaceRepeating = true
+        backspaceRepeatTicks = 0
         feedback()
-        handler.postDelayed(backspaceRunnable, 120)
+        handler.postDelayed(backspaceRunnable, 60)
     }
 
     private fun stopBackspaceRepeat() {
@@ -1996,8 +2219,11 @@ class LinkaKeyboardService : InputMethodService() {
         if (word.length >= 2) recentWords.learn(word)
     }
 
+    private val suggestionsRunnable = Runnable { updateSuggestions() }
+
     private fun updateSuggestionsSoon() {
-        handler.post { updateSuggestions() }
+        handler.removeCallbacks(suggestionsRunnable)
+        handler.postDelayed(suggestionsRunnable, 16)
     }
 
     private fun updateSuggestions() {
@@ -2012,6 +2238,22 @@ class LinkaKeyboardService : InputMethodService() {
         }
         val bar = suggestionBar ?: return
         bar.removeAllViews()
+        if (emojiSearchMode || langPickerSide != null) {
+            bar.addView(TextView(this).apply {
+                text = if (emojiSearchMode) "Search emoji" else "Search language"
+                textSize = 13.5f; setTextColor(palette.mutedText)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+            })
+            bar.addView(chip("Done") {
+                if (emojiSearchMode) {
+                    prefs.rememberEmojiSearch(emojiQuery)
+                    exitEmojiSearch(keepQuery = true)
+                } else closeLangPicker()
+            })
+            return
+        }
         if (gifSearchCapture || emojiSearchCapture || translateCapture) {
             bar.addView(TextView(this).apply {
                 text = when {
@@ -2032,7 +2274,6 @@ class LinkaKeyboardService : InputMethodService() {
                     gifSearchCapture -> submitGifSearch()
                     emojiSearchCapture -> {
                         emojiSearchCapture = false
-                        emojiCategory = -5
                         showPanel(Panel.EMOJI)
                     }
                     else -> { translateCapture = false; runTranslate() }
@@ -2047,7 +2288,6 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     emojiSearchCapture -> {
                         emojiSearchCapture = false
-                        emojiCategory = -5
                         showPanel(Panel.EMOJI)
                     }
                     else -> {
@@ -2172,7 +2412,18 @@ class LinkaKeyboardService : InputMethodService() {
             else -> Dictionary.suggest(prefix, recentWords.all())
         }
         if (suggestions.isEmpty() && bar.childCount == 0) return
-        for ((index, suggestion) in suggestions.withIndex()) {
+        // Gboard strip: three fixed slots, best suggestion BOLD in the
+        // centre. When Space would autocorrect, the centre shows that
+        // correction, so what Space will do is never a surprise; tap
+        // any slot to insert it (SwiftKey-style accept).
+        val correction = if (prefs.autoCorrect && language == "en" &&
+            !fieldNoCorrect && prefix.isNotEmpty()) {
+            Dictionary.autoCorrect(prefix, recentWords.all())
+        } else null
+        val center = correction ?: suggestions.firstOrNull()
+        val sides = suggestions.filter { it != center }
+        val slots = listOf(sides.getOrNull(0), center, sides.getOrNull(1))
+        for ((index, suggestion) in slots.withIndex()) {
             if (index > 0) bar.addView(View(this).apply {
                 setBackgroundColor(palette.specialKeyBackground)
                 layoutParams = LinearLayout.LayoutParams(dp(1), dp(24)).apply {
@@ -2180,19 +2431,25 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             })
             bar.addView(TextView(this).apply {
-                text = suggestion
-                textSize = 15f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.keyText)
+                text = suggestion ?: ""
+                textSize = if (index == 1) 15.5f else 15f
+                typeface = if (index == 1) {
+                    Typeface.create("sans-serif", Typeface.BOLD)
+                } else {
+                    Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                }
+                setTextColor(
+                    if (index == 1) palette.keyText else palette.mutedText)
                 gravity = Gravity.CENTER
                 isSingleLine = true
-                setPadding(dp(12), 0, dp(12), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)
-                )
-                setOnClickListener {
-                    feedback()
-                    insertSuggestion(suggestion)
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(8), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(dp(96), dp(46))
+                if (suggestion != null) {
+                    setOnClickListener {
+                        feedback()
+                        insertSuggestion(suggestion)
+                    }
                 }
             })
         }
@@ -2738,7 +2995,16 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------------------------ emoji
+    /**
+     * Emoji panel, Gboard-style (v1.36): a search field sits on top of
+     * the panel at all times. Tapping it does NOT leave the panel —
+     * the keyboard slides in under the results and typing filters the
+     * grid live (debounced, capped). Clear (✕) empties the query,
+     * ‹ / Done / Back leave search; recent searches and popular terms
+     * are one-tap chips. The old 🔍 tab + capture screen are gone.
+     */
     private fun buildEmojiPanel(): View {
+        if (emojiCategory == -5) emojiCategory = -1 // legacy search tab
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -2746,10 +3012,45 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
+        if (emojiSearchMode) {
+            container.addView(buildEmojiSearchHeader())
+            container.addView(buildEmojiChipsRow())
+            val results = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            emojiResultsBox = results
+            container.addView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(results)
+            })
+            fillEmojiResults(results)
+            container.addView(buildKeyboard())
+            return container
+        }
         container.addView(buildPanelDragHandle())
+        container.addView(buildEmojiSearchHeader())
+        // A kept query (after Done/Enter) shows its results full-panel
+        // until cleared or a category tab is tapped.
+        if (emojiQuery.isNotBlank()) {
+            container.addView(buildEmojiChipsRow())
+            val results = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            emojiResultsBox = results
+            container.addView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(results)
+            })
+            fillEmojiResults(results)
+            return container
+        }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        // Recent emoji + kaomoji tabs before the categories.
-        for ((index, icon) in listOf(-5 to "🔍", -4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
+        // GIF + recent emoji + kaomoji + special tabs before categories.
+        for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
             tabs.addView(TextView(this).apply {
                 text = icon
                 setTextColor(palette.keyText)
@@ -2799,10 +3100,6 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.KEYBOARD)
         })
         container.addView(tabRow)
-        if (emojiCategory == -5) {
-            container.addView(buildEmojiSearchContent())
-            return container
-        }
         if (emojiCategory == -4) {
             container.addView(buildGifContent())
             return container
@@ -2821,37 +3118,7 @@ class LinkaKeyboardService : InputMethodService() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (j in 0 until cols) {
                 val emoji = emojis.getOrNull(i + j)
-                row.addView(TextView(this).apply {
-                    text = emoji ?: ""
-                    setTextColor(palette.keyText)
-                    // Special characters are text glyphs: normal font,
-                    // not the color emoji font, so they stay crisp.
-                    if (emojiCategory != -2 && emojiCategory != -3) {
-                        emojiTypeface()?.let { typeface = it }
-                    }
-                    textSize = when (emojiCategory) {
-                        -2 -> 14f; -3 -> 22f; else -> 24f
-                    }
-                    isSingleLine = true
-                    ellipsize = TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                    if (emoji != null) {
-                        setOnClickListener {
-                            feedback()
-                            commit(emoji)
-                            if (emojiCategory != -2) emojiRecents.add(emoji)
-                        }
-                        setOnLongClickListener {
-                            val variants = EmojiTones.variants(emoji)
-                            if (variants.isEmpty()) false else {
-                                feedback()
-                                showAlternates(this, variants)
-                                true
-                            }
-                        }
-                    }
-                })
+                row.addView(emojiCell(emoji, emojiCategory))
             }
             grid.addView(row)
             i += cols
@@ -2865,96 +3132,205 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
-
-    /** Emoji search by name (Unicode name + aliases like love/cat/fire). */
-    private fun buildEmojiSearchContent(): View {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+    /** One emoji grid cell (category -2 kaomoji / -3 special differ). */
+    private fun emojiCell(emoji: String?, category: Int): TextView =
+        TextView(this).apply {
+            text = emoji ?: ""
+            setTextColor(palette.keyText)
+            // Special characters are text glyphs: normal font, not the
+            // color emoji font, so they stay crisp.
+            if (category != -2 && category != -3) {
+                emojiTypeface()?.let { typeface = it }
+            }
+            textSize = when (category) { -2 -> 14f; -3 -> 22f; else -> 24f }
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+            if (emoji != null) {
+                setOnClickListener {
+                    feedback()
+                    // Insert into the host app even while searching:
+                    // capture routing must not swallow the emoji.
+                    val wasCapture = emojiSearchCapture
+                    emojiSearchCapture = false
+                    commit(emoji)
+                    emojiSearchCapture = wasCapture
+                    if (category != -2) emojiRecents.add(emoji)
+                    if (emojiSearchMode) prefs.rememberEmojiSearch(emojiQuery)
+                }
+                setOnLongClickListener {
+                    val variants = EmojiTones.variants(emoji)
+                    if (variants.isEmpty()) false else {
+                        feedback()
+                        showAlternates(this, variants)
+                        true
+                    }
+                }
+            }
         }
-        container.addView(TextView(this).apply {
-            text = if (emojiQuery.isBlank()) "🔍  Search emoji by name"
-                else "🔍  $emojiQuery   ✕"
-            textSize = 14f
-            setTextColor(if (emojiQuery.isBlank()) palette.mutedText else palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
+
+    /** Search field row on top of the emoji panel (always visible). */
+    private fun buildEmojiSearchHeader(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        if (emojiSearchMode) {
+            row.addView(TextView(this).apply {
+                text = "‹"
+                textSize = 26f
+                setTextColor(palette.keyText)
+                gravity = Gravity.CENTER
+                contentDescription = "Back to emoji"
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+                setOnClickListener { feedback(); exitEmojiSearch() }
+            })
+        }
+        val field = TextView(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(12), 0, dp(12), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
-            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            textSize = 14.5f
+            background = rounded(palette.keyBackground, 21, palette.outline)
+            setPadding(dp(14), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
             setOnClickListener {
                 feedback()
-                if (emojiQuery.isNotBlank()) {
-                    emojiQuery = ""
-                    showPanel(Panel.EMOJI)
-                } else {
-                    emojiSearchCapture = true
-                    showPanel(Panel.KEYBOARD)
-                    updateSuggestionsSoon()
+                if (!emojiSearchMode) enterEmojiSearch()
+            }
+        }
+        emojiSearchField = field
+        row.addView(field)
+        // Clear button: only meaningful with a query; kept in the tree
+        // (invisible when empty) so the field width never jumps.
+        row.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(palette.mutedText)
+            gravity = Gravity.CENTER
+            contentDescription = "Clear search"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+            visibility = if (emojiQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
+            setOnClickListener {
+                feedback()
+                emojiQuery = ""
+                updateEmojiSearchField()
+                refreshEmojiResults()
+                refreshEmojiChips()
+                if (!emojiSearchMode) showPanel(Panel.EMOJI)
+            }
+        }.also { it.tag = "emoji_clear" })
+        updateEmojiSearchField()
+        return row
+    }
+
+    private fun updateEmojiSearchField() {
+        emojiSearchField?.apply {
+            text = if (emojiQuery.isEmpty()) "🔍  Search emoji"
+                else "🔍  $emojiQuery"
+            setTextColor(
+                if (emojiQuery.isEmpty()) palette.mutedText else palette.keyText)
+            // Clear ✕ sibling visibility follows the query.
+            (parent as? ViewGroup)?.let { row ->
+                for (i in 0 until row.childCount) {
+                    val child = row.getChildAt(i)
+                    if (child.tag == "emoji_clear") {
+                        child.visibility =
+                            if (emojiQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
+                    }
                 }
             }
-        })
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (term in listOf("love", "happy", "cat", "dog", "fire", "star",
-            "heart", "food", "money", "party")) {
-            chips.addView(chip(term) {
+        }
+    }
+
+    private fun enterEmojiSearch() {
+        emojiSearchMode = true
+        emojiSearchCapture = true
+        forceEnglishForSearch()
+        showPanel(Panel.EMOJI)
+        updateSuggestionsSoon()
+    }
+
+    private fun exitEmojiSearch(keepQuery: Boolean = false) {
+        emojiSearchMode = false
+        emojiSearchCapture = false
+        restoreSplitLanguage()
+        if (!keepQuery) emojiQuery = ""
+        handler.removeCallbacks(emojiSearchDebounce)
+        showPanel(Panel.EMOJI)
+        updateSuggestionsSoon()
+    }
+
+    /** Recent searches first, then popular terms; tap = live search. */
+    private fun buildEmojiChipsRow(): View {
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        emojiChipsBox = chips
+        fillEmojiChips(chips)
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
+            addView(chips)
+        }
+    }
+
+    private fun fillEmojiChips(chips: LinearLayout) {
+        chips.removeAllViews()
+        val recent = prefs.emojiRecentSearches
+        val popular = listOf("love", "happy", "cat", "dog", "fire",
+            "star", "heart", "food", "money", "party")
+        for (term in (recent + popular).distinct().take(14)) {
+            chips.addView(chip(
+                if (term in recent) "🕐 $term" else term) {
                 emojiQuery = term
-                showPanel(Panel.EMOJI)
+                if (!emojiSearchMode) enterEmojiSearch() else {
+                    updateEmojiSearchField()
+                    refreshEmojiResults()
+                }
             })
         }
-        container.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(chips)
-        })
+    }
+
+    private fun refreshEmojiChips() {
+        emojiChipsBox?.let { fillEmojiChips(it) }
+    }
+
+    /** Debounced live filter: rebuild only the results grid. */
+    private fun refreshEmojiResults() {
+        val box = emojiResultsBox ?: return
+        if (!emojiSearchMode && emojiQuery.isBlank()) return
+        fillEmojiResults(box)
+    }
+
+    private fun fillEmojiResults(box: LinearLayout) {
+        box.removeAllViews()
         val results = if (emojiQuery.isBlank()) emojiRecents.all()
-            else EmojiSearch.search(emojiQuery)
+            else EmojiSearch.search(emojiQuery, limit = 96)
         if (results.isEmpty()) {
-            container.addView(gifStatus(
-                if (emojiQuery.isBlank()) "Type a name — love, cat, fire, happy…"
+            box.addView(gifStatus(
+                if (emojiQuery.isBlank())
+                    "Type a name — love, cat, fire, happy…"
                 else "No emoji found for \"$emojiQuery\"."))
-            return container
+            return
         }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var i = 0
         while (i < results.size) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (j in 0 until 8) {
-                val emoji = results.getOrNull(i + j)
-                row.addView(TextView(this).apply {
-                    text = emoji ?: ""
-                    setTextColor(palette.keyText)
-                    emojiTypeface()?.let { typeface = it }
-                    textSize = 24f
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                    if (emoji != null) {
-                        setOnClickListener {
-                            feedback()
-                            commit(emoji)
-                            emojiRecents.add(emoji)
-                        }
-                        setOnLongClickListener {
-                            val variants = EmojiTones.variants(emoji)
-                            if (variants.isEmpty()) false else {
-                                feedback(); showAlternates(this, variants); true
-                            }
-                        }
-                    }
-                })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
             }
-            grid.addView(row)
+            for (j in 0 until 8) {
+                row.addView(emojiCell(results.getOrNull(i + j), -1))
+            }
+            box.addView(row)
             i += 8
         }
-        container.addView(ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            addView(grid)
-        })
-        return container
     }
 
     // --------------------------------------------------------------- sticker
@@ -3054,61 +3430,44 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // -------------------------------------------------------------- translate
-    private val translatePairs = listOf(
-        "Auto" to "Burmese (Myanmar Unicode)",
-        "Burmese (Myanmar Unicode)" to "English",
-        "English" to "Burmese (Myanmar Unicode)",
-        "English" to "Thai",
-        "Burmese (Myanmar Unicode)" to "Thai",
-        "English" to "Arabic",
-        "Burmese (Myanmar Unicode)" to "Arabic",
-        "English" to "Japanese",
-        "English" to "Korean",
-        "English" to "Chinese (Simplified)"
-    )
-    private fun translatePairLabel(pair: Pair<String, String>): String {
-        fun short(name: String) = when {
-            name.startsWith("Burmese") -> "မြန်မာ"
-            name.startsWith("Chinese") -> "中文"
-            else -> name
-        }
-        return "${short(pair.first)} → ${short(pair.second)}"
-    }
+    /**
+     * Translate, Gboard-style (v1.36): [source] ⇄ [target] pills open
+     * a language picker sheet — search field on top, keyboard under
+     * the list, typing filters live. Pinned languages (📌, persisted)
+     * sit at the top, then recents, then ALL languages A–Z (full ISO
+     * list with native names, see TranslateLanguages). Source also
+     * offers Detect language. ⇄ swaps the pair (and input/result).
+     */
+    private fun translateSource(): TranslateLanguage =
+        TranslateLanguages.byCode(prefs.translateSource)
+
+    private fun translateTarget(): TranslateLanguage =
+        TranslateLanguages.byCode(prefs.translateTarget)
 
     private fun buildTranslatePanel(): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
+        if (langPickerSide != null) {
+            container.addView(buildLangPickerHeader())
+            val list = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            langListBox = list
+            container.addView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(list)
+            })
+            fillLangList(list)
+            container.addView(buildKeyboard())
+            return container
+        }
         container.addView(panelHeader("Translate", Icon.GLOBE, "Settings") {
             openSettings()
         })
-        val pairRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        translatePairs.forEachIndexed { index, pair ->
-            val selected = index == translatePair
-            pairRow.addView(TextView(this).apply {
-                text = translatePairLabel(pair)
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setPadding(dp(14), 0, dp(14), 0)
-                setTextColor(if (selected) palette.onAccent else palette.keyText)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                background = if (selected) rounded(palette.accent, 18)
-                    else rounded(palette.keyBackground, 18, palette.outline)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
-                ).apply { setMargins(dp(3), dp(2), dp(3), dp(4)) }
-                setOnClickListener {
-                    feedback()
-                    translatePair = index
-                    showPanel(Panel.TRANSLATE)
-                }
-            })
-        }
-        container.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(dp(4), 0, dp(4), 0)
-            addView(pairRow)
-        })
+        container.addView(buildTranslateLangBar())
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(TextView(this).apply {
             text = translateInput.ifEmpty { "Tap here and type to translate…" }
@@ -3190,6 +3549,302 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
+    /** [Source ▾] ⇄ [Target ▾] bar. */
+    private fun buildTranslateLangBar(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        fun pill(lang: TranslateLanguage, side: Int): TextView =
+            TextView(this).apply {
+                text = "${lang.native}  ▾"
+                textSize = 14f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(palette.onAccentContainer)
+                background = rounded(palette.accentContainer, 20)
+                setPadding(dp(10), 0, dp(10), 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                contentDescription =
+                    if (side == 0) "Source language: ${lang.english}"
+                    else "Target language: ${lang.english}"
+                setOnClickListener { feedback(); openLangPicker(side) }
+            }
+        row.addView(pill(translateSource(), 0))
+        row.addView(TextView(this).apply {
+            text = "⇄"
+            textSize = 20f
+            setTextColor(palette.accent)
+            gravity = Gravity.CENTER
+            contentDescription = "Swap languages"
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
+            setOnClickListener { feedback(); swapTranslateLanguages() }
+        })
+        row.addView(pill(translateTarget(), 1))
+        return row
+    }
+
+    private fun swapTranslateLanguages() {
+        val source = prefs.translateSource
+        val target = prefs.translateTarget
+        if (source == TranslateLanguage.AUTO_CODE) {
+            // Detect has no concrete language to swap into: source
+            // becomes the old target, target falls back to English
+            // (or Burmese when the old target already was English).
+            prefs.translateSource = target
+            prefs.translateTarget = if (target == "en") "my" else "en"
+        } else {
+            prefs.translateSource = target
+            prefs.translateTarget = source
+        }
+        // Swap the texts too, so ⇄ immediately re-translates back.
+        val result = translateResult
+        if (!result.isNullOrEmpty()) {
+            translateResult = translateInput.ifEmpty { null }
+            translateInput = result
+        }
+        showPanel(Panel.TRANSLATE)
+    }
+
+    private fun openLangPicker(side: Int) {
+        langPickerSide = side
+        langQuery = ""
+        forceEnglishForSearch()
+        showPanel(Panel.TRANSLATE)
+        updateSuggestionsSoon()
+    }
+
+    private fun closeLangPicker() {
+        langPickerSide = null
+        langQuery = ""
+        restoreSplitLanguage()
+        handler.removeCallbacks(langSearchDebounce)
+        showPanel(Panel.TRANSLATE)
+        updateSuggestionsSoon()
+    }
+
+    private fun pickLanguage(lang: TranslateLanguage) {
+        if (langPickerSide == 0) {
+            prefs.translateSource = lang.code
+            // Same language both sides is useless: flip the target.
+            if (lang.code != TranslateLanguage.AUTO_CODE &&
+                prefs.translateTarget == lang.code) {
+                prefs.translateTarget = if (lang.code == "en") "my" else "en"
+            }
+        } else {
+            if (lang.code == TranslateLanguage.AUTO_CODE) return
+            prefs.translateTarget = lang.code
+            if (prefs.translateSource == lang.code) {
+                prefs.translateSource = TranslateLanguage.AUTO_CODE
+            }
+        }
+        prefs.rememberTranslateLanguage(lang.code)
+        closeLangPicker()
+    }
+
+    private fun togglePinLanguage(lang: TranslateLanguage) {
+        if (lang.code == TranslateLanguage.AUTO_CODE) return
+        val pinned = prefs.translatePinned
+        prefs.translatePinned = if (lang.code in pinned) {
+            pinned.filter { it != lang.code }
+        } else {
+            pinned + lang.code
+        }
+        refreshLangList()
+    }
+
+    /** Picker search header: ‹ + field + clear. */
+    private fun buildLangPickerHeader(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        row.addView(TextView(this).apply {
+            text = "‹"
+            textSize = 26f
+            setTextColor(palette.keyText)
+            gravity = Gravity.CENTER
+            contentDescription = "Back to Translate"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+            setOnClickListener { feedback(); closeLangPicker() }
+        })
+        val field = TextView(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 14.5f
+            background = rounded(palette.keyBackground, 21, palette.outline)
+            setPadding(dp(14), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+        }
+        langSearchField = field
+        row.addView(field)
+        row.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(palette.mutedText)
+            gravity = Gravity.CENTER
+            contentDescription = "Clear search"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+            visibility = View.INVISIBLE
+            setOnClickListener {
+                feedback()
+                langQuery = ""
+                updateLangSearchField()
+                refreshLangList()
+            }
+        }.also { it.tag = "lang_clear" })
+        updateLangSearchField()
+        return row
+    }
+
+    private fun updateLangSearchField() {
+        langSearchField?.apply {
+            val sideName = if (langPickerSide == 0) "from" else "to"
+            text = if (langQuery.isEmpty()) "🔍  Translate $sideName…"
+                else "🔍  $langQuery"
+            setTextColor(
+                if (langQuery.isEmpty()) palette.mutedText else palette.keyText)
+            (parent as? ViewGroup)?.let { row ->
+                for (i in 0 until row.childCount) {
+                    val child = row.getChildAt(i)
+                    if (child.tag == "lang_clear") {
+                        child.visibility =
+                            if (langQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Ordered picker items for the current query. Searching: flat
+     * matches, pinned first. Not searching: Detect (source only),
+     * pinned, recent, then all — de-duplicated (sections are drawn
+     * by [fillLangList] using the same ordering rules).
+     */
+    private fun langPickerItems(): List<TranslateLanguage> {
+        val side = langPickerSide ?: return emptyList()
+        if (langQuery.isNotBlank()) {
+            val pinned = prefs.translatePinned.toSet()
+            val matches = TranslateLanguages.filter(langQuery)
+            return matches.sortedByDescending { it.code in pinned }
+        }
+        val out = LinkedHashMap<String, TranslateLanguage>()
+        if (side == 0) out[TranslateLanguage.AUTO_CODE] = TranslateLanguage.AUTO
+        prefs.translatePinned.forEach { code ->
+            out[code] = TranslateLanguages.byCode(code)
+        }
+        prefs.translateRecent.forEach { code ->
+            if (code !in out) out[code] = TranslateLanguages.byCode(code)
+        }
+        TranslateLanguages.all.forEach { if (it.code !in out) out[it.code] = it }
+        return out.values.toList()
+    }
+
+    private fun refreshLangList() {
+        val box = langListBox ?: return
+        if (langPickerSide == null) return
+        val scroll = box.parent as? ScrollView
+        val y = scroll?.scrollY ?: 0
+        fillLangList(box)
+        if (y > 0) scroll?.post { scroll.scrollTo(0, y) }
+    }
+
+    private fun fillLangList(box: LinearLayout) {
+        box.removeAllViews()
+        val side = langPickerSide ?: return
+        val selectedCode = if (side == 0) prefs.translateSource
+            else prefs.translateTarget
+        val pinned = prefs.translatePinned
+        val recent = prefs.translateRecent
+        val searching = langQuery.isNotBlank()
+        val items = langPickerItems()
+        if (items.isEmpty()) {
+            box.addView(gifStatus("No language found for \"$langQuery\"."))
+            return
+        }
+        var section = ""
+        for (lang in items) {
+            val langSection = when {
+                searching -> ""
+                lang.code == TranslateLanguage.AUTO_CODE -> ""
+                lang.code in pinned -> "📌 Pinned"
+                lang.code in recent -> "Recent"
+                else -> "All languages"
+            }
+            if (langSection.isNotEmpty() && langSection != section) {
+                section = langSection
+                box.addView(TextView(this).apply {
+                    text = section
+                    textSize = 12f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(palette.mutedText)
+                    setPadding(dp(16), dp(10), dp(16), dp(2))
+                })
+            }
+            box.addView(langRow(lang, lang.code == selectedCode,
+                lang.code in pinned))
+        }
+    }
+
+    private fun langRow(
+        lang: TranslateLanguage, selected: Boolean, pinned: Boolean
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
+            setPadding(dp(16), 0, dp(4), 0)
+            if (selected) background = rounded(palette.accentContainer, 12)
+            setOnClickListener { feedback(); pickLanguage(lang) }
+        }
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        labels.addView(TextView(this).apply {
+            text = lang.native + if (selected) "  ✓" else ""
+            textSize = 16f
+            setTextColor(palette.keyText)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        labels.addView(TextView(this).apply {
+            text = if (lang.code == TranslateLanguage.AUTO_CODE)
+                "Detect language" else "${lang.english} · ${lang.code}"
+            textSize = 12.5f
+            setTextColor(palette.mutedText)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        row.addView(labels)
+        if (lang.code != TranslateLanguage.AUTO_CODE) {
+            row.addView(TextView(this).apply {
+                text = "📌"
+                textSize = 16f
+                gravity = Gravity.CENTER
+                // Unpinned pin is faded; pinned is full-strength.
+                alpha = if (pinned) 1f else 0.28f
+                contentDescription =
+                    if (pinned) "Unpin ${lang.english}" else "Pin ${lang.english}"
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                setOnClickListener { feedback(); togglePinLanguage(lang) }
+            })
+        }
+        return row
+    }
+
     private fun runTranslate() {
         val text = translateInput.trim()
         if (text.isEmpty()) {
@@ -3205,9 +3860,8 @@ class LinkaKeyboardService : InputMethodService() {
         translateStatus = "Translating…"
         translateResult = null
         showPanel(Panel.TRANSLATE)
-        val pair = translatePairs[translatePair]
-        val from = if (pair.first == "Auto") "the detected language" else pair.first
-        val prompt = AiClient.translatePrompt(text, from, pair.second)
+        val prompt = AiClient.translatePrompt(
+            text, translateSource().promptName, translateTarget().promptName)
         val apiKey = prefs.geminiApiKey
         val model = prefs.geminiModel
         Thread {
@@ -3223,7 +3877,9 @@ class LinkaKeyboardService : InputMethodService() {
                         translateStatus = result.message
                     }
                 }
-                if (panel == Panel.TRANSLATE) showPanel(Panel.TRANSLATE)
+                if (panel == Panel.TRANSLATE && langPickerSide == null) {
+                    showPanel(Panel.TRANSLATE)
+                }
             }
         }.start()
     }
@@ -4065,7 +4721,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Gboard-style key surface: soft corners, subtle press shade. */
     private fun keyBackground(color: Int, radiusDp: Int = 8): StateListDrawable {
-        val pressed = shade(color, if (palette.dark) 1.22f else 0.88f)
+        val pressed = shade(color, if (palette.dark) 1.38f else 0.80f)
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), rounded(pressed, radiusDp))
             addState(intArrayOf(), rounded(color, radiusDp))

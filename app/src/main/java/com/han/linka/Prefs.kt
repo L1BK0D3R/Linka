@@ -165,6 +165,47 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_update_check", 0L)
         set(v) = sp.edit().putLong("last_update_check", v).apply()
 
+    // ---- Emoji search + Translate (v1.36) ----
+    /** Recent emoji search terms, newest first (max 8). */
+    var emojiRecentSearches: List<String>
+        get() = stringList("emoji_recent_searches")
+        set(v) = putStringList("emoji_recent_searches", v.distinct().take(8))
+
+    fun rememberEmojiSearch(term: String) {
+        val t = term.trim().lowercase()
+        if (t.length < 2) return
+        emojiRecentSearches = listOf(t) + emojiRecentSearches.filter { it != t }
+    }
+
+    /** Translate source/target ISO codes ("auto" = detect, source only). */
+    var translateSource: String
+        get() = sp.getString("translate_source", "auto") ?: "auto"
+        set(v) = sp.edit().putString("translate_source", v).apply()
+    var translateTarget: String
+        get() = sp.getString("translate_target", "my") ?: "my"
+        set(v) = sp.edit().putString("translate_target", v).apply()
+
+    /** Pinned translate languages (codes, pin order) — shown first. */
+    var translatePinned: List<String>
+        get() = stringList("translate_pinned")
+        set(v) = putStringList("translate_pinned", v.distinct().take(24))
+
+    /** Recently picked translate languages (codes, newest first). */
+    var translateRecent: List<String>
+        get() = stringList("translate_recent")
+        set(v) = putStringList("translate_recent", v.distinct().take(8))
+
+    fun rememberTranslateLanguage(code: String) {
+        if (code == "auto") return
+        translateRecent = listOf(code) + translateRecent.filter { it != code }
+    }
+
+    private fun stringList(key: String): List<String> =
+        (sp.getString(key, "") ?: "").split("\u0001").filter { it.isNotEmpty() }
+
+    private fun putStringList(key: String, values: List<String>) =
+        sp.edit().putString(key, values.joinToString("\u0001")).apply()
+
     /** Last used language/layout: "en", "my", or "pc" (computer). */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"

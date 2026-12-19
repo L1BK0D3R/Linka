@@ -176,27 +176,52 @@ object EmojiSearch {
         "water" to "💧 🌊 🚰".split(" ")
     )
 
-    fun search(query: String, limit: Int = 120): List<String> {
+    /**
+     * Precomputed name index (emoji -> lowercase haystack), built once.
+     * The old search called Character.getName() for every emoji on
+     * every keystroke, which janked live filtering; with the index a
+     * search is a plain substring scan of ~1,900 short strings.
+     */
+    private val index: List<Pair<String, String>> by lazy {
+        val out = ArrayList<Pair<String, String>>()
+        EmojiData.categories.forEachIndexed { catIndex, (_, emojis) ->
+            val cat = categoryNames.getOrElse(catIndex) { "" }
+            for (emoji in emojis) {
+                val names = emoji.codePoints().toArray().toList()
+                    .mapNotNull { cp -> Character.getName(cp)?.lowercase() }
+                    .joinToString(" ")
+                out.add(emoji to "$names $cat")
+            }
+        }
+        out
+    }
+
+    /**
+     * Ranked live search: exact-alias hits first, then emoji whose
+     * Unicode name has a word starting with a query token, then plain
+     * substring matches. Capped at [limit] so the grid stays light.
+     */
+    fun search(query: String, limit: Int = 96): List<String> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return emptyList()
         val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val out = LinkedHashSet<String>()
         for (token in tokens) {
             aliases[token]?.let { out.addAll(it) }
-            for ((key, list) in aliases) {
-                if (key.startsWith(token) || token.startsWith(key)) out.addAll(list)
-            }
         }
-        EmojiData.categories.forEachIndexed { index, (_, emojis) ->
-            val cat = categoryNames.getOrElse(index) { "" }
-            for (emoji in emojis) {
-                if (out.size >= limit) return out.take(limit)
-                val names = emoji.codePoints().toArray().toList()
-                    .mapNotNull { cp -> Character.getName(cp)?.lowercase() }
-                    .joinToString(" ")
-                val haystack = "$names $cat"
-                if (tokens.all { haystack.contains(it) }) out.add(emoji)
-            }
+        for ((key, list) in aliases) {
+            if (tokens.any { key.startsWith(it) }) out.addAll(list)
+        }
+        // Word-prefix name matches (cat -> "cat face", "black cat"…).
+        for ((emoji, haystack) in index) {
+            if (out.size >= limit) return out.take(limit)
+            val words = haystack.split(' ')
+            if (tokens.all { t -> words.any { it.startsWith(t) } }) out.add(emoji)
+        }
+        // Substring fallback (cat -> "cat" inside other names).
+        for ((emoji, haystack) in index) {
+            if (out.size >= limit) return out.take(limit)
+            if (tokens.all { haystack.contains(it) }) out.add(emoji)
         }
         return out.take(limit)
     }

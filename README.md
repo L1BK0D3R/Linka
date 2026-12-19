@@ -9,8 +9,26 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.35)
+## Features (v1.36)
 
+- **Emoji search / translate languages / typing feel (v1.36)** —
+  Emoji search is now Gboard-style: a search field sits on top of the
+  emoji panel, tapping it keeps the panel and slides the keyboard in
+  under live-filtered results (debounced, capped at 96, precomputed
+  name index), with a clear ✕ button and recent-search + popular
+  chips; Enter/Done keeps the results full-panel. Translate gets
+  Gboard-style [source] ⇄ [target] pills opening a picker sheet with
+  live search over ALL languages (full ISO list, 180+, native names),
+  📌 pin-to-top (persisted), recents, Detect language for the source,
+  and ⇄ swap (texts swap too). Typing feel (SwiftKey+Gboard): haptic/
+  sound + preview on touch-down, stronger pressed shade, suggestion
+  strip with three fixed slots and the best/autocorrect word bold in
+  the centre (tap to accept, Space applies the centre correction),
+  Backspace repeat that accelerates into word-delete, swipe-left on
+  Backspace deleting words live, spacebar cursor-drag on movement,
+  punctuation auto-spacing ("hello ." → "hello.", "hello.World" →
+  "hello. World"), visible auto-Shift after a sentence, and
+  long-press Shift for Caps Lock.
 - **Preview / backup / emoji search / stickers / translate (v1.35)** —
   Settings → Appearance shows a live keyboard preview (theme, accent,
   key height, label size, borders, number row update it instantly).
