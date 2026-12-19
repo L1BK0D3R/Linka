@@ -247,11 +247,17 @@ class LinkaKeyboardService : InputMethodService() {
     private var fieldLogin = false
     private var inlineSuggestions: List<InlineSuggestion> = emptyList()
     private var inlineGeneration = 0
-    // Inflated chip views, created once per response on the main
-    // executor (RemoteViews hosts must be created/attached on the UI
-    // thread) and re-attached by updateSuggestions() instead of
-    // re-inflating on every strip rebuild.
+    // Inflated chip views. A chip is a SurfaceControlViewHost
+    // surface: detaching it (removeAllViews / re-parenting, which
+    // updateSuggestions() did on every strip rebuild) destroys the
+    // surface and re-attaching the same view shows blank — that is
+    // why v1.43 chips inflated 2/2 yet never appeared. Chips now
+    // live in a dedicated row, are attached exactly once, and any
+    // chip that has been detached is discarded and re-inflated
+    // fresh instead of being re-attached.
     private var inlineViews: List<View> = emptyList()
+    private var autofillRow: HorizontalScrollView? = null
+    private var autofillRowInner: LinearLayout? = null
     private var inlineInflatedFor = -1
     private var inlineShownLoggedFor = -1
     private var inlineResponseAtMs = 0L
@@ -458,9 +464,7 @@ class LinkaKeyboardService : InputMethodService() {
         // >3s-old response left the strip empty (v1.40 bug). A new
         // login field gets a fresh response (empty clears chips).
         if (!restarting && !fieldLogin && inlineSuggestions.isNotEmpty()) {
-            inlineSuggestions = emptyList()
-            inlineViews = emptyList()
-            inlineGeneration++
+            clearInlineChips()
         }
         if (fieldLogin) noteAutofillEvent(
             "login field focused (restarting=" + restarting + ")")
@@ -480,9 +484,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (listening) speechRecognizer?.cancel()
         listening = false
         offlineVoice?.cancel()
-        inlineSuggestions = emptyList()
-        inlineViews = emptyList()
-        inlineGeneration++
+        clearInlineChips()
         fieldLogin = false
         voiceActive = false
         voicePartial = ""
@@ -610,34 +612,86 @@ class LinkaKeyboardService : InputMethodService() {
             "response: " + inlineSuggestions.size + " chip(s), pinned=" +
                 inlineSuggestions.count { it.info.isPinned })
         if (inlineSuggestions.isEmpty()) {
+            removeAutofillRow()
             // Returning false lets the system show its dropdown
             // autofill menu instead (Gboard fallback behaviour).
             updateSuggestions()
             return false
         }
+        // Dedicated row above the keyboard. Do NOT rebuild the
+        // toolbar / suggestion strip around the chips: rebuilding
+        // detached and re-attached the chip surfaces, blanking them.
+        ensureAutofillRow()
         inflateInlineChips()
-        // Rebuild the toolbar so the chips own the full strip width
-        // (tool icons hide while autofill chips are showing).
-        if (root != null && !voiceActive) refreshToolbar()
-        else updateSuggestions()
+        updateSuggestions()
         return true
     }
 
-    /** Inflate each chip view once, on the main executor. */
+    /** Remove chips + row (field change / empty response / finish). */
+    private fun clearInlineChips() {
+        inlineSuggestions = emptyList()
+        inlineViews = emptyList()
+        inlineGeneration++
+        removeAutofillRow()
+    }
+
+    private fun removeAutofillRow() {
+        autofillRow?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        autofillRow = null
+        autofillRowInner = null
+    }
+
+    /**
+     * Dedicated autofill row between toolbar and keyboard, present
+     * only while chips exist. It is inserted once and never rebuilt
+     * by refreshToolbar()/updateSuggestions(), so chip surfaces are
+     * never detached while showing.
+     */
+    private fun ensureAutofillRow(): LinearLayout? {
+        val view = root ?: return null
+        val existing = autofillRow
+        if (existing != null && existing.parent === view) {
+            existing.visibility = View.VISIBLE
+            return autofillRowInner
+        }
+        // Row was detached by a full refresh(): its chip views are
+        // stale surfaces, discard them so they re-inflate fresh.
+        if (existing != null) {
+            inlineViews = emptyList()
+            inlineInflatedFor = -1
+        }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val row = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(palette.background)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
+            addView(inner)
+        }
+        autofillRow = row
+        autofillRowInner = inner
+        // Index 1 = directly under the toolbar, above the keyboard.
+        view.addView(row, minOf(1, view.childCount))
+        return inner
+    }
+
+    /** Inflate each chip once and attach it to the dedicated row. */
     private fun inflateInlineChips() {
         if (Build.VERSION.SDK_INT < 30) return
         if (inlineInflatedFor == inlineGeneration) return
+        val inner = ensureAutofillRow() ?: return
         inlineInflatedFor = inlineGeneration
         val generation = inlineGeneration
         val views = arrayOfNulls<View>(inlineSuggestions.size)
         inlineSuggestions.forEachIndexed { index, suggestion ->
-            // The inflated chip is a SurfaceControlViewHost surface:
-            // it has NO intrinsic size, so WRAP_CONTENT width
-            // measures 0px and the chip is added but invisible
-            // (log showed "chip inflated 2/2", strip stayed empty).
-            // Inflate and lay out at an exact width instead —
-            // pinned icon chip narrow, credential chips wide
-            // enough for title+subtitle, strip scrolls for more.
+            // Exact size: the surface has no intrinsic size, so
+            // WRAP_CONTENT measures 0px (v1.42 bug).
             val chipWidth = if (suggestion.info.isPinned) dp(72)
                 else minOf(dp(280),
                     (resources.displayMetrics.widthPixels * 0.62f).toInt())
@@ -648,18 +702,32 @@ class LinkaKeyboardService : InputMethodService() {
                     mainExecutor
                 ) { view ->
                     if (generation != inlineGeneration) return@inflate
+                    val target = autofillRowInner ?: return@inflate
+                    if (target !== inner) return@inflate
                     view.visibility = View.VISIBLE
                     view.minimumWidth = chipWidth
                     view.minimumHeight = dp(40)
                     view.layoutParams = LinearLayout.LayoutParams(
                         chipWidth, dp(40)
                     ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                    // Attach exactly once, in response order. Never
+                    // remove/re-add this view afterwards.
+                    target.addView(view, minOf(index, target.childCount))
                     views[index] = view
                     inlineViews = views.filterNotNull()
                     noteAutofillEvent(
                         "chip inflated " + inlineViews.size + "/" +
                             inlineSuggestions.size)
-                    updateSuggestions()
+                    if (inlineShownLoggedFor != generation) {
+                        inlineShownLoggedFor = generation
+                        view.post {
+                            noteAutofillEvent(
+                                "chip shown " + view.width + "x" +
+                                    view.height + "px attached=" +
+                                    view.isAttachedToWindow +
+                                    " rowChildren=" + target.childCount)
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 noteAutofillEvent("chip inflate failed: " + e.message)
@@ -747,6 +815,13 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun buildInto(view: LinearLayout) {
         view.addView(buildToolbar())
+        if (inlineSuggestions.isNotEmpty() &&
+            Build.VERSION.SDK_INT >= 30) {
+            // Full rebuild detached the old row/chips; ensureAutofillRow
+            // discards stale surfaces and inflate creates fresh ones.
+            ensureAutofillRow()
+            inflateInlineChips()
+        }
         val frame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(contentHeightDp())
@@ -914,11 +989,9 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildVoiceToolbar())
             return container
         }
-        // While password-manager chips are showing they own the
-        // whole strip (Gboard behaviour) — tool icons would squeeze
-        // the credential chips into a narrow scroll area.
-        val autofillShowing = inlineSuggestions.isNotEmpty()
-        if (!autofillShowing) {
+        // Autofill chips live in their own dedicated row below the
+        // toolbar, so tool icons stay visible here.
+        run {
             row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
             row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
             row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
@@ -936,7 +1009,7 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        if (!autofillShowing) row.addView(moreButton())
+        row.addView(moreButton())
         container.addView(row)
         if (toolbarExpanded) {
             container.addView(buildExpandedToolbar())
@@ -2638,41 +2711,13 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        // Inline autofill chips (password manager) own the strip on
-        // login fields — even though those fields are incognito for
-        // learning. The chip views are inflated by the system; their
-        // contents stay opaque to the keyboard.
+        // Inline autofill chips live in the dedicated row; the
+        // suggestion strip must never add/remove/re-parent them
+        // (detaching a chip surface blanks it). Just make sure the
+        // row exists and leave the strip empty on login fields.
         if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
+            ensureAutofillRow()
             inflateInlineChips()
-            bar.layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT)
-            for (view in inlineViews) {
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.visibility = View.VISIBLE
-                val lp = view.layoutParams
-                if (lp == null || lp.width <= 0 || lp.height <= 0) {
-                    view.layoutParams = LinearLayout.LayoutParams(
-                        dp(240), dp(40)
-                    ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
-                }
-                bar.addView(view)
-            }
-            if (inlineViews.isNotEmpty() &&
-                inlineShownLoggedFor != inlineGeneration) {
-                val gen = inlineGeneration
-                val first = inlineViews.first()
-                first.post {
-                    if (inlineShownLoggedFor != gen) {
-                        inlineShownLoggedFor = gen
-                        noteAutofillEvent(
-                            "chip shown " + first.width + "x" +
-                                first.height + "px attached=" +
-                                first.isAttachedToWindow)
-                    }
-                }
-            }
-            bar.requestLayout()
             if (inlineViews.isEmpty()) {
                 bar.addView(TextView(this).apply {
                     text = "🔐 Autofill…"

@@ -9,6 +9,18 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.44)
+
+- **Autofill chips in a dedicated row (v1.44)** — chips still did not
+  show after the v1.43 width fix. Root cause: a chip is a
+  SurfaceControlViewHost surface; detaching it destroys the surface
+  and re-attaching the same view shows blank, and
+  `updateSuggestions()` removed/re-added chip views on every strip
+  rebuild. Chips now live in a dedicated row between toolbar and
+  keyboard, attached exactly once and never re-parented; any chip
+  detached by a full rebuild is discarded and re-inflated fresh.
+  Tool icons stay visible in the toolbar.
+
 ## Features (v1.43)
 
 - **Autofill chips actually render (v1.43)** — Han's log proved the
