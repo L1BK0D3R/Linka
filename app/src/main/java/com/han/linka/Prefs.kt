@@ -142,6 +142,16 @@ class Prefs(context: Context) {
     val effectiveGifApiKey: String
         get() = gifApiKey.ifBlank { BUILT_IN_GIPHY_KEY }
 
+    /**
+     * Emoji/GIF panel height in dp, set by dragging the handle at the
+     * top of the panel. 0 means "same height as the keyboard" (default).
+     */
+    var emojiPanelHeightDp: Int
+        get() = sp.getInt("emoji_panel_height_dp", 0)
+        set(v) = sp.edit().putInt(
+            "emoji_panel_height_dp", if (v <= 0) 0 else v.coerceIn(180, 700)
+        ).apply()
+
     /** Epoch ms of the last update check (auto-check throttle). */
     var lastUpdateCheck: Long
         get() = sp.getLong("last_update_check", 0L)

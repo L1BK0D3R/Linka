@@ -337,7 +337,7 @@ class LinkaKeyboardService : InputMethodService() {
         view.addView(buildToolbar())
         val frame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(panelHeightDp())
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(contentHeightDp())
             )
         }
         contentFrame = frame
@@ -364,6 +364,101 @@ class LinkaKeyboardService : InputMethodService() {
         // row only with the number-row setting.
         return (prefs.keyHeightDp *
             if (prefs.numberRow || language == "my") 5.25f else 4.35f).toInt()
+    }
+
+    // Emoji/GIF panel height: user-resizable via the drag handle at the
+    // top of the panel (persisted); 0 pref = same height as keyboard.
+    private fun emojiPanelMinDp(): Int = 180
+
+    private fun emojiPanelMaxDp(): Int {
+        val screenDp = (resources.displayMetrics.heightPixels /
+            resources.displayMetrics.density).toInt()
+        return (screenDp * 0.78f).toInt().coerceIn(320, 700)
+    }
+
+    private fun emojiPanelHeightDp(): Int {
+        val saved = prefs.emojiPanelHeightDp
+        return if (saved <= 0) panelHeightDp()
+            else saved.coerceIn(emojiPanelMinDp(), emojiPanelMaxDp())
+    }
+
+    /** Height of the content frame for the currently shown panel. */
+    private fun contentHeightDp(): Int =
+        if (panel == Panel.EMOJI) emojiPanelHeightDp() else panelHeightDp()
+
+    /**
+     * Drag handle shown at the top of the emoji/GIF panel: drag up/down
+     * to resize the panel (height persists), double-tap to reset to the
+     * keyboard height.
+     */
+    private fun buildPanelDragHandle(): View {
+        val handle = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
+            )
+            contentDescription =
+                "Drag to resize panel. Double tap to reset height."
+            addView(View(this@LinkaKeyboardService).apply {
+                background = rounded(palette.mutedText, 3)
+                layoutParams = FrameLayout.LayoutParams(dp(48), dp(5)).apply {
+                    gravity = Gravity.CENTER
+                }
+            })
+        }
+        var startRawY = 0f
+        var startHeightPx = 0
+        var lastTapMs = 0L
+        var moved = false
+        handle.setOnTouchListener { _, event ->
+            val frame = contentFrame ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawY = event.rawY
+                    startHeightPx = frame.height.takeIf { it > 0 }
+                        ?: dp(emojiPanelHeightDp())
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val deltaPx = (startRawY - event.rawY).toInt()
+                    if (kotlin.math.abs(deltaPx) > dp(4)) moved = true
+                    val newPx = (startHeightPx + deltaPx).coerceIn(
+                        dp(emojiPanelMinDp()), dp(emojiPanelMaxDp())
+                    )
+                    frame.layoutParams = frame.layoutParams.apply {
+                        height = newPx
+                    }
+                    frame.requestLayout()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        // Persist in dp so it survives rotation/reopen.
+                        val heightDp = (frame.height /
+                            resources.displayMetrics.density).toInt()
+                        prefs.emojiPanelHeightDp = heightDp
+                        feedback()
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapMs < 350) {
+                            // Double-tap: back to keyboard height.
+                            prefs.emojiPanelHeightDp = 0
+                            frame.layoutParams = frame.layoutParams.apply {
+                                height = dp(panelHeightDp())
+                            }
+                            frame.requestLayout()
+                            feedback()
+                            lastTapMs = 0L
+                        } else {
+                            lastTapMs = now
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        return handle
     }
 
     // --------------------------------------------------------------- toolbar
@@ -609,6 +704,11 @@ class LinkaKeyboardService : InputMethodService() {
         panel = target
         if (changed && root != null && contentFrame != null) refreshToolbar()
         val frame = contentFrame ?: return
+        // Emoji/GIF panel may be taller/shorter than the keyboard
+        // (drag-resized); other panels keep the keyboard height.
+        frame.layoutParams = frame.layoutParams.apply {
+            height = dp(contentHeightDp())
+        }
         frame.removeAllViews()
         frame.addView(
             when (target) {
@@ -2432,7 +2532,14 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------------ emoji
     private fun buildEmojiPanel(): View {
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        container.addView(buildPanelDragHandle())
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // Recent emoji + kaomoji tabs before the categories.
         for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
