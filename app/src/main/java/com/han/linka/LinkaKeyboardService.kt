@@ -3009,7 +3009,12 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun gifFile(item: GifClient.GifItem): File {
         val safeId = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return File(File(cacheDir, "gifs"), "$safeId.gif")
+        // Unique name per send + filesDir: reusing one cacheDir URI let
+        // receiving apps serve a cached still frame / lose the file.
+        val dir = File(filesDir, "gifs").apply { mkdirs() }
+        dir.listFiles()?.sortedBy { it.lastModified() }
+            ?.dropLast(20)?.forEach { it.delete() }
+        return File(dir, "${safeId}_${System.currentTimeMillis()}.gif")
     }
 
     private fun gifUri(file: File): Uri = Uri.Builder()
@@ -3027,7 +3032,7 @@ class LinkaKeyboardService : InputMethodService() {
         Toast.makeText(this, "Downloading GIF…", Toast.LENGTH_SHORT).show()
         Thread {
             try {
-                val file = GifClient.download(item.fullUrl, gifFile(item))
+                val file = GifClient.downloadAnimated(item, gifFile(item))
                 handler.post {
                     val uri = gifUri(file)
                     val ic = currentInputConnection
@@ -3035,6 +3040,14 @@ class LinkaKeyboardService : InputMethodService() {
                         ?: emptyArray()
                     val supported = mimeTypes.any {
                         it == "image/gif" || it == "image/*" || it == "*/*"
+                    }
+                    // Explicit read grant for the editor app, on top of
+                    // the commitContent flag.
+                    currentInputEditorInfo?.packageName?.let { pkg ->
+                        runCatching {
+                            grantUriPermission(pkg, uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
                     }
                     val inserted = supported && ic != null && ic.commitContent(
                         InputContentInfo(
@@ -3077,7 +3090,7 @@ class LinkaKeyboardService : InputMethodService() {
         Toast.makeText(this, "Downloading GIF…", Toast.LENGTH_SHORT).show()
         Thread {
             try {
-                val file = GifClient.download(item.fullUrl, gifFile(item))
+                val file = GifClient.downloadAnimated(item, gifFile(item))
                 handler.post {
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "image/gif"
@@ -3299,23 +3312,32 @@ class LinkaKeyboardService : InputMethodService() {
             startOfflineVoice()
             return
         }
+        // English voice: Android SpeechRecognizer kept failing on this
+        // device (recognizer/language-pack errors, no working fallback),
+        // so record with the same pipeline as offline Myanmar voice and
+        // transcribe with Gemini using the user's own key. Same for
+        // Myanmar before the offline model is downloaded. System
+        // recognizer remains only when no Gemini key is set.
+        if (prefs.geminiApiKey.isNotBlank()) {
+            startOfflineVoice(OfflineVoice.GeminiVoice(
+                prefs.geminiApiKey, prefs.geminiModel,
+                if (language == "my") "my" else "en"))
+            return
+        }
         if (language == "my") {
-            voiceStatus = "Offline Myanmar voice model not downloaded yet — " +
-                "Settings -> Voice -> Download (18 MB). Using system voice for now"
             VoiceDiag.record(this,
-                "Mic tapped, model missing (${VoiceModel.state(this)}), system voice fallback")
-            Toast.makeText(this, voiceStatus, Toast.LENGTH_LONG).show()
-            updateSuggestionsSoon()
+                "Mic tapped, model missing (${VoiceModel.state(this)}), " +
+                "no Gemini key, system voice fallback")
         }
         startSystemVoice(if (language == "my") "my-MM" else "en-US")
     }
 
-    private fun startOfflineVoice() {
+    private fun startOfflineVoice(gemini: OfflineVoice.GeminiVoice? = null) {
         voicePartial = ""
         setVoiceActive(true)
         voiceStatus = ""
         updateSuggestionsSoon()
-        val voice = OfflineVoice(this) { event ->
+        val voice = OfflineVoice(this, gemini) { event ->
             when (event) {
                 is VoiceEvent.Status -> {
                     voiceStatus = event.text

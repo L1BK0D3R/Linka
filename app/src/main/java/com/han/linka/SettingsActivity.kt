@@ -653,8 +653,9 @@ class SettingsActivity : Activity() {
                 } else {
                     "Download the Myanmar speech model once (about 18 MB) " +
                         "to dictate Burmese offline with the mic button. " +
-                        "Without it, voice uses Android speech recognition, " +
-                        "which may not support Burmese on this device."
+                        "Without it, voice is transcribed by Gemini with " +
+                        "your API key (English voice always uses Gemini; " +
+                        "audio is sent to Google only while dictating)."
                 }
             ))
             val status = body("").apply { visibility = android.view.View.GONE }

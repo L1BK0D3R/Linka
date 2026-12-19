@@ -30,6 +30,8 @@ object GifClient {
         val previewUrl: String,
         /** Full GIF inserted into the editor. */
         val fullUrl: String,
+        /** Alternate renditions, tried if fullUrl is not animated. */
+        val altUrls: List<String> = emptyList(),
         /** Provider page, for attribution / share fallback. */
         val pageUrl: String
     )
@@ -86,6 +88,47 @@ object GifClient {
             conn.disconnect()
         }
         return file
+    }
+
+    /** True only for a real multi-frame GIF (header + >=2 frames).
+     *  A single-frame/still file is why sent GIFs showed as a static
+     *  picture, so insert verifies this before committing. */
+    fun isAnimatedGif(bytes: ByteArray): Boolean {
+        if (bytes.size < 100) return false
+        val header = String(bytes, 0, 6, Charsets.US_ASCII)
+        if (header != "GIF87a" && header != "GIF89a") return false
+        // Count Graphic Control Extensions (21 F9) = frames.
+        var frames = 0
+        var i = 0
+        while (i < bytes.size - 1) {
+            if (bytes[i] == 0x21.toByte() && bytes[i + 1] == 0xF9.toByte()) {
+                frames++
+                if (frames >= 2) return true
+                i += 2
+            } else i++
+        }
+        return false
+    }
+
+    /** Downloads the first rendition that is a verified animated GIF. */
+    fun downloadAnimated(item: GifItem, file: File): File {
+        var lastError: Exception? = null
+        for (url in listOf(item.fullUrl) + item.altUrls) {
+            try {
+                val bytes = downloadBytes(url)
+                if (!isAnimatedGif(bytes)) {
+                    lastError = IllegalStateException(
+                        "Rendition was not animated (${bytes.size} bytes)")
+                    continue
+                }
+                file.parentFile?.mkdirs()
+                file.writeBytes(bytes)
+                return file
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("GIF download failed")
     }
 
     fun downloadBytes(url: String): ByteArray {
@@ -147,7 +190,11 @@ class GifProvider : ContentProvider() {
         val name = uri.lastPathSegment ?: throw SecurityException("No file")
         // Basename only — no path traversal out of the gifs dir.
         val safe = File(name).name
-        val file = File(File(ctx.cacheDir, "gifs"), safe)
+        // filesDir (not cacheDir): the receiving app may read the GIF
+        // after Android has purged cache, which broke animation.
+        val file = File(File(ctx.filesDir, "gifs"), safe)
+            .takeIf { it.isFile }
+            ?: File(File(ctx.cacheDir, "gifs"), safe)
         if (!file.isFile) throw SecurityException("File not found")
         return file
     }

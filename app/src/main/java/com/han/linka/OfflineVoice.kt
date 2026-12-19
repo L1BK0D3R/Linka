@@ -197,7 +197,14 @@ sealed interface VoiceEvent {
  * ~1.7 s after speaking) to finish; max 20 s. Draft previews decode on a
  * second thread while recording continues.
  */
-class OfflineVoice(private val context: Context, private val report: (VoiceEvent) -> Unit) {
+class OfflineVoice(
+    private val context: Context,
+    /** Non-null: transcribe with Gemini (English voice; Myanmar when the
+     *  offline model is missing) instead of the on-device model. */
+    private val gemini: GeminiVoice? = null,
+    private val report: (VoiceEvent) -> Unit
+) {
+    data class GeminiVoice(val apiKey: String, val model: String, val language: String)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val previewWorker = Executors.newSingleThreadExecutor()
@@ -214,7 +221,7 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
             report(VoiceEvent.Problem("Microphone permission needed"))
             return
         }
-        if (!VoiceModel.isInstalled(context)) {
+        if (gemini == null && !VoiceModel.isInstalled(context)) {
             report(VoiceEvent.Problem("Voice model not downloaded"))
             return
         }
@@ -300,7 +307,7 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
                 runCatching { AcousticEchoCanceler.create(session)?.enabled = true }
             // Preload the model now so a broken model fails immediately,
             // not after the user has finished speaking.
-            previewWorker.execute {
+            if (gemini == null) previewWorker.execute {
                 try { model.value } catch (e: Throwable) {
                     post(VoiceEvent.Problem(
                         "Voice model failed to load: ${e.message ?: e.javaClass.simpleName} — " +
@@ -354,7 +361,7 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
                 if (hasSpeech && count - lastVoiceAt >= rate * 17 / 10) break
                 if (!hasSpeech && count >= rate * 6) break
                 // Draft preview roughly once a second.
-                if (hasSpeech && !previewBusy && count - lastPreviewAt >= rate) {
+                if (gemini == null && hasSpeech && !previewBusy && count - lastPreviewAt >= rate) {
                     lastPreviewAt = count
                     previewBusy = true
                     val snapshot = downsample(pcm.copyOf(count), rate)
@@ -384,7 +391,21 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
                 "စကားသံ မကြားရပါ — tap mic, speak closer/louder (peak $peak)")
         }
         previewWorker.submit { }.get()
-        val text = decode(model, downsample(pcm.copyOf(count), rate))
+        val samples16k = downsample(pcm.copyOf(count), rate)
+        val text = if (gemini != null) {
+            VoiceDiag.record(context,
+                "Gemini voice transcribe (${gemini.language}, peak=$peak, rate=$rate)")
+            when (val r = AiClient.transcribe(
+                gemini.apiKey, gemini.model, wavBytes(samples16k), gemini.language)) {
+                is AiClient.Result.Ok -> r.text
+                is AiClient.Result.Error -> {
+                    VoiceDiag.record(context, "Gemini voice failed: ${r.message}")
+                    return VoiceEvent.Problem(r.message)
+                }
+            }
+        } else {
+            decode(model, samples16k)
+        }
         if (model.isInitialized()) model.value.close()
         VoiceDiag.record(context,
             if (text.isBlank()) "Decoded empty (peak=$peak, rate=$rate)"
@@ -404,6 +425,31 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
             for (j in 0 until stride) sum += samples[i * stride + j]
             (sum / stride).toShort()
         }
+    }
+
+    /** 16 kHz mono 16-bit WAV with the same peak normalization as ASR. */
+    private fun wavBytes(samples: ShortArray): ByteArray {
+        var peakAbs = 0
+        for (s in samples) {
+            val a = kotlin.math.abs(s.toInt())
+            if (a > peakAbs) peakAbs = a
+        }
+        val gain = if (peakAbs in 200 until 26000)
+            minOf(26000f / peakAbs, 14f) else 1f
+        val dataSize = samples.size * 2
+        val out = java.io.ByteArrayOutputStream(44 + dataSize)
+        fun ascii(t: String) = out.write(t.toByteArray(Charsets.US_ASCII))
+        fun u32(v: Int) { for (i in 0..3) out.write(v shr (8 * i) and 0xFF) }
+        fun u16(v: Int) { for (i in 0..1) out.write(v shr (8 * i) and 0xFF) }
+        ascii("RIFF"); u32(36 + dataSize); ascii("WAVE")
+        ascii("fmt "); u32(16); u16(1); u16(1)
+        u32(16_000); u32(32_000); u16(2); u16(16)
+        ascii("data"); u32(dataSize)
+        for (s in samples) {
+            val v = (s * gain).toInt().coerceIn(-32768, 32767)
+            out.write(v and 0xFF); out.write(v shr 8 and 0xFF)
+        }
+        return out.toByteArray()
     }
 
     private fun decode(model: Lazy<FreococoModel>, samples: ShortArray): String {

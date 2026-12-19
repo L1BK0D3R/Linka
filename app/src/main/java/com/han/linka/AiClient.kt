@@ -74,6 +74,64 @@ object AiClient {
         }
     }
 
+    /**
+     * Transcribe recorded speech (16 kHz mono WAV) with Gemini.
+     * Used for English voice typing: the Android SpeechRecognizer chain
+     * proved unreliable on the owner's device (language-pack / service
+     * failures with no usable fallback), while his Gemini key already
+     * works for the AI panel. Blocking; call off-main.
+     */
+    fun transcribe(apiKey: String, model: String, wav: ByteArray, language: String): Result {
+        if (apiKey.isBlank()) return Result.Error("No API key set. Add one in Settings.")
+        val safeModel = model.ifBlank { Prefs.DEFAULT_MODEL }
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL(
+                "https://generativelanguage.googleapis.com/v1beta/models/" +
+                    "$safeModel:generateContent"
+            )
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 60_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+            val langName = if (language == "my") "Burmese (Myanmar Unicode)" else "English"
+            val body = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
+                    .put(JSONObject().put("text",
+                        "Transcribe this $langName speech exactly as spoken. " +
+                        "Reply with only the transcript, no quotes, no explanation. " +
+                        "If there is no speech, reply with nothing."))
+                    .put(JSONObject().put("inline_data", JSONObject()
+                        .put("mime_type", "audio/wav")
+                        .put("data", android.util.Base64.encodeToString(
+                            wav, android.util.Base64.NO_WRAP)))))))
+                .toString()
+            conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val response = BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8))
+                .use { it.readText() }
+            if (code !in 200..299) {
+                val msg = try {
+                    JSONObject(response).optJSONObject("error")?.optString("message")
+                } catch (e: Exception) { null }
+                return Result.Error("Gemini voice error $code: ${msg ?: "request failed"}")
+            }
+            val text = JSONObject(response)
+                .optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts")
+                ?.optJSONObject(0)?.optString("text")?.trim()
+            if (text.isNullOrEmpty()) Result.Error("No speech recognized.")
+            else Result.Ok(text)
+        } catch (e: Exception) {
+            Result.Error("Voice network error: ${e.message ?: e.javaClass.simpleName}")
+        } finally { conn?.disconnect() }
+    }
+
     /** One Rewrite tone: chip label + the style instruction for the prompt. */
     data class Tone(val id: String, val label: String, val instruction: String)
 
