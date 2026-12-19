@@ -1200,7 +1200,12 @@ class SettingsActivity : Activity() {
                     "autofill service and set Bitwarden → Settings → " +
                     "Autofill → Display autofill suggestions = Inline " +
                     "for the chips to appear here.\n\n" +
-                    "Autofill service enabled: " +
+                    "In Chrome, also enable third-party autofill " +
+                    "(Chrome → Settings → Autofill services → " +
+                    "Autofill using another provider), or test in " +
+                    "an app login instead.\n\n" +
+                    "This keyboard selected: " + isKeyboardSelected() +
+                    "\nAutofill service enabled: " +
                     (try {
                         getSystemService(
                             android.view.autofill.AutofillManager::class.java
@@ -1210,7 +1215,15 @@ class SettingsActivity : Activity() {
                     ")\n\nAutofill log (newest last):\n" +
                     (getSharedPreferences("linka", MODE_PRIVATE)
                         .getString("autofill_log", null)
-                        ?: "none yet — focus a login field first")
+                        ?: "none yet — focus a login field first") +
+                    "\n\nHow to read the log: no \"request created\" " +
+                    "= Android/Bitwarden never asked this keyboard " +
+                    "(Bitwarden not the autofill service, Display " +
+                    "not set to Inline, or the app/field does not " +
+                    "support autofill). \"response: 0\" = asked, " +
+                    "but no credential matches that app/site. " +
+                    "\"response: N\" + \"chip inflated\" = chips " +
+                    "were handed to the keyboard strip."
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)

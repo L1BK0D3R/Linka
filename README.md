@@ -9,6 +9,28 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.42)
+
+- **Backspace reverts autocorrect (v1.42)** — pressing Backspace
+  immediately after Space autocorrected a word restores the word
+  exactly as typed (trailing space removed, cursor at its end),
+  Gboard/SwiftKey-style; the next Backspace deletes normally.
+  Pressing Space again after a revert keeps the original spelling
+  (one-time autocorrect exemption) instead of re-fixing it. The
+  existing "(undo fix)" suggestion chip still works too.
+- **Autofill deep check (v1.42)** — verified with aapt2 that the
+  built APK's `res/xml/method.xml` really contains
+  `supportsInlineSuggestions=true` (0x0101060d), the IME service is
+  exported with `BIND_INPUT_METHOD`, subtypes en_US/my_MM, and
+  targetSdk 34 — nothing was missing there. Remaining code risks
+  closed: inline chips now show even in PC layout (the PC strip
+  previously hid them), and request creation can never crash to a
+  null return (minimal default-style fallback + log). Settings →
+  Privacy now also shows whether this keyboard is selected, the
+  Chrome third-party-autofill requirement, and how to read the
+  autofill log (no "request created" = Android/Bitwarden never
+  asked; "response: 0" = no matching credential).
+
 ## Features (v1.41)
 
 - **Autofill deep fix (v1.41)** — compared against the official

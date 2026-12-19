@@ -501,6 +501,37 @@ class LinkaKeyboardService : InputMethodService() {
         uiExtras: Bundle
     ): InlineSuggestionsRequest? {
         if (Build.VERSION.SDK_INT < 30) return null
+        return try {
+            createInlineSuggestionsRequest(uiExtras)
+        } catch (e: Exception) {
+            // A crash here returns null to the platform, which
+            // silently disables inline chips — fall back to a
+            // minimal default-style request instead.
+            noteAutofillEvent("request FAILED (" + e.message +
+                "), using minimal fallback")
+            try {
+                val height = dp(40)
+                val style = UiVersions.newStylesBuilder()
+                    .addStyle(InlineSuggestionUi.newStyleBuilder().build())
+                    .build()
+                val specs = List(6) {
+                    InlinePresentationSpec.Builder(
+                        Size(0, height),
+                        Size(resources.displayMetrics.widthPixels, height)
+                    ).setStyle(style).build()
+                }
+                InlineSuggestionsRequest.Builder(specs)
+                    .setMaxSuggestionCount(6).build()
+            } catch (e2: Exception) {
+                noteAutofillEvent("fallback FAILED (" + e2.message + ")")
+                null
+            }
+        }
+    }
+
+    private fun createInlineSuggestionsRequest(
+        uiExtras: Bundle
+    ): InlineSuggestionsRequest? {
         // Gboard-style request: one presentation spec per suggestion
         // (first spec is used for the pinned password-manager chip),
         // chip height matching the 48dp toolbar strip. Sizes are
@@ -2098,9 +2129,13 @@ class LinkaKeyboardService : InputMethodService() {
             updateSuggestionsSoon()
             return
         }
-        // Autocorrect (conservative) with Undo chip.
+        // Autocorrect (conservative) with Undo chip. A word the user
+        // just reverted with Backspace is exempt once, so pressing
+        // Space again keeps their original instead of re-fixing it.
         var typed = word
-        if (prefs.autoCorrect && language == "en" && !fieldNoCorrect && word.isNotEmpty()) {
+        val exempt = autocorrectExempt == word && word.isNotEmpty()
+        if (exempt) autocorrectExempt = null
+        if (!exempt && prefs.autoCorrect && language == "en" && !fieldNoCorrect && word.isNotEmpty()) {
             val fixed = Dictionary.autoCorrect(word, recentWords.all())
             if (fixed != null && fixed != word) {
                 ic.deleteSurroundingText(word.length, 0)
@@ -2141,7 +2176,14 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
+    /** (corrected, original) from the last Space autocorrect, while
+     *  the corrected word + trailing space is still at the cursor.
+     *  Backspace reverts it (Gboard/SwiftKey); the undo chip does too. */
     private var autocorrectRevert: Pair<String, String>? = null
+
+    /** Original word reverted via Backspace: skip autocorrect for it
+     *  on the next Space so the user's spelling sticks. */
+    private var autocorrectExempt: String? = null
 
     private fun afterCharCommitted() {
         if (shift == Shift.ONCE) {
@@ -2307,6 +2349,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         glideAlternatives = emptyList()
         autocorrectRevert = null
+        autocorrectExempt = null
         val ic = currentInputConnection ?: return
         // MBoard: type ံ and ု in either order -> ကုံ (ု before ံ).
         val beforeAll = ic.getTextBeforeCursor(4, 0)?.toString() ?: ""
@@ -2383,6 +2426,26 @@ class LinkaKeyboardService : InputMethodService() {
         }
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)
+        // Backspace right after an autocorrect reverts to the word as
+        // typed (trailing space goes too, cursor lands at its end) —
+        // Gboard/SwiftKey behaviour. The next Backspace then deletes
+        // normally. Only while "corrected " is exactly at the cursor,
+        // so a stale revert can never fire elsewhere in the text.
+        if (selected.isNullOrEmpty()) {
+            autocorrectRevert?.let { (fixed, original) ->
+                val tail = ic.getTextBeforeCursor(fixed.length + 1, 0)?.toString() ?: ""
+                if (tail == "$fixed ") {
+                    ic.deleteSurroundingText(fixed.length + 1, 0)
+                    ic.commitText(original, 1)
+                    autocorrectRevert = null
+                    autocorrectExempt = original
+                    updateSuggestionsSoon()
+                    return
+                }
+                // Cursor/text moved on — the revert offer is stale.
+                autocorrectRevert = null
+            }
+        }
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
         } else {
@@ -2561,6 +2624,26 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
+        // Inline autofill chips (password manager) own the strip on
+        // login fields — even though those fields are incognito for
+        // learning. The chip views are inflated by the system; their
+        // contents stay opaque to the keyboard.
+        if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
+            inflateInlineChips()
+            for (view in inlineViews) {
+                (view.parent as? ViewGroup)?.removeView(view)
+                bar.addView(view)
+            }
+            if (inlineViews.isEmpty()) {
+                bar.addView(TextView(this).apply {
+                    text = "🔐 Autofill…"
+                    textSize = 13f; setTextColor(palette.mutedText)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), 0, dp(8), 0)
+                })
+            }
+            return
+        }
         if (pcMode()) {
             // Status/toggle chips instead of word suggestions on the PC
             // board: modifier state is always visible, Fn/Caps one tap away.
@@ -2584,26 +2667,6 @@ class LinkaKeyboardService : InputMethodService() {
             stateChip("F1–F12", if (prefs.pcFunctionRow) 2 else 0) {
                 prefs.pcFunctionRow = !prefs.pcFunctionRow
                 refresh()
-            }
-            return
-        }
-        // Inline autofill chips (password manager) own the strip on
-        // login fields — even though those fields are incognito for
-        // learning. The chip views are inflated by the system; their
-        // contents stay opaque to the keyboard.
-        if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
-            inflateInlineChips()
-            for (view in inlineViews) {
-                (view.parent as? ViewGroup)?.removeView(view)
-                bar.addView(view)
-            }
-            if (inlineViews.isEmpty()) {
-                bar.addView(TextView(this).apply {
-                    text = "🔐 Autofill…"
-                    textSize = 13f; setTextColor(palette.mutedText)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), 0, dp(8), 0)
-                })
             }
             return
         }
