@@ -541,7 +541,7 @@ class SettingsActivity : Activity() {
                 if (installed) {
                     "Model downloaded. Tap the mic on the Myanmar layout " +
                         "and speak — works offline, audio never leaves " +
-                        "this device. (MBoard / Freococo model, MIT)"
+                        "this device."
                 } else {
                     "Download the Myanmar speech model once (about 18 MB) " +
                         "to dictate Burmese offline with the mic button. " +
