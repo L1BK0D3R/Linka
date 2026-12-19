@@ -408,7 +408,7 @@ class LinkaKeyboardService : InputMethodService() {
             setBackgroundColor(palette.background)
         }
         root = view
-        applyOneHandedPadding(view)
+        applyRootPadding(view)
         buildInto(view)
         // Overlay for key preview / long-press alternates / glide trail.
         // It lives INSIDE the IME window and is not focusable or clickable,
@@ -428,14 +428,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun applyOneHandedPadding(view: LinearLayout) {
-        val side = (resources.displayMetrics.widthPixels * 0.16f).toInt()
-        // The PC board needs the full width; one-handed shrink is skipped.
-        when (if (language == "pc") 0 else prefs.oneHanded) {
-            1 -> view.setPadding(dp(5), dp(3), side, dp(7))
-            2 -> view.setPadding(side, dp(3), dp(5), dp(7))
-            else -> view.setPadding(dp(5), dp(3), dp(5), dp(7))
-        }
+    private fun applyRootPadding(view: LinearLayout) {
+        view.setPadding(dp(5), dp(3), dp(5), dp(7))
     }
 
     private fun incognito(): Boolean = incognitoSession || fieldIncognito
@@ -860,7 +854,7 @@ class LinkaKeyboardService : InputMethodService() {
         val view = root ?: return
         palette = Palette.of(prefs, this)
         view.setBackgroundColor(palette.background)
-        applyOneHandedPadding(view)
+        applyRootPadding(view)
         hideOverlay()
         // Never detach the autofill row: chip views are
         // SurfaceControlViewHost surfaces and detaching one kills it
@@ -1250,7 +1244,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Second overflow row: incognito, one-handed, resize (Gboard modes). */
+    /** Second overflow row: incognito, resize, hide, PC (Gboard modes). */
     private fun buildExpandedToolbar2(): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1277,11 +1271,6 @@ class LinkaKeyboardService : InputMethodService() {
         }
         pill(if (incognito()) "Incognito ✓" else "Incognito", incognito()) {
             incognitoSession = !incognitoSession
-            refresh()
-        }
-        pill(when (prefs.oneHanded) { 1 -> "One-hand L"; 2 -> "One-hand R"; else -> "One-hand" },
-            prefs.oneHanded != 0) {
-            prefs.oneHanded = (prefs.oneHanded + 1) % 3
             refresh()
         }
         pill("Height −", false) { prefs.keyHeightDp -= 4; refresh() }
@@ -4056,8 +4045,12 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
             setOnClickListener {
                 feedback()
-                webSearchCapture = true
+                // showPanel() clears webSearchCapture when leaving the
+                // SEARCH panel, so enable capture AFTER switching to
+                // the keyboard — otherwise typing went to the host app
+                // instead of the search query field.
                 showPanel(Panel.KEYBOARD)
+                webSearchCapture = true
                 updateSuggestionsSoon()
             }
         })

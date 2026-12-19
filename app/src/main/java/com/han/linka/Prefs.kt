@@ -99,9 +99,6 @@ class Prefs(context: Context) {
     /** Long-press delay ms (200..600). */
     var longPressMs: Int
         get() = sp.getInt("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v.coerceIn(200, 600)).apply()
-    /** 0 off, 1 left, 2 right. */
-    var oneHanded: Int
-        get() = sp.getInt("one_handed", 0); set(v) = sp.edit().putInt("one_handed", v.coerceIn(0, 2)).apply()
     /** Selected AI Rewrite tone id (see AiClient.tones). */
     var aiTone: String
         get() = sp.getString("ai_tone", "natural") ?: "natural"
