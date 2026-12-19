@@ -58,42 +58,12 @@ object Dictionary {
         return out.toList()
     }
 
-    /** Common Burmese words for Myanmar suggestions (own small list). */
-    private val myWords: List<String> = (
-        "မင်္ဂလာပါ ကျေးဇူးတင်ပါတယ် ကျေးဇူးပါ ဟုတ်ကဲ့ မဟုတ်ဘူး ရပါတယ် " +
-        "ကောင်းပါတယ် မကောင်းဘူး ဘယ်မှာလဲ ဘယ်လောက်လဲ ဘယ်တော့လဲ ဘာလဲ " +
-        "ဘာကြောင့်လဲ ဘယ်သူလဲ ဘယ်လိုလဲ ဒီနေ့ မနက်ဖြန် မနေ့က အခု နောက်မှ " +
-        "မနက် နေ့လယ် ညနေ ည အိမ် အလုပ် ကျောင်း ဈေး ဆိုင် လမ်း မြို့ " +
-        "နိုင်ငံ မြန်မာ ရန်ကုန် မန္တလေး အင်္ဂလိပ် စကား စာ စာအုပ် ဖုန်း " +
-        "ပိုက်ဆံ အစား ထမင်း ရေ ကော်ဖီ လက်ဖက်ရည် သူငယ်ချင်း မိသားစု " +
-        "အဖေ အမေ သား သမီး ချစ်တယ် ပျော်တယ် စိတ်ညစ်တယ် ပင်ပန်းတယ် " +
-        "အိပ်ချင်တယ် စားချင်တယ် သွားမယ် လာမယ် လုပ်မယ် ပြောမယ် " +
-        "ကြည့်မယ် နားထောင်မယ် ဖတ်မယ် ရေးမယ် ပို့မယ် ယူမယ် ပေးမယ် " +
-        "ဝယ်မယ် ရောင်းမယ် စောင့်ပါ ခဏလေး ဖြည်းဖြည်း မြန်မြန် " +
-        "အများကြီး နည်းနည်း အားလုံး တချို့ တစ်ခုခု ဘာမှ မရှိဘူး ရှိတယ် " +
-        "သိတယ် မသိဘူး နားလည်တယ် နားမလည်ဘူး မှန်တယ် မှားတယ် " +
-        "အရေးကြီးတယ် အဆင်ပြေတယ် အဆင်မပြေဘူး ကျန်းမာရေး ဆေးရုံ"
-        ).split(" ").distinct()
-
     /**
-     * Myanmar completions: recent words first, then the built-in list.
-     * Works mid-sentence because the current token is matched by prefix
-     * even without spaces before it.
+     * Myanmar completions from the bundled dictionary (prefix,
+     * segmentation and correction — see [MyDictionary]).
      */
-    fun suggestMyanmar(prefix: String, recent: List<String>, limit: Int = 6): List<String> {
-        val out = LinkedHashSet<String>()
-        for (w in recent) {
-            if (prefix.isEmpty() || (w.startsWith(prefix) && w != prefix)) out.add(w)
-            if (out.size >= limit) return out.toList()
-        }
-        if (prefix.isNotEmpty()) {
-            for (w in myWords) {
-                if (w.startsWith(prefix) && w != prefix) out.add(w)
-                if (out.size >= limit) break
-            }
-        }
-        return out.toList()
-    }
+    fun suggestMyanmar(prefix: String, recent: List<String>, limit: Int = 6): List<String> =
+        MyDictionary.suggest(prefix, recent, limit)
 
 
     /** Common next words (small offline bigram table, Gboard-style). */
@@ -115,12 +85,14 @@ object Dictionary {
         "do" to listOf("you", "we", "it"), "have" to listOf("a", "to", "you", "the"),
         "my" to listOf("name", "friend", "family", "phone"), "your" to listOf("name", "phone", "message"),
         "very" to listOf("much", "good", "happy"), "so" to listOf("much", "sorry", "happy"),
-        "a" to listOf("lot", "little", "good", "few"), "be" to listOf("there", "careful", "happy"),
-        "မင်္ဂလာပါ" to listOf("ခင်ဗျာ", "ရှင်"), "ကျေးဇူး" to listOf("တင်ပါတယ်", "ပါ"),
-        "နေကောင်း" to listOf("လား", "ပါတယ်"), "ဘယ်" to listOf("မှာလဲ", "လောက်လဲ", "တော့လဲ")
+        "a" to listOf("lot", "little", "good", "few"), "be" to listOf("there", "careful", "happy")
     )
 
     fun nextWord(prev: String, learned: List<String>): List<String> {
+        // Myanmar previous word -> bundled Myanmar bigrams (suffix match).
+        if (prev.any { it.code in 0x1000..0x109F }) {
+            return MyDictionary.nextWord(prev, learned)
+        }
         val out = LinkedHashSet<String>()
         out.addAll(learned)
         out.addAll(nextWords[prev.lowercase()] ?: emptyList())

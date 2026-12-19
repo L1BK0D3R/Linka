@@ -34,11 +34,23 @@ Gemini AI actions.
   that is still the system clipboard no longer resurrects it on panel
   rebuild (v1.9 fix). Entries other apps flag as sensitive
   (e.g. password managers) are not stored.
-- **Emoji** — 😀 panel with 8 categories.
+- **Emoji** — 😀 key on the bottom row (EN / မြန်မာ / PC / symbols); full
+  Unicode **Emoji 18.0** set (1,923 base emoji, 9 categories, flags,
+  ZWJ sequences; long-press for skin tones). Newest emoji may show as
+  boxes if the device emoji font is older.
 - **Themes** — light / dark / follow-system, 6 accent colors, adjustable key
   height, vibration and sound toggles (in Settings).
-- **Voice** — 🎤 uses Android `SpeechRecognizer` (en-US or my-MM following
-  the current layout). Needs microphone permission, granted from Settings.
+- **Voice** — 🎤 Myanmar: offline dictation with the MBoard/Freococo
+  Myanmar ASR model (MIT, github.com/eimg/mboard) — download it once in
+  Settings → Voice (~18 MB, stored privately; audio never leaves the
+  device; draft preview while speaking, auto-stop on pause). English,
+  and Myanmar before the download, use Android `SpeechRecognizer` with
+  visible status/errors and an en-US fallback. Microphone permission is
+  requested from Settings (the mic button opens it directly).
+- **Myanmar suggestions** — bundled dictionary (~4,200 forms: common
+  words/phrases + verb/noun particle expansions), prefix + segmentation
+  completion (ငါသွား → ငါသွားမယ်), corrections, and next-word prediction
+  from bundled bigrams + your learned pairs.
 - **AI** — ✨ panel: Rewrite, Fix grammar, EN ⇄ မြန်မာ translate, Formal,
   Shorten. Works on selected text (or text before the cursor) via the
   Gemini `generateContent` API with **your own API key** (Settings →
@@ -91,8 +103,8 @@ Gemini AI actions.
 
 ### Not included (needs models/services Linka does not bundle)
 GIF/sticker search (needs a licensed GIF API + key), handwriting
-recognition (needs an ML model, esp. Myanmar), offline voice/translation
-models (MBoard ships 100s of MB), floating window mode, Google
+recognition (needs an ML model, esp. Myanmar), offline translation
+model (266 MB), floating window mode, Google
 Assistant/Play-services features, Bitmoji/Avatar stickers, grammar
 check beyond the Gemini AI panel, multilingual simultaneous typing.
 

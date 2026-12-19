@@ -199,7 +199,8 @@ object Layouts {
                 keyCode = KeyEvent.KEYCODE_ALT_LEFT),
             KeyDef("Fn", KeyType.PC_FN, weight = 1.0f, secondary = "F1"),
             KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
-            KeyDef("space", KeyType.SPACE, weight = 3.4f,
+            KeyDef("😀", KeyType.EMOJI, weight = 1.0f),
+            KeyDef("space", KeyType.SPACE, weight = 3.0f,
                 keyCode = KeyEvent.KEYCODE_SPACE),
             fn("Home", KeyEvent.KEYCODE_MOVE_HOME),
             fn("End", KeyEvent.KEYCODE_MOVE_END),
@@ -221,9 +222,10 @@ object Layouts {
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
-            KeyDef(",", weight = 0.9f),
+            KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
+            KeyDef(",", weight = 0.8f),
             KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
-            KeyDef("space", KeyType.SPACE, weight = 3.8f),
+            KeyDef("space", KeyType.SPACE, weight = 3.2f),
             KeyDef(".", weight = 0.9f),
             KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
         )
@@ -238,9 +240,10 @@ object Layouts {
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
-            KeyDef(",", weight = 0.9f),
+            KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
+            KeyDef(",", weight = 0.8f),
             KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
-            KeyDef("space", KeyType.SPACE, weight = 3.8f),
+            KeyDef("space", KeyType.SPACE, weight = 3.2f),
             KeyDef(".", weight = 0.9f),
             KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
         )
@@ -266,12 +269,13 @@ object Layouts {
         )
     }
 
-    /** Gboard bottom row: ?123 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
+    /** Gboard bottom row: ?123 😀 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
     private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
         KeyDef(if (myLabel) "?၁၂၃" else "?123", KeyType.SYMBOLS, weight = 1.4f),
-        KeyDef(if (myLabel) "၊" else ",", weight = 0.9f, secondary = if (myLabel) "။" else null, hold = if (myLabel) listOf("။") else listOf(";", ":", "'")),
+        KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
+        KeyDef(if (myLabel) "၊" else ",", weight = 0.8f, secondary = if (myLabel) "။" else null, hold = if (myLabel) listOf("။") else listOf(";", ":", "'")),
         KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
-        KeyDef("space", KeyType.SPACE, weight = 3.8f),
+        KeyDef("space", KeyType.SPACE, weight = 3.2f),
         KeyDef(if (myLabel) "။" else ".", weight = 0.9f, secondary = if (myLabel) "၊" else null, hold = if (myLabel) listOf("၊") else listOf(",", "?", "!", ":", ";", "@", "#", "/", "&", "%", "+", "\"", "-", "'", "(", ")")),
         KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
     )
@@ -338,20 +342,6 @@ object Layouts {
         "7" to listOf("၇"), "8" to listOf("၈"), "9" to listOf("၉"),
         "00" to listOf("000"),
         "ကျပ်" to listOf("$", "€", "£", "¥", "฿")
-    )
-}
-
-/** Emoji categories for the emoji panel. */
-object EmojiData {
-    val categories: List<Pair<String, List<String>>> = listOf(
-        "😀" to "😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😴 😭 😡 🥳 😇 🤗 🙄 😅 😉 😋 🤩 😏 😌 😔 😷 🤒 🤕 🥴 😵 🤯 🥺 😤 😱".split(" "),
-        "👍" to "👍 👎 👌 ✌️ 🤞 🤟 🤘 👏 🙏 💪 🤝 ✋ 🖐️ 👆 👇 👈 👉 ☝️ ✊ 👊 🫶 ❤️ 💔 💯 🔥 ✨ 🎉 🎂 🎁".split(" "),
-        "🐶" to "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝".split(" "),
-        "🍔" to "🍔 🍕 🍟 🌭 🍿 🧂 🥓 🥚 🍳 🧇 🥞 🧈 🍞 🥐 🥖 🧀 🥗 🍜 🍝 🍣 🍱 🍛 🍚 🍙 🍦 🍩 🍪 🎂 🍰 ☕ 🍵 🧋".split(" "),
-        "🚗" to "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🏍️ 🛵 🚲 🛴 🚏 🛣️ ⛽ 🚨 🚥 🚦 ✈️ 🛫 🛬 🚀 🛸 🚁 ⛵ 🚢".split(" "),
-        "⚽" to "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🥍 🏏 🪃 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🪂 🏋️ 🤼 🤸".split(" "),
-        "💡" to "💡 🔦 🕯️ 🪔 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 ⏰ ⌚ 📟 🔋 🔌 💸 💵 💳 💎 ⚖️ 🔧 🔨".split(" "),
-        "❤️" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ☮️ ✝️ ☪️ 🕉️ ☸️ ✡️ 🔯 🕎 ☯️ ☦️ 🛐 ⛎".split(" ")
     )
 }
 

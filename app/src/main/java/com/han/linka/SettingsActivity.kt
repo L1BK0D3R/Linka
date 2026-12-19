@@ -47,6 +47,24 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         buildUi()
+        maybeRequestMic()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        maybeRequestMic()
+    }
+
+    /** Keyboard mic button sends us here when permission is missing. */
+    private fun maybeRequestMic() {
+        if (intent?.getBooleanExtra("request_mic", false) == true &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            intent.removeExtra("request_mic")
+            requestMic()
+        }
     }
 
     override fun onResume() {
@@ -115,6 +133,8 @@ class SettingsActivity : Activity() {
         content.addView(typingCard())
         content.addView(sectionLabel("Permissions"))
         content.addView(permissionsCard())
+        content.addView(sectionLabel("Voice"))
+        content.addView(voiceCard())
         content.addView(sectionLabel("Saved text"))
         content.addView(savedTextCard())
         content.addView(sectionLabel("Text shortcuts"))
@@ -348,6 +368,71 @@ class SettingsActivity : Activity() {
                 RecentWords(this@SettingsActivity).clear()
                 toast("Learned words cleared")
             }.apply { layoutParams = matchWrap(top = 8) })
+        })
+    }
+
+
+    private var voiceDownloading = false
+
+    /**
+     * Offline Myanmar voice (MBoard/Freococo model, MIT): one-time
+     * ~18 MB download into private storage; audio stays on-device.
+     */
+    private fun voiceCard(): View = cardView {
+        val installed = VoiceModel.isInstalled(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(rowLabel("Offline Myanmar voice"))
+            addView(body(
+                if (installed) {
+                    "Model downloaded. Tap the mic on the Myanmar layout " +
+                        "and speak — works offline, audio never leaves " +
+                        "this device. (MBoard / Freococo model, MIT)"
+                } else {
+                    "Download the Myanmar speech model once (about 18 MB) " +
+                        "to dictate Burmese offline with the mic button. " +
+                        "Without it, voice uses Android speech recognition, " +
+                        "which may not support Burmese on this device."
+                }
+            ))
+            val status = body("").apply { visibility = android.view.View.GONE }
+            addView(status)
+            if (!installed) {
+                addView(primaryButton(
+                    if (voiceDownloading) "Downloading…" else "Download voice model (18 MB)"
+                ) {
+                    if (voiceDownloading) return@primaryButton
+                    voiceDownloading = true
+                    status.visibility = android.view.View.VISIBLE
+                    status.text = "Downloading… 0%"
+                    Thread {
+                        try {
+                            VoiceModel.download(this@SettingsActivity) { pct ->
+                                runOnUiThread { status.text = "Downloading… $pct%" }
+                            }
+                            runOnUiThread {
+                                voiceDownloading = false
+                                toast("Voice model ready — tap mic on Myanmar layout")
+                                buildUi()
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                voiceDownloading = false
+                                status.text = "Download failed: " +
+                                    (e.message ?: "check internet and retry")
+                                buildUi()
+                            }
+                        }
+                    }.start()
+                }.apply { layoutParams = matchWrap(top = 10) })
+            } else {
+                addView(secondaryButton("Delete voice model") {
+                    VoiceModel.delete(this@SettingsActivity)
+                    toast("Voice model deleted")
+                    buildUi()
+                }.apply { layoutParams = matchWrap(top = 10) })
+            }
         })
     }
 

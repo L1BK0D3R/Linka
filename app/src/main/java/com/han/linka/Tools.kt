@@ -93,14 +93,15 @@ object Calculator {
 /** Skin-tone variants for hand/person emoji (long-press in emoji panel). */
 object EmojiTones {
     private val tones = listOf("🏻", "🏼", "🏽", "🏾", "🏿")
-    private val toneable = setOf(
-        "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "👏", "🙏", "💪",
-        "🤝", "✋", "🖐️", "👆", "👇", "👈", "👉", "☝️", "✊", "👊", "🫶"
-    )
+    private val toneableBases: Set<String> by lazy {
+        EmojiData.toneable.map { it.replace("️", "") }.toSet()
+    }
 
+    /** Skin-tone variants for any toneable emoji in the full set. */
     fun variants(emoji: String): List<String> {
+        EmojiData.toneVariants[emoji]?.let { return it }
         val base = emoji.replace("️", "")
-        if (base !in toneable.map { it.replace("️", "") }) return emptyList()
+        if (base !in toneableBases) return emptyList()
         return tones.map { base + it }
     }
 }

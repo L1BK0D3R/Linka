@@ -36,7 +36,12 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "1.16"
+        versionName = "1.17"
+        // ONNX Runtime ships large native libs; keep the two ABIs that
+        // cover Han's phone and emulators so the APK stays reasonable.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     signingConfigs {
@@ -73,8 +78,8 @@ android {
 }
 
 dependencies {
-    // Intentionally framework-only (no AndroidX/Compose): the IME UI is built
-    // with classic Views, which is the most reliable approach inside an
-    // InputMethodService and keeps the APK tiny. Kotlin stdlib is added by
-    // the Kotlin plugin automatically.
+    // IME UI is framework-only classic Views (no AndroidX/Compose).
+    // ONNX Runtime runs the offline Myanmar voice model (downloaded
+    // separately, see OfflineVoice.kt / MBoard MIT credit in README).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
 }

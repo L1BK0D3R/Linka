@@ -71,6 +71,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var fieldNoCorrect = false
     private var glideAlternatives: List<String> = emptyList()
     private var voicePartial = ""
+    private var voiceStatus = ""
+    private var offlineVoice: OfflineVoice? = null
+    private var voiceLangTried = ""
     private var lastSpaceAt = 0L
     private var lastTapOutput = ""
     private var lastTapAt = 0L
@@ -227,6 +230,7 @@ class LinkaKeyboardService : InputMethodService() {
         stopPcRepeat()
         if (listening) speechRecognizer?.cancel()
         listening = false
+        offlineVoice?.cancel()
         super.onFinishInputView(finishingInput)
     }
 
@@ -531,10 +535,11 @@ class LinkaKeyboardService : InputMethodService() {
         )
     }
 
-    private fun openSettings() {
+    private fun openSettings(requestMic: Boolean = false) {
         startActivity(
             Intent(this, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("request_mic", requestMic)
         )
     }
 
@@ -646,10 +651,11 @@ class LinkaKeyboardService : InputMethodService() {
         // Gboard-style drawn icons for the function keys, text for the rest.
         // PC keys keep their text legends (Shift / Enter / ⌫), globe aside.
         val icon = when {
-            pc && key.type != KeyType.SWITCH_LANG -> null
+            pc && key.type != KeyType.SWITCH_LANG && key.type != KeyType.EMOJI -> null
             key.type == KeyType.SHIFT -> Icon.SHIFT
             key.type == KeyType.BACKSPACE -> Icon.BACKSPACE
             key.type == KeyType.SWITCH_LANG -> Icon.GLOBE
+            key.type == KeyType.EMOJI -> Icon.EMOJI
             key.type == KeyType.ENTER -> Icon.ENTER
             else -> null
         }
@@ -662,6 +668,7 @@ class LinkaKeyboardService : InputMethodService() {
                     KeyType.SHIFT -> if (shift == Shift.CAPS) "Caps lock on" else "Shift"
                     KeyType.BACKSPACE -> "Backspace"
                     KeyType.SWITCH_LANG -> "Switch language"
+                    KeyType.EMOJI -> "Emoji"
                     else -> "Enter"
                 }
             }
@@ -1553,8 +1560,12 @@ class LinkaKeyboardService : InputMethodService() {
         val before = currentInputConnection
             ?.getTextBeforeCursor(64, 0)?.toString() ?: return ""
         return if (language == "my") {
-            val token = before.split(Regex("\\s+")).lastOrNull() ?: ""
-            if (token.any { it.code in 0x1000..0x109F }) token else ""
+            // After ။ / ၊ the next word has not started yet.
+            if (before.trimEnd().endsWith("။") || before.trimEnd().endsWith("၊")) ""
+            else {
+                val token = before.split(Regex("\\s+")).lastOrNull() ?: ""
+                if (token.any { it.code in 0x1000..0x109F }) token else ""
+            }
         } else {
             Regex("[A-Za-z']+$").find(before)?.value ?: ""
         }
@@ -1573,9 +1584,10 @@ class LinkaKeyboardService : InputMethodService() {
     private fun updateSuggestions() {
         val bar = suggestionBar ?: return
         bar.removeAllViews()
-        if (voicePartial.isNotEmpty()) {
+        if (voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
             bar.addView(TextView(this).apply {
-                text = "🎤 $voicePartial"
+                text = voicePartial.ifEmpty { voiceStatus }
+                    .let { if (it.startsWith("🎤")) it else "🎤 $it" }
                 textSize = 14f; setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), 0, dp(8), 0)
@@ -1696,7 +1708,11 @@ class LinkaKeyboardService : InputMethodService() {
         }
         val prefix = currentWord()
         val suggestions = when {
-            prefix.isEmpty() && beforeText.endsWith(" ") -> {
+            // Next-word prediction after a space, or after Myanmar
+            // sentence punctuation (။ / ၊, with or without a space).
+            prefix.isEmpty() && (beforeText.endsWith(" ") ||
+                beforeText.trimEnd().endsWith("။") ||
+                beforeText.trimEnd().endsWith("၊")) -> {
                 val prev = Regex("[A-Za-z']+|\\S+").findAll(beforeText.trimEnd())
                     .lastOrNull()?.value ?: ""
                 if (prev.isEmpty()) emptyList()
@@ -1764,9 +1780,16 @@ class LinkaKeyboardService : InputMethodService() {
     private fun insertSuggestion(suggestion: String) {
         val ic = currentInputConnection ?: return
         val prefix = currentWord()
+        val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+        val prev = Regex("[A-Za-z']+|\\S+").findAll(
+            before.dropLast(prefix.length).trimEnd()).lastOrNull()?.value
         if (prefix.isNotEmpty()) ic.deleteSurroundingText(prefix.length, 0)
         ic.commitText("$suggestion ", 1)
-        if (!incognito()) recentWords.learn(suggestion)
+        if (!incognito()) {
+            recentWords.learn(suggestion)
+            // Learn the pair so next-word prediction adapts to Han.
+            if (prev != null && prev != suggestion) bigrams.learn(prev, suggestion)
+        }
         updateSuggestionsSoon()
     }
 
@@ -2536,81 +2559,184 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------------------------ voice
+    /**
+     * Voice typing. Myanmar uses the offline MBoard/Freococo model when
+     * downloaded (Settings -> Voice); English (and Myanmar before the
+     * model download) uses Android speech recognition with a visible
+     * status in the suggestion strip and a language fallback.
+     */
     private fun startVoice() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            Toast.makeText(
-                this,
-                "Microphone permission needed — grant it in Settings",
-                Toast.LENGTH_LONG
-            ).show()
-            openSettings()
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, "Voice recognition is not available", Toast.LENGTH_SHORT)
-                .show()
+        if (offlineVoice?.isRunning == true) {
+            offlineVoice?.stop()
             return
         }
         if (listening) {
             speechRecognizer?.stopListening()
             return
         }
-        val recognizer = speechRecognizer ?: SpeechRecognizer
-            .createSpeechRecognizer(this).also {
-                it.setRecognitionListener(recognitionListener)
-                speechRecognizer = it
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            voiceStatus = "Microphone permission needed — opening Settings to grant it"
+            updateSuggestionsSoon()
+            openSettings(requestMic = true)
+            return
+        }
+        if (language == "my" && VoiceModel.isInstalled(this)) {
+            startOfflineVoice()
+            return
+        }
+        if (language == "my") {
+            voiceStatus = "Offline Myanmar voice model not downloaded yet — " +
+                "Settings -> Voice -> Download (18 MB). Using system voice for now"
+            updateSuggestionsSoon()
+        }
+        startSystemVoice(if (language == "my") "my-MM" else "en-US")
+    }
+
+    private fun startOfflineVoice() {
+        voicePartial = ""
+        val voice = OfflineVoice(this) { event ->
+            when (event) {
+                is VoiceEvent.Status -> {
+                    voiceStatus = event.text
+                    updateSuggestionsSoon()
+                }
+                is VoiceEvent.Draft -> {
+                    voicePartial = event.text
+                    updateSuggestionsSoon()
+                }
+                is VoiceEvent.Result -> {
+                    voiceStatus = ""
+                    voicePartial = ""
+                    commit(event.text + " ")
+                    updateSuggestionsSoon()
+                }
+                is VoiceEvent.Problem -> {
+                    voiceStatus = event.text
+                    voicePartial = ""
+                    updateSuggestionsSoon()
+                    if (event.text.contains("permission", ignoreCase = true)) {
+                        openSettings(requestMic = true)
+                    }
+                }
             }
+        }
+        offlineVoice = voice
+        voice.start()
+    }
+
+    private fun startSystemVoice(lang: String) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            voiceStatus = "Voice recognition not available on this device — " +
+                "install/enable the Google app voice input, or download the " +
+                "offline Myanmar model in Settings -> Voice"
+            updateSuggestionsSoon()
+            Toast.makeText(this, voiceStatus, Toast.LENGTH_LONG).show()
+            return
+        }
+        // Fresh recognizer each time: a stale one is a common cause of
+        // ERROR_CLIENT / ERROR_RECOGNIZER_BUSY on the second tap.
+        speechRecognizer?.destroy()
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(this).also {
+            it.setRecognitionListener(recognitionListener)
+            speechRecognizer = it
+        }
+        voiceLangTried = lang
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE,
-                if (language == "my") "my-MM" else "en-US"
-            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         listening = true
-        Toast.makeText(this, "Listening…", Toast.LENGTH_SHORT).show()
-        recognizer.startListening(intent)
+        voicePartial = ""
+        voiceStatus = "Listening… speak now ($lang), tap mic to stop"
+        updateSuggestionsSoon()
+        try {
+            recognizer.startListening(intent)
+        } catch (e: Exception) {
+            listening = false
+            voiceStatus = "Voice could not start: ${e.message ?: "unknown error"}"
+            updateSuggestionsSoon()
+        }
     }
 
     private val recognitionListener = object : RecognitionListener {
         override fun onResults(results: Bundle?) {
             listening = false
             voicePartial = ""
+            voiceStatus = ""
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
             if (!text.isNullOrBlank()) {
                 commit("$text ")
-                updateSuggestionsSoon()
+            } else {
+                voiceStatus = "Didn't hear anything — tap mic and speak"
             }
+            updateSuggestionsSoon()
         }
 
         override fun onError(error: Int) {
             listening = false
             voicePartial = ""
-            updateSuggestionsSoon()
-            if (error != SpeechRecognizer.ERROR_NO_MATCH &&
-                error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            // Language not supported/unavailable (e.g. my-MM missing):
+            // retry once in English instead of failing silently.
+            if ((error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                    error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) &&
+                voiceLangTried != "en-US"
             ) {
-                Toast.makeText(
-                    this@LinkaKeyboardService,
-                    "Voice input error ($error)",
-                    Toast.LENGTH_SHORT
-                ).show()
+                voiceStatus = "$voiceLangTried voice not available — trying English"
+                updateSuggestionsSoon()
+                startSystemVoice("en-US")
+                return
+            }
+            voiceStatus = when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                    "Didn't hear anything — tap mic and speak"
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                    "Microphone permission needed — opening Settings to grant it"
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                SpeechRecognizer.ERROR_SERVER ->
+                    "Voice needs internet on this device — check connection, " +
+                        "or download the offline Myanmar model (Settings -> Voice)"
+                SpeechRecognizer.ERROR_AUDIO ->
+                    "Microphone error — another app may be using it"
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                    "Voice busy — wait a moment and tap mic again"
+                SpeechRecognizer.ERROR_CLIENT ->
+                    "Voice stopped — tap mic to try again"
+                else -> "Voice input error ($error) — tap mic to retry"
+            }
+            updateSuggestionsSoon()
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                openSettings(requestMic = true)
             }
         }
 
-        override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
+        override fun onReadyForSpeech(params: Bundle?) {
+            voiceStatus = "Listening… speak now ($voiceLangTried), tap mic to stop"
+            updateSuggestionsSoon()
+        }
+        override fun onBeginningOfSpeech() {
+            voiceStatus = "Hearing you…"
+            updateSuggestionsSoon()
+        }
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
-        override fun onEndOfSpeech() { listening = false }
+        override fun onEndOfSpeech() {
+            voiceStatus = "Converting speech to text…"
+            updateSuggestionsSoon()
+        }
         override fun onPartialResults(partialResults: Bundle?) {
             voicePartial = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
