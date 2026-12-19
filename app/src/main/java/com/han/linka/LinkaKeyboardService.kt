@@ -10,7 +10,9 @@ import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
 import android.graphics.Typeface
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
@@ -55,6 +57,39 @@ import java.util.Locale
  * (keyboard / clipboard / emoji / AI) swap inside one container so the
  * keyboard height never jumps.
  */
+/**
+ * Gboard-style voice waveform: animated bars driven by mic level,
+ * shown in the toolbar while listening.
+ */
+private class VoiceWaveView(context: Context) : View(context) {
+    var level = 0f
+    var barColor = Color.GRAY
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val bars = FloatArray(24)
+    private var tick = 0
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        tick++
+        // Shift history, newest bar from current level + gentle idle wave.
+        System.arraycopy(bars, 1, bars, 0, bars.size - 1)
+        val idle = 0.12f + 0.08f * kotlin.math.sin(tick * 0.35).toFloat()
+        bars[bars.size - 1] = maxOf(level, idle).coerceIn(0.05f, 1f)
+        paint.color = barColor
+        val w = width.toFloat(); val h = height.toFloat()
+        val step = w / bars.size
+        val barW = step * 0.55f
+        for (i in bars.indices) {
+            val bh = maxOf(h * 0.12f, h * bars[i])
+            val x = i * step + (step - barW) / 2
+            canvas.drawRoundRect(x, (h - bh) / 2, x + barW, (h + bh) / 2,
+                barW / 2, barW / 2, paint)
+        }
+        if (isShown) postInvalidateDelayed(70)
+    }
+}
+
 class LinkaKeyboardService : InputMethodService() {
 
     private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ }
@@ -78,6 +113,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var glideAlternatives: List<String> = emptyList()
     private var voicePartial = ""
     private var voiceStatus = ""
+    private var voiceLevel = 0f
+    private var voiceActive = false
+    private var voiceWave: VoiceWaveView? = null
     private var offlineVoice: OfflineVoice? = null
     private var voiceLangTried = ""
     private var lastSpaceAt = 0L
@@ -1841,14 +1879,37 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        if (voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
+        if (voiceActive || voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
+            // Gboard-style: pulsing mic + waveform + live transcript
+            // take over the toolbar strip while listening.
+            if (voiceActive) {
+                val wave = VoiceWaveView(this).apply {
+                    barColor = palette.accent
+                    level = voiceLevel
+                    layoutParams = LinearLayout.LayoutParams(dp(120), dp(36))
+                }
+                voiceWave = wave
+                bar.addView(wave)
+            }
             bar.addView(TextView(this).apply {
                 text = voicePartial.ifEmpty { voiceStatus }
-                    .let { if (it.startsWith("🎤")) it else "🎤 $it" }
-                textSize = 14f; setTextColor(palette.mutedText)
+                textSize = 14f
+                setTextColor(if (voicePartial.isNotEmpty()) palette.keyText
+                    else palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.START
+                setPadding(dp(8), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, dp(46), 1f)
             })
+            if (voiceActive) {
+                bar.addView(chip("■ Stop") { startVoice() })
+            } else if (voiceStatus.isNotEmpty()) {
+                bar.addView(chip("✕") {
+                    voiceStatus = ""; voicePartial = ""; updateSuggestions()
+                })
+            }
             return
         }
         if (pcMode()) {
@@ -3169,6 +3230,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (language == "my") {
             voiceStatus = "Offline Myanmar voice model not downloaded yet — " +
                 "Settings -> Voice -> Download (18 MB). Using system voice for now"
+            VoiceDiag.record(this,
+                "Mic tapped, model missing (${VoiceModel.state(this)}), system voice fallback")
+            Toast.makeText(this, voiceStatus, Toast.LENGTH_LONG).show()
             updateSuggestionsSoon()
         }
         startSystemVoice(if (language == "my") "my-MM" else "en-US")
@@ -3176,6 +3240,9 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun startOfflineVoice() {
         voicePartial = ""
+        voiceActive = true
+        voiceStatus = "Listening…"
+        updateSuggestionsSoon()
         val voice = OfflineVoice(this) { event ->
             when (event) {
                 is VoiceEvent.Status -> {
@@ -3186,15 +3253,24 @@ class LinkaKeyboardService : InputMethodService() {
                     voicePartial = event.text
                     updateSuggestionsSoon()
                 }
+                is VoiceEvent.Level -> {
+                    voiceLevel = event.level
+                    voiceWave?.level = event.level
+                }
                 is VoiceEvent.Result -> {
+                    voiceActive = false
                     voiceStatus = ""
                     voicePartial = ""
                     commit(event.text + " ")
                     updateSuggestionsSoon()
                 }
                 is VoiceEvent.Problem -> {
+                    voiceActive = false
                     voiceStatus = event.text
                     voicePartial = ""
+                    VoiceDiag.record(this@LinkaKeyboardService, event.text)
+                    Toast.makeText(this@LinkaKeyboardService,
+                        event.text, Toast.LENGTH_LONG).show()
                     updateSuggestionsSoon()
                     if (event.text.contains("permission", ignoreCase = true)) {
                         openSettings(requestMic = true)
@@ -3236,6 +3312,7 @@ class LinkaKeyboardService : InputMethodService() {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         listening = true
+        voiceActive = true
         voicePartial = ""
         voiceStatus = "Listening… speak now ($lang), tap mic to stop"
         updateSuggestionsSoon()
@@ -3251,6 +3328,7 @@ class LinkaKeyboardService : InputMethodService() {
     private val recognitionListener = object : RecognitionListener {
         override fun onResults(results: Bundle?) {
             listening = false
+            voiceActive = false
             voicePartial = ""
             voiceStatus = ""
             val text = results
@@ -3266,6 +3344,9 @@ class LinkaKeyboardService : InputMethodService() {
 
         override fun onError(error: Int) {
             listening = false
+            voiceActive = false
+            VoiceDiag.record(this@LinkaKeyboardService,
+                "System voice error $error (lang $voiceLangTried)")
             voicePartial = ""
             // Language not supported/unavailable (e.g. my-MM missing):
             // retry once in English instead of failing silently.
@@ -3311,7 +3392,10 @@ class LinkaKeyboardService : InputMethodService() {
             voiceStatus = "Hearing you…"
             updateSuggestionsSoon()
         }
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onRmsChanged(rmsdB: Float) {
+            voiceLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            voiceWave?.level = voiceLevel
+        }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {
             voiceStatus = "Converting speech to text…"

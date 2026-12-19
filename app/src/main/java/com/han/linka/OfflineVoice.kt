@@ -36,6 +36,19 @@ import kotlin.math.sqrt
  * Recording/VAD/decode code here is our own simplified implementation:
  * 16 kHz mono capture, energy-based silence stop, CTC greedy decode.
  */
+/** Last voice outcome, persisted so Settings can show why voice failed. */
+object VoiceDiag {
+    private fun sp(context: Context) =
+        context.getSharedPreferences("linka", Context.MODE_PRIVATE)
+    fun record(context: Context, event: String) {
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date())
+        sp(context).edit().putString("voice_last_event", "$time  $event").apply()
+    }
+    fun last(context: Context): String =
+        sp(context).getString("voice_last_event", "") ?: ""
+}
+
 object VoiceModel {
     private const val BASE =
         "https://raw.githubusercontent.com/eimg/mboard/main/android/app/src/main/assets/speech/"
@@ -45,8 +58,31 @@ object VoiceModel {
     fun modelFile(context: Context): File = File(dir(context), "speech.ort")
     fun vocabFile(context: Context): File = File(dir(context), "vocab.json")
 
+    /** Strict: a partial/corrupt download must not count as installed,
+     *  otherwise every mic tap fails inside ONNX with no way to retry. */
     fun isInstalled(context: Context): Boolean =
-        modelFile(context).length() > 1_000_000 && vocabFile(context).length() > 1_000
+        modelFile(context).length() == MODEL_BYTES && vocabFile(context).length() > 1_000
+
+    fun state(context: Context): String {
+        val m = modelFile(context).length(); val v = vocabFile(context).length()
+        return when {
+            m == MODEL_BYTES && v > 1_000 -> "Downloaded ✓ (${m / 1_000_000} MB)"
+            m == 0L && v == 0L -> "Not downloaded"
+            else -> "Incomplete/corrupt (model $m of $MODEL_BYTES bytes) — download again"
+        }
+    }
+
+    /** Load the ONNX session and decode silence: proves model + runtime work. */
+    fun selfTest(context: Context): String {
+        check(isInstalled(context)) { "model not downloaded (${state(context)})" }
+        FreococoModel(context).use { model ->
+            val buf = ByteBuffer.allocateDirect(16_000 * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            buf.position(16_000); buf.flip()
+            model.decode(buf)
+        }
+        return "Model loads and runs ✓"
+    }
 
     fun delete(context: Context) {
         modelFile(context).delete()
@@ -58,7 +94,10 @@ object VoiceModel {
         dir(context).mkdirs()
         downloadFile(BASE + "vocab.json", vocabFile(context)) { }
         downloadFile(BASE + "speech.ort", modelFile(context), progress)
-        check(isInstalled(context)) { "Model download incomplete" }
+        check(isInstalled(context)) {
+            "Model download incomplete (${state(context)})"
+        }
+        VoiceDiag.record(context, "Model download OK")
     }
 
     private fun downloadFile(url: String, dest: File, progress: (Int) -> Unit) {
@@ -83,6 +122,7 @@ object VoiceModel {
                     }
                 }
             }
+            dest.delete()
             check(tmp.renameTo(dest)) { "Could not save model" }
         } finally {
             conn.disconnect()
@@ -146,6 +186,7 @@ sealed interface VoiceEvent {
     data class Draft(val text: String) : VoiceEvent
     data class Result(val text: String) : VoiceEvent
     data class Problem(val text: String) : VoiceEvent
+    data class Level(val level: Float) : VoiceEvent
 }
 
 /**
@@ -183,6 +224,8 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
             } catch (e: SecurityException) {
                 VoiceEvent.Problem("Microphone permission needed")
             } catch (e: Throwable) {
+                VoiceDiag.record(context,
+                    "Voice failed: ${e.javaClass.simpleName}: ${e.message}")
                 VoiceEvent.Problem("Voice failed: ${e.message ?: e.javaClass.simpleName}")
             } finally {
                 running.set(false)
@@ -200,17 +243,31 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
 
     @SuppressLint("MissingPermission")
     private fun capture(): VoiceEvent {
-        val rate = 16_000
-        val minBuf = AudioRecord.getMinBufferSize(
-            rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        check(minBuf > 0) { "Microphone not supported" }
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(minBuf * 2, rate / 2))
-        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
-            recorder.release(); "Microphone busy"
+        // Some devices only open the mic at 48 kHz; fall back and
+        // downsample by averaging triples (same approach as MBoard).
+        var recorder: AudioRecord? = null
+        var rate = 16_000
+        for (candidate in listOf(16_000, 48_000)) {
+            val minBuf = AudioRecord.getMinBufferSize(
+                candidate, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT)
+            if (minBuf <= 0) continue
+            val rec = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION, candidate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf * 2, candidate / 2))
+            } catch (_: IllegalArgumentException) { continue }
+            if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = rec; rate = candidate; break
+            }
+            rec.release()
         }
+        val recorder2 = recorder ?: error("Microphone busy or not supported")
+        return captureWith(recorder2, rate)
+    }
+
+    private fun captureWith(recorder: AudioRecord, rate: Int): VoiceEvent {
         val maxSamples = rate * 20
         val pcm = ShortArray(maxSamples)
         var count = 0
@@ -219,29 +276,66 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
         var noise = -1.0
         var previewBusy = false
         var lastPreviewAt = 0
+        var peak = 0
+        var run = 0
+        var lastLevelAt = 0L
         val model: Lazy<FreococoModel> = lazy { FreococoModel(context) }
         try {
             recorder.startRecording()
-            post(VoiceEvent.Status("🎤 Listening… speak Burmese, tap mic to finish"))
+            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "Microphone did not start (another app may be using it)"
+            }
+            // Preload the model now so a broken model fails immediately,
+            // not after the user has finished speaking.
+            previewWorker.execute {
+                try { model.value } catch (e: Throwable) {
+                    post(VoiceEvent.Problem(
+                        "Voice model failed to load: ${e.message ?: e.javaClass.simpleName} — " +
+                        "Settings → Voice → download again"))
+                    finish = true
+                }
+            }
+            post(VoiceEvent.Status("Listening… speak Burmese, tap mic to finish"))
             val chunk = ShortArray(rate / 40) // 25 ms
             val start = SystemClock.elapsedRealtime()
             while (!finish && count < maxSamples) {
                 if (SystemClock.elapsedRealtime() - start > 21_000) break
                 val read = recorder.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
-                if (read < 0) break
+                check(read >= 0) { "Microphone read error ($read)" }
                 if (read == 0) { SystemClock.sleep(10); continue }
                 val n = minOf(read, maxSamples - count)
                 chunk.copyInto(pcm, count, 0, n)
                 count += n
-                // Energy VAD with adaptive noise floor (10 ms frames).
+                // Energy VAD. Noise floor adapts ONLY on quiet frames:
+                // adapting during speech raised the threshold above the
+                // voice itself, so speech was never detected.
                 var power = 0.0
-                for (i in 0 until n) power += chunk[i].toDouble() * chunk[i]
+                for (i in 0 until n) {
+                    power += chunk[i].toDouble() * chunk[i]
+                    val a = kotlin.math.abs(chunk[i].toInt())
+                    if (a > peak) peak = a
+                }
                 val rms = sqrt(power / n)
-                val floor = minOf(rms, 600.0)
-                noise = if (noise < 0) floor else noise + (floor - noise) * 0.05
-                if (rms > maxOf(0.006 * 32768, noise * 2.2)) {
-                    voicedSamples += n
-                    lastVoiceAt = count
+                val nowMs = SystemClock.elapsedRealtime()
+                if (nowMs - lastLevelAt >= 70) {
+                    lastLevelAt = nowMs
+                    post(VoiceEvent.Level(
+                        (sqrt(rms / 5000.0)).toFloat().coerceIn(0f, 1f)))
+                }
+                if (noise < 0) noise = minOf(rms, 600.0)
+                val active = rms > maxOf(0.0035 * 32768, noise * 1.9)
+                if (active) {
+                    run += n
+                    // Confirm a run before crediting, so one transient
+                    // click cannot count as speech.
+                    if (run >= rate / 25) {
+                        voicedSamples += if (run - n < rate / 25) run else n
+                        lastVoiceAt = count
+                    }
+                } else {
+                    run = 0
+                    val floor = minOf(rms, 600.0)
+                    noise += (floor - noise) * 0.08
                 }
                 val hasSpeech = voicedSamples >= rate * 12 / 100
                 // Auto-finish after ~1.7 s of silence following speech.
@@ -251,7 +345,7 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
                 if (hasSpeech && !previewBusy && count - lastPreviewAt >= rate) {
                     lastPreviewAt = count
                     previewBusy = true
-                    val snapshot = pcm.copyOf(count)
+                    val snapshot = downsample(pcm.copyOf(count), rate)
                     previewWorker.execute {
                         try {
                             val text = decode(model, snapshot)
@@ -268,14 +362,22 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
             runCatching { recorder.stop() }
             recorder.release()
         }
-        if (voicedSamples < rate * 12 / 100 || count < rate * 45 / 100) {
-            return VoiceEvent.Problem("စကားသံ မကြားရပါ — tap mic and speak a bit longer")
+        // If VAD missed it but the mic clearly captured sound, decode
+        // anyway instead of telling the user nothing was heard.
+        val heardSound = voicedSamples >= rate * 12 / 100 || peak > 2500
+        if (!heardSound || count < rate * 45 / 100) {
+            VoiceDiag.record(context,
+                "No speech detected (peak=$peak, voiced=${voicedSamples * 1000 / rate}ms, rate=$rate)")
+            return VoiceEvent.Problem(
+                "စကားသံ မကြားရပါ — tap mic, speak closer/louder (peak $peak)")
         }
-        post(VoiceEvent.Status("🎤 Converting speech to text…"))
-        // Wait for any preview decode, then run the final pass.
+        post(VoiceEvent.Status("Converting speech to text…"))
         previewWorker.submit { }.get()
-        val text = decode(model, pcm.copyOf(count))
+        val text = decode(model, downsample(pcm.copyOf(count), rate))
         if (model.isInitialized()) model.value.close()
+        VoiceDiag.record(context,
+            if (text.isBlank()) "Decoded empty (peak=$peak, rate=$rate)"
+            else "Voice OK: ${text.take(40)}")
         return if (text.isBlank()) {
             VoiceEvent.Problem("စကားသံ မကြားရပါ — please try again")
         } else {
@@ -283,10 +385,21 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
         }
     }
 
+    private fun downsample(samples: ShortArray, rate: Int): ShortArray {
+        if (rate == 16_000) return samples
+        val stride = rate / 16_000
+        return ShortArray(samples.size / stride) { i ->
+            var sum = 0
+            for (j in 0 until stride) sum += samples[i * stride + j]
+            (sum / stride).toShort()
+        }
+    }
+
     private fun decode(model: Lazy<FreococoModel>, samples: ShortArray): String {
-        val buffer = ByteBuffer.allocateDirect(samples.size * 4)
+        val padded = if (samples.size < 7_200) samples.copyOf(7_200) else samples
+        val buffer = ByteBuffer.allocateDirect(padded.size * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        for (s in samples) buffer.put(s / 32768f)
+        for (s in padded) buffer.put(s / 32768f)
         buffer.flip()
         return model.value.decode(buffer)
     }

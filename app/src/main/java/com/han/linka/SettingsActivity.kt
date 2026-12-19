@@ -643,9 +643,39 @@ class SettingsActivity : Activity() {
             ))
             val status = body("").apply { visibility = android.view.View.GONE }
             addView(status)
+            // Diagnostics: exactly what is ready / missing / last failed,
+            // so a broken voice setup is visible instead of silent.
+            val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            val systemVoice = android.speech.SpeechRecognizer
+                .isRecognitionAvailable(this@SettingsActivity)
+            addView(body(
+                "Model: ${VoiceModel.state(this@SettingsActivity)}\n" +
+                "Microphone permission: ${if (micOk) "Granted ✓" else "NOT granted ✗"}\n" +
+                "System voice recognition: ${if (systemVoice) "Available" else "Not available"}\n" +
+                "Last voice event: ${VoiceDiag.last(this@SettingsActivity).ifEmpty { "—" }}"
+            ).apply { layoutParams = matchWrap(top = 8) })
+            addView(secondaryButton("Test voice setup") {
+                status.visibility = android.view.View.VISIBLE
+                status.text = "Testing model…"
+                Thread {
+                    val result = try {
+                        VoiceModel.selfTest(this@SettingsActivity)
+                    } catch (e: Throwable) {
+                        "Test failed: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                    VoiceDiag.record(this@SettingsActivity, result)
+                    runOnUiThread { status.text = result }
+                }.start()
+            }.apply { layoutParams = matchWrap(top = 8) })
+            if (!micOk) {
+                addView(secondaryButton("Grant microphone permission") {
+                    requestMic()
+                }.apply { layoutParams = matchWrap(top = 8) })
+            }
             if (!installed) {
                 addView(primaryButton(
-                    if (voiceDownloading) "Downloading…" else "Download voice model (18 MB)"
+                    if (voiceDownloading) "Downloading…" else "Download / re-download voice model (18 MB)"
                 ) {
                     if (voiceDownloading) return@primaryButton
                     voiceDownloading = true
@@ -662,11 +692,16 @@ class SettingsActivity : Activity() {
                                 buildUi()
                             }
                         } catch (e: Exception) {
+                            VoiceDiag.record(this@SettingsActivity,
+                                "Model download failed: ${e.message}")
                             runOnUiThread {
                                 voiceDownloading = false
+                                // Do NOT rebuild UI here: that wiped the
+                                // error message before it could be read.
+                                status.visibility = android.view.View.VISIBLE
                                 status.text = "Download failed: " +
-                                    (e.message ?: "check internet and retry")
-                                buildUi()
+                                    (e.message ?: "check internet and retry") +
+                                    " — tap Download to retry"
                             }
                         }
                     }.start()
@@ -897,6 +932,29 @@ class SettingsActivity : Activity() {
             ?.startsWith(packageName) == true
 
     private fun requestMic() {
+        val askedBefore = getSharedPreferences("linka", MODE_PRIVATE)
+            .getBoolean("mic_asked", false)
+        if (askedBefore &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            // Permanently denied: the system dialog will not show again.
+            AlertDialog.Builder(this)
+                .setTitle("Microphone permission")
+                .setMessage("Microphone is blocked for this app. Open Android " +
+                    "app settings and allow Microphone, then come back.")
+                .setPositiveButton("Open app settings") { _, _ ->
+                    startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+            return
+        }
+        getSharedPreferences("linka", MODE_PRIVATE).edit()
+            .putBoolean("mic_asked", true).apply()
         if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             AlertDialog.Builder(this)
                 .setTitle("Microphone permission")
