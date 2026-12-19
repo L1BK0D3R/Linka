@@ -14,15 +14,12 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * GIF search/trending via Tenor or GIPHY, using the user's own free API
- * key (Settings → GIF), the same pattern as the Gemini key. There is no
- * legitimate no-key GIF API: Tenor and GIPHY both require a key (free
- * tier), and scraping their websites would break their terms and stop
- * working without notice, so the key is required and never embedded.
- *
- * Tenor key: developers.google.com/tenor (Google Cloud project, enable
- * the Tenor API, create an API key). GIPHY key: developers.giphy.com
- * (create an app, copy the API key; the free beta key is rate-limited).
+ * GIF search/trending via GIPHY. A built-in GIPHY key (embedded at the
+ * owner's direction) makes the GIF tab work out of the box; the user can
+ * override it with their own free key in Settings → GIF
+ * (developers.giphy.com — create an app, copy the API key; the free
+ * beta key is rate-limited). Tenor was removed: its API is no longer
+ * issued to new developers.
  */
 object GifClient {
 
@@ -37,52 +34,14 @@ object GifClient {
         val pageUrl: String
     )
 
-    fun attribution(provider: String): String =
-        if (provider == "giphy") "Powered by GIPHY" else "Via Tenor"
+    fun attribution(): String = "Powered by GIPHY"
 
     /**
      * Trending when [query] is blank, otherwise search. Blocking network
      * call — run on a background thread. Throws with a readable message.
      */
-    fun fetch(provider: String, apiKey: String, query: String): List<GifItem> {
-        val q = query.trim()
-        return if (provider == "giphy") fetchGiphy(apiKey, q)
-        else fetchTenor(apiKey, q)
-    }
-
-    private fun fetchTenor(apiKey: String, query: String): List<GifItem> {
-        val base = if (query.isEmpty())
-            "https://tenor.googleapis.com/v2/featured"
-        else
-            "https://tenor.googleapis.com/v2/search?q=" + enc(query)
-        val url = base + (if (query.isEmpty()) "?" else "&") +
-            "key=" + enc(apiKey) +
-            "&client_key=linka_keyboard&limit=24" +
-            "&media_filter=tinygif,gif&contentfilter=medium"
-        val root = JSONObject(get(url))
-        val results = root.optJSONArray("results") ?: return emptyList()
-        val out = mutableListOf<GifItem>()
-        for (i in 0 until results.length()) {
-            val item = results.optJSONObject(i) ?: continue
-            val formats = item.optJSONObject("media_formats") ?: continue
-            val preview = formats.optJSONObject("tinygif")?.optString("url").orEmpty()
-            val full = formats.optJSONObject("gif")?.optString("url")
-                ?.ifEmpty { preview } ?: preview
-            if (preview.isEmpty() || full.isEmpty()) continue
-            out.add(
-                GifItem(
-                    id = item.optString("id", "tenor$i"),
-                    title = item.optString("content_description", "GIF"),
-                    previewUrl = preview,
-                    fullUrl = full,
-                    pageUrl = item.optString("itemurl", "https://tenor.com")
-                )
-            )
-        }
-        return out
-    }
-
-    private fun fetchGiphy(apiKey: String, query: String): List<GifItem> {
+    fun fetch(apiKey: String, query: String): List<GifItem> {
+        val query = query.trim()
         val base = if (query.isEmpty())
             "https://api.giphy.com/v1/gifs/trending"
         else

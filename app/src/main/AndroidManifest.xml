@@ -3,7 +3,7 @@
 
     <!-- Key-press haptics (normal permission, no prompt). -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- AI panel (user's Gemini key), GIF tab (user's Tenor/GIPHY key),
+    <!-- AI panel (user's Gemini key), GIF tab (GIPHY),
          voice model download and update checks (normal permission). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only for the 🎤 voice button; requested at runtime from Settings

@@ -117,26 +117,27 @@ class Prefs(context: Context) {
         get() = sp.getString("github_token", "") ?: ""
         set(v) = sp.edit().putString("github_token", v.trim()).apply()
 
-    /** GIF provider: "giphy" (default) or "tenor". */
-    var gifProvider: String
-        get() = sp.getString("gif_provider", "giphy") ?: "giphy"
-        set(v) = sp.edit().putString("gif_provider", v).apply()
+    init {
+        // Tenor was removed (its API is no longer issued). If the old
+        // provider setting says Tenor, the stored key is a Tenor key and
+        // useless for GIPHY — clear it so the built-in key takes over.
+        if (sp.contains("gif_provider")) {
+            val edit = sp.edit().remove("gif_provider")
+            if (sp.getString("gif_provider", "") == "tenor") {
+                edit.remove("gif_api_key")
+            }
+            edit.apply()
+        }
+    }
 
     /**
-     * Optional user override for the Tenor/GIPHY API key, entered in
+     * Optional user override for the GIPHY API key, entered in
      * Settings → GIF and kept only in private SharedPreferences.
      * Blank means: use the built-in GIPHY key below.
      */
     var gifApiKey: String
         get() = sp.getString("gif_api_key", "") ?: ""
         set(v) = sp.edit().putString("gif_api_key", v.trim()).apply()
-
-    /**
-     * Provider actually used: with no user key, GIPHY with the built-in
-     * key, so the GIF tab works out of the box.
-     */
-    val effectiveGifProvider: String
-        get() = if (gifApiKey.isBlank()) "giphy" else gifProvider
 
     /** Key actually used: the user's override, else the built-in key. */
     val effectiveGifApiKey: String

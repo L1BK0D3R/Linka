@@ -247,7 +247,7 @@ class SettingsActivity : Activity() {
         addSection("AI (Gemini)", Icon.SPARKLE,
             "ai gemini api key model rewrite grammar translate tone", aiCard())
         addSection("GIF", Icon.EMOJI,
-            "gif tenor giphy api key search trending sticker animation", gifCard())
+            "gif giphy api key search trending sticker animation", gifCard())
         addSection("Privacy", Icon.PIN,
             "privacy data clipboard learned local", privacyCard())
 
@@ -836,28 +836,14 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            addView(body("GIF search uses GIPHY by default — no setup " +
-                "needed. Optionally enter your own Tenor or GIPHY key " +
-                "to override; it is stored on this device only. " +
-                "Leave the key blank to use the built-in GIPHY key."))
-            addView(fieldLabel("Provider").apply {
-                layoutParams = matchWrap(top = 12)
-            })
-            addView(segmented(
-                listOf("tenor" to "Tenor", "giphy" to "GIPHY"),
-                prefs.gifProvider
-            ) { value ->
-                prefs.gifProvider = value
-                buildUi()
-            }.apply { layoutParams = matchWrap(top = 6) })
+            addView(body("GIF search uses GIPHY — no setup needed. " +
+                "Optionally enter your own GIPHY key to override; it " +
+                "is stored on this device only. Leave the key blank " +
+                "to use the built-in GIPHY key."))
             addView(fieldLabel("API key").apply {
                 layoutParams = matchWrap(top = 14)
             })
-            val gifKeyField = inputField(
-                if (prefs.gifProvider == "giphy")
-                    "GIPHY API key (optional)"
-                else "Tenor API key"
-            ).apply {
+            val gifKeyField = inputField("GIPHY API key (optional)").apply {
                 inputType = InputType.TYPE_CLASS_TEXT or
                     InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setText(prefs.gifApiKey)

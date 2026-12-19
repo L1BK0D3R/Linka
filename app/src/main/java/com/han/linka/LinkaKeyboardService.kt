@@ -2657,8 +2657,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     // -------------------------------------------------------------------- GIF
     /**
-     * GIF tab inside the emoji panel: trending + search via Tenor/GIPHY
-     * via GIPHY by default (built-in key; Settings → GIF can override). Tap inserts the
+     * GIF tab inside the emoji panel: trending + search via GIPHY
+     * (built-in key; Settings → GIF can override). Tap inserts the
      * GIF with commitContent when the editor accepts image/gif; otherwise
      * it is copied to the clipboard (paste where supported) and a
      * long-press shares it.
@@ -2714,8 +2714,7 @@ class LinkaKeyboardService : InputMethodService() {
 
         if (prefs.effectiveGifApiKey.isBlank()) {
             container.addView(TextView(this).apply {
-                text = "GIF search needs your own free Tenor or GIPHY " +
-                    "API key — there is no no-key option. Add it in " +
+                text = "GIF search needs a GIPHY API key. Add it in " +
                     "Settings → GIF."
                 textSize = 14f
                 setTextColor(palette.mutedText)
@@ -2725,7 +2724,7 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
 
-        val cacheKey = prefs.effectiveGifProvider + "|" + gifQuery.trim().lowercase()
+        val cacheKey = gifQuery.trim().lowercase()
         if (gifLoadedFor != cacheKey && !gifLoading) loadGifs(cacheKey)
         when {
             gifLoading && gifItems.isEmpty() ->
@@ -2782,7 +2781,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         container.addView(TextView(this).apply {
-            text = GifClient.attribution(prefs.effectiveGifProvider) +
+            text = GifClient.attribution() +
                 " · tap to insert · long-press to share"
             textSize = 11f
             setTextColor(palette.mutedText)
@@ -2810,12 +2809,11 @@ class LinkaKeyboardService : InputMethodService() {
     private fun loadGifs(cacheKey: String) {
         gifLoading = true
         gifError = ""
-        val provider = prefs.effectiveGifProvider
         val key = prefs.effectiveGifApiKey
         val query = gifQuery
         Thread {
             try {
-                val items = GifClient.fetch(provider, key, query)
+                val items = GifClient.fetch(key, query)
                 handler.post {
                     gifLoading = false
                     gifItems = items

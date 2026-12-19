@@ -45,9 +45,9 @@ Gemini AI actions.
   the APK), so the newest emoji show even if the device emoji font is
   older (Android 13+; older versions use the system font). Emoji
   inserted into other apps still render with those apps'/the system's
-  font. A **GIF** tab offers trending + search via Tenor or GIPHY with
-  your own free API key (Settings → GIF; neither provider has a no-key
-  option, and no key is embedded in the APK). Tap a GIF to insert it
+  font. A **GIF** tab offers trending + search via GIPHY (built-in key,
+  so it works out of the box; Settings → GIF can override with your own
+  free key). Tap a GIF to insert it
   (commitContent `image/gif` where the editor accepts it, otherwise it
   is copied to the clipboard); long-press shares it. Back closes an open panel (emoji/clipboard/saved/AI/edit/read)
   back to the keyboard first; it only hides the keyboard when no panel
