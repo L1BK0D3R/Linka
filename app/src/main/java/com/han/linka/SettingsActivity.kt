@@ -693,10 +693,11 @@ class SettingsActivity : Activity() {
             else ""
         val notes = release.notes.lines()
             .map { it.trim().trimStart('#', '-', '*', ' ') }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !it.equals("null", true) }
             .joinToString("\n")
             .take(600)
-            .ifBlank { "A newer version is ready to install." }
+            .ifBlank { "Bug fixes and improvements in " +
+                "${release.displayVersion}." }
 
         val status = body("").apply {
             visibility = View.GONE
@@ -770,6 +771,7 @@ class SettingsActivity : Activity() {
             })
             addView(body(notes).apply {
                 textSize = 14f
+                setTextColor(fg)
                 maxLines = 6
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })

@@ -114,16 +114,91 @@ object Updater {
             candidate > 0 -> candidate > installedCode
             else -> compareSemver(tag.removePrefix("v"), installedName) > 0
         }
+        // The CI workflow publishes releases with no body, so "What's
+        // new" was empty. Fall back to the tagged commit's message,
+        // then to a generic line — notes are never blank.
+        var notes = cleanNotes(
+            if (root.isNull("body")) "" else root.optString("body"))
+        if (notes.isBlank()) {
+            notes = cleanNotes(commitMessageForTag(
+                tag, root.optString("target_commitish"), token))
+        }
+        if (notes.isBlank()) {
+            val label = if (candidate > 100) "build ${candidate - 100}"
+                else tag.removePrefix("v")
+            notes = "Bug fixes and improvements in $label."
+        }
         return Release(
             tag = tag,
             name = root.optString("name", tag),
-            notes = root.optString("body"),
+            notes = notes,
             assetApiUrl = apk.optString("url"),
             assetName = apk.optString("name", "Linka.apk"),
             assetSize = apk.optLong("size"),
             candidateCode = candidate,
             newerThanInstalled = newer
         )
+    }
+
+    /** Normalise release notes / commit message for the dialog:
+     *  drop JSON "null", strip a conventional-commit prefix and the
+     *  version tag, keep the human-readable summary. */
+    private fun cleanNotes(raw: String): String {
+        var text = raw.trim()
+        if (text.equals("null", ignoreCase = true)) return ""
+        // First paragraph only for commit messages (subject + body
+        // details are too long for the dialog); release bodies keep
+        // their lines for the dialog's own trimming.
+        text = text.replace(
+            Regex("""^(feat|fix|chore|refactor|perf|docs|style|test)(\([^)]*\))?!?:\s*"""),
+            "")
+        text = text.replace(Regex("""^v\d+\.\d+(\.\d+)?\s+"""), "")
+        return text.trim().replaceFirstChar { it.uppercase() }
+    }
+
+    /** Commit message the release tag points at, or "" on any
+     *  failure (notes then fall back to a generic line). */
+    private fun commitMessageForTag(
+        tag: String, targetCommitish: String, token: String
+    ): String {
+        return try {
+            var sha = targetCommitish.trim()
+                .takeIf { it.matches(Regex("[0-9a-fA-F]{40}")) } ?: ""
+            if (sha.isBlank() && tag.isNotBlank()) {
+                val encoded = tag.replace("/", "%2F")
+                val ref = getJson(
+                    "https://api.github.com/repos/$REPO/git/ref/tags/$encoded",
+                    token) ?: return ""
+                val obj = ref.optJSONObject("object") ?: return ""
+                sha = obj.optString("sha")
+                if (obj.optString("type") == "tag" && sha.isNotBlank()) {
+                    // Annotated tag: dereference to the commit.
+                    val tagObj = getJson(
+                        "https://api.github.com/repos/$REPO/git/tags/$sha",
+                        token) ?: return ""
+                    sha = tagObj.optJSONObject("object")
+                        ?.optString("sha") ?: return ""
+                }
+            }
+            if (sha.isBlank()) return ""
+            val commit = getJson(
+                "https://api.github.com/repos/$REPO/commits/$sha", token)
+                ?: return ""
+            commit.optJSONObject("commit")?.optString("message") ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun getJson(url: String, token: String): JSONObject? {
+        val conn = open(url, token, "application/vnd.github+json")
+        return try {
+            if (conn.responseCode !in 200..299) null
+            else JSONObject(
+                conn.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /** v1.1.<run> -> run + 100 (matches build.gradle.kts versionCode). */
