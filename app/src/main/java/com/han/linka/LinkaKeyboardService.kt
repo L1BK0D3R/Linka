@@ -267,6 +267,15 @@ class LinkaKeyboardService : InputMethodService() {
     private var cachedInlineSuggestions: List<InlineSuggestion> = emptyList()
     private var cachedInlinePackage: String? = null
     private var cachedInlineAtMs = 0L
+    // Login context survives the fill: after a chip is picked the
+    // system ends the autofill session, focus may move to a field
+    // we do not recognise as login, and the chip surfaces die —
+    // the Autofill pill must stay visible in this app for a while
+    // so a wrong pick can be re-requested, not just re-shown.
+    private var autofillContextPackage: String? = null
+    private var autofillContextAtMs = 0L
+    private var autofillRetriggerAtMs = 0L
+    private var autofillAutoRetriggerAtMs = 0L
     private var aiSourceText = ""
     private var aiHadSelection = false
 
@@ -478,12 +487,16 @@ class LinkaKeyboardService : InputMethodService() {
             !cachedChipsFresh(info?.packageName)) {
             clearInlineChips()
         }
-        if (fieldLogin) noteAutofillEvent(
-            "login field focused (restarting=" + restarting + ")")
+        if (fieldLogin) {
+            noteAutofillContext(info?.packageName)
+            noteAutofillEvent(
+                "login field focused (restarting=" + restarting + ")")
+        }
         // Returning to a login field in the same app shortly after
         // picking a chip: bring the chips back instead of waiting
         // for a fresh response that may never come.
-        if (fieldLogin && inlineSuggestions.isEmpty() &&
+        if ((fieldLogin || autofillContextFresh(info?.packageName)) &&
+            inlineSuggestions.isEmpty() &&
             cachedChipsFresh(info?.packageName)
         ) {
             inlineSuggestions = cachedInlineSuggestions
@@ -643,9 +656,30 @@ class LinkaKeyboardService : InputMethodService() {
             // re-pick) wiped them. Refresh the window from this
             // selection moment so re-picking is never rushed.
             cachedInlineAtMs = System.currentTimeMillis()
-            noteAutofillEvent("empty response, keeping cached chips")
-            showCachedInlineChips()
+            noteAutofillContext(currentInputEditorInfo?.packageName)
+            noteAutofillEvent(
+                "empty response, re-inflating cached chips fresh")
+            // The surfaces that were showing are dead once the
+            // session ends (button/row stayed, credential data
+            // blanked — Han, v1.46). Re-inflate fresh surfaces
+            // instead of just making the old row visible again.
+            showCachedInlineChips(forceReinflate = true)
             updateSuggestions()
+            // Chip PendingIntents are effectively single-use: after
+            // a fill the cached data chips may never work again.
+            // Automatically start a fresh autofill session so new
+            // data chips reappear without Han tapping anything.
+            // Guarded inside retriggerAutofill(auto=true) against
+            // loops (only once per fresh chip set) and against
+            // reopening a keyboard the user/app already closed.
+            handler.postDelayed({
+                if (isInputViewShown &&
+                    (fieldLogin || autofillContextFresh(
+                        currentInputEditorInfo?.packageName))
+                ) {
+                    retriggerAutofill(auto = true)
+                }
+            }, 700)
             return true
         }
         inlineSuggestions = incoming
@@ -653,6 +687,7 @@ class LinkaKeyboardService : InputMethodService() {
             cachedInlineSuggestions = incoming
             cachedInlinePackage = currentInputEditorInfo?.packageName
             cachedInlineAtMs = System.currentTimeMillis()
+            noteAutofillContext(currentInputEditorInfo?.packageName)
         }
         inlineViews = emptyList()
         inlineGeneration++
@@ -705,8 +740,18 @@ class LinkaKeyboardService : InputMethodService() {
      *  surfaces attached; if the same set is already inflated and
      *  attached, just make sure the row is visible. Otherwise
      *  start from a clean row and inflate fresh surfaces. */
-    private fun showCachedInlineChips() {
-        if (inlineSuggestions === cachedInlineSuggestions &&
+    private fun showCachedInlineChips(forceReinflate: Boolean = false) {
+        // Already inflating/showing this exact set: do not churn.
+        if (!forceReinflate &&
+            inlineSuggestions === cachedInlineSuggestions &&
+            inlineInflatedFor == inlineGeneration &&
+            autofillRow?.parent != null
+        ) {
+            autofillRow?.visibility = View.VISIBLE
+            return
+        }
+        if (!forceReinflate &&
+            inlineSuggestions === cachedInlineSuggestions &&
             inlineViews.isNotEmpty() &&
             autofillRow?.parent != null
         ) {
@@ -720,6 +765,80 @@ class LinkaKeyboardService : InputMethodService() {
         removeAutofillRow()
         ensureAutofillRow()
         inflateInlineChips()
+    }
+
+    private fun noteAutofillContext(pkg: String?) {
+        if (pkg != null) autofillContextPackage = pkg
+        autofillContextAtMs = System.currentTimeMillis()
+    }
+
+    /** Still in the same app's login flow (5 min): keep the
+     *  Autofill pill visible even if the current field is not
+     *  recognised as a login field. */
+    private fun autofillContextFresh(pkg: String?): Boolean =
+        autofillContextAtMs > 0 &&
+            (autofillContextPackage == null || pkg == null ||
+                autofillContextPackage == pkg) &&
+            System.currentTimeMillis() - autofillContextAtMs < 300_000
+
+    /**
+     * Pill tap: get the credential DATA back, not just the button.
+     * Cached chips alone are not enough after a fill — the system
+     * ends the autofill session and the chip surfaces/PendingIntents
+     * may be single-use, so re-showing them can stay blank. So:
+     * 1) re-inflate cached chips with fresh surfaces right away;
+     * 2) hide + re-show the IME — the framework resends the
+     *    previous inline suggestions when the input view starts
+     *    again with focus unchanged, giving brand-new chip objects;
+     * 3) best-effort requestAutofill on our root.
+     * If no fresh response arrives, the re-inflated cached chips
+     * are shown again so something tappable is always there.
+     */
+    private fun retriggerAutofill(auto: Boolean = false) {
+        val am = getSystemService(AutofillManager::class.java)
+        val hasService = Build.VERSION.SDK_INT >= 26 &&
+            am?.hasEnabledAutofillServices() == true
+        if (!hasService) {
+            onAutofillChip()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - autofillRetriggerAtMs < 800) return
+        if (auto) {
+            // Once per fresh chip set: if no new response arrived
+            // since the last auto re-trigger, do not loop hide/show.
+            // A new fill (fresh response, then empty) re-arms it.
+            if (autofillAutoRetriggerAtMs > 0 &&
+                inlineResponseAtMs < autofillAutoRetriggerAtMs
+            ) return
+            if (!isInputViewShown) return
+            autofillAutoRetriggerAtMs = now
+        }
+        autofillRetriggerAtMs = now
+        noteAutofillContext(currentInputEditorInfo?.packageName)
+        noteAutofillEvent(
+            if (auto) "auto re-trigger after fill, fresh session"
+            else "pill tapped, re-triggering autofill")
+        if (cachedChipsFresh(currentInputEditorInfo?.packageName)) {
+            showCachedInlineChips(forceReinflate = true)
+        }
+        try { root?.let { am?.requestAutofill(it) } } catch (e: Exception) { }
+        // Hide/show cycle: onFinishInputView keeps the cache +
+        // context, onStartInputView restores chips, and the
+        // framework resends fresh inline suggestions.
+        try { hideWindow() } catch (e: Exception) { }
+        handler.postDelayed({
+            try { showWindow(true) } catch (e: Exception) { }
+            updateSuggestions()
+            if (inlineResponseAtMs < autofillRetriggerAtMs &&
+                cachedChipsFresh(currentInputEditorInfo?.packageName)
+            ) {
+                noteAutofillEvent(
+                    "re-trigger: no fresh response yet, cached chips shown")
+                showCachedInlineChips(forceReinflate = true)
+                updateSuggestions()
+            }
+        }, 450)
     }
 
     private fun removeAutofillRow() {
@@ -2815,9 +2934,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
             ensureAutofillRow()
             inflateInlineChips()
-            if (inlineViews.isEmpty()) {
-                bar.addView(autofillChip())
-            }
+            // Pill stays even while chips show: after a fill the
+            // chip data can blank out, and this is the way back.
+            bar.addView(autofillChip())
             return
         }
         if (pcMode()) {
@@ -2847,8 +2966,21 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         if (fieldLogin) {
+            // Data chips always shown on a login field when we
+            // have a fresh set for this app, not just the pill.
+            if (cachedChipsFresh(currentInputEditorInfo?.packageName)) {
+                showCachedInlineChips()
+            }
             bar.addView(autofillChip())
             return
+        }
+        // Same app, just after a login fill: keep the pill next to
+        // the normal suggestions so another login can be picked
+        // without hunting for a recognised login field first.
+        if (autofillContextFresh(currentInputEditorInfo?.packageName) &&
+            cachedChipsFresh(currentInputEditorInfo?.packageName)
+        ) {
+            bar.addView(autofillChip())
         }
         if (incognito()) {
             bar.addView(TextView(this).apply {
@@ -2982,8 +3114,9 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Neutral autofill pill matching the keys — no accent fill,
-     *  no emoji, no extra label text. Tapping re-shows cached
-     *  chips when we have them, else guides to the service. */
+     *  no emoji, no extra label text. Always visible on login
+     *  fields (and briefly after a fill in the same app); tapping
+     *  re-triggers autofill to fetch fresh credential chips. */
     private fun autofillChip(): TextView = TextView(this).apply {
         text = "Autofill"
         textSize = 13.5f
@@ -2999,11 +3132,7 @@ class LinkaKeyboardService : InputMethodService() {
         ).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
         setOnClickListener {
             feedback()
-            if (cachedChipsFresh(
-                    currentInputEditorInfo?.packageName)) {
-                showCachedInlineChips()
-                updateSuggestions()
-            } else onAutofillChip()
+            retriggerAutofill()
         }
     }
 

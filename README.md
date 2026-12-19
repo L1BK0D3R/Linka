@@ -9,6 +9,25 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.47)
+
+- **Autofill data chips come back after a fill (v1.47)** — Han:
+  the Autofill button showed but the credential data chips were
+  gone after selecting once, so a wrong pick could not be replaced.
+  Chip surfaces/PendingIntents are effectively single-use once the
+  system ends the autofill session. Now: the Autofill pill is
+  always visible on login fields (and briefly after a fill in the
+  same app, next to normal suggestions); data chips are restored
+  on login fields from the fresh cached set; cached chips are
+  re-inflated with fresh surfaces instead of just re-showing the
+  dead row; and after a fill (empty response) Linka automatically
+  re-triggers a fresh autofill session (IME hide/show cycle, which
+  makes the framework resend inline suggestions, plus best-effort
+  requestAutofill) so new data chips reappear without tapping.
+  Auto re-trigger is guarded: once per fresh chip set (no loop),
+  and never reopens a keyboard that was already closed. Tapping
+  the pill does the same re-trigger manually.
+
 ## Features (v1.44)
 
 - **Autofill chips in a dedicated row (v1.44)** — chips still did not
