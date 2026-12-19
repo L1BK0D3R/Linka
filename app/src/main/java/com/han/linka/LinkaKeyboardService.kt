@@ -163,6 +163,8 @@ class LinkaKeyboardService : InputMethodService() {
     // would also disturb autofill chip surfaces).
     private var toolbarToolViews: List<View> = emptyList()
     private var toolbarToolsHidden = false
+    /** Main-row tool button width; shrinks when many tools (up to 8) are pinned. */
+    private var toolbarButtonDp = 44
     private var lastSuggestionSignature: String = ""
     private var contentFrame: FrameLayout? = null
 
@@ -1062,6 +1064,14 @@ class LinkaKeyboardService : InputMethodService() {
         }
         // Autofill chips live in their own dedicated row below the
         // toolbar, so tool icons stay visible here.
+        // Up to 8 pinned tools + ⋯ must fit one row: shrink each
+        // button slot when needed (44dp default, ~36dp at 8 tools
+        // on a 360dp screen) instead of clipping the last tools.
+        val pinnedCount = toolbarCatalog().count { it.id in prefs.toolbarTools }
+        val screenDp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
+        toolbarButtonDp = minOf(44,
+            ((screenDp - 8) / (pinnedCount + 1)).toInt() - 4).coerceAtLeast(30)
         val toolViews = mutableListOf<View>()
         for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
             .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
@@ -1198,7 +1208,8 @@ class LinkaKeyboardService : InputMethodService() {
                 else keyBackground(
                     if (prefs.toolbarRoundChips) palette.specialKeyBackground
                     else palette.background, toolbarRadius())
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                dp(toolbarButtonDp), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
             attachPressEffect(this)
@@ -1336,7 +1347,8 @@ class LinkaKeyboardService : InputMethodService() {
                 else keyBackground(
                     if (prefs.toolbarRoundChips) palette.specialKeyBackground
                     else palette.background, toolbarRadius())
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                dp(toolbarButtonDp), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
             attachPressEffect(this)
@@ -3059,20 +3071,15 @@ class LinkaKeyboardService : InputMethodService() {
             })
         }
         val prefix = currentWord()
-        val suggestions = when {
-            // Next-word prediction after a space, or after Myanmar
-            // sentence punctuation (။ / ၊, with or without a space).
-            prefix.isEmpty() && (beforeText.endsWith(" ") ||
-                beforeText.trimEnd().endsWith("။") ||
-                beforeText.trimEnd().endsWith("၊")) -> {
-                val prev = Regex("[A-Za-z']+|\\S+").findAll(beforeText.trimEnd())
-                    .lastOrNull()?.value ?: ""
-                if (prev.isEmpty()) emptyList()
-                else Dictionary.nextWord(prev, bigrams.nextFor(prev))
-            }
-            language == "my" -> Dictionary.suggestMyanmar(prefix, recentWords.all())
-            else -> Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
-        }
+        // Before typing (no word started): no suggestion text at
+        // all — strip stays empty, tools only (Han, v1.62). No
+        // recent-words or next-word predictions in the strip;
+        // contextual chips above (Paste / calculator / undo fix)
+        // still show. Suggestions appear once a word is started.
+        if (prefix.isEmpty()) return
+        val suggestions =
+            if (language == "my") Dictionary.suggestMyanmar(prefix, recentWords.all())
+            else Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
         // While typing with no dictionary match, show the typed word
         // itself (Gboard verbatim slot) instead of a blank strip —
         // the toolbar buttons are hidden in this state.

@@ -286,7 +286,7 @@ class Prefs(context: Context) {
             "password", "read", "sticker", "emoji", "settings")
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
             listOf("clipboard", "edit", "ai", "voice")
-        const val MAX_TOOLBAR_TOOLS = 6
+        const val MAX_TOOLBAR_TOOLS = 8
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF2563EB.toInt(),
             "Teal" to 0xFF0F766E.toInt(),

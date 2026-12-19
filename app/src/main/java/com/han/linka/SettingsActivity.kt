@@ -1098,7 +1098,7 @@ class SettingsActivity : Activity() {
         })
         addView(dividerView())
         // Toolbar customize: choose which tools sit in the main row
-        // (max 6, suggestion strip needs room) and their order with
+        // (max 8; buttons shrink to fit) and their order with
         // ↑/↓. Everything else stays in the ⋯ overflow.
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
