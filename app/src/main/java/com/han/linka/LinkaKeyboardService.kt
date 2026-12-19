@@ -1019,7 +1019,9 @@ class LinkaKeyboardService : InputMethodService() {
      * Gboard-style toolbar: only the everyday tools stay visible
      * (Clipboard / Edit / AI / Voice) so the suggestion strip — and the
      * Quick Paste chip inside it — always has room and never clips.
-     * Everything else (Saved, Emoji, Read aloud, Settings, Hide) lives
+     * Everything else (Saved, Read aloud, Settings, Hide) lives
+     * (Emoji is NOT here: the bottom-row emoji key already opens it,
+     * so an overflow copy was a duplicate button.)
      * behind the ⋯ button in a labeled expanded row, shown only while
      * expanded so keyboard height is unchanged the rest of the time.
      */
@@ -1140,7 +1142,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Panels reachable only from the expanded row. */
     private fun overflowPanelActive(): Boolean =
-        panel == Panel.SAVED || panel == Panel.EMOJI || panel == Panel.READ ||
+        panel == Panel.SAVED || panel == Panel.READ ||
             panel == Panel.TRANSLATE || panel == Panel.STICKER ||
             panel == Panel.PASSWORD
 
@@ -1183,7 +1185,6 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(2), 0, dp(2), dp(4))
         }
         row.addView(expandedTool(Icon.BOOKMARK, "Saved", Panel.SAVED))
-        row.addView(expandedTool(Icon.EMOJI, "Emoji", Panel.EMOJI))
         row.addView(expandedTool(Icon.GLOBE, "Translate", Panel.TRANSLATE))
         row.addView(expandedTool(Icon.LOCK, "Password", Panel.PASSWORD) { openPasswordPanel() })
         return row
@@ -1200,7 +1201,7 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(2), 0, dp(2), dp(4))
         }
         row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
-        row.addView(expandedTool(Icon.EMOJI, "Sticker", Panel.STICKER))
+        row.addView(expandedTool(Icon.STICKER, "Sticker", Panel.STICKER))
         row.addView(expandedTool(Icon.GEAR, "Settings", null) { openSettings() })
         return row
     }
@@ -1828,8 +1829,9 @@ class LinkaKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressRunnable)
                     view.isPressed = false
-                    view.animate().scaleX(1f).scaleY(1f)
-                        .setDuration(90L).start()
+                    // No scale reset here: pressEffect self-restores,
+                    // and resetting on release cancelled the dip on
+                    // quick taps before it was visible.
                     val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
                     val dx = event.x - downX
                     val heldMs = System.currentTimeMillis() - downAt
@@ -2010,13 +2012,22 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------- overlay (no window)
-    private fun hideOverlay() {
+    /** Clears overlay content but keeps press-effect rings: they
+     *  finish their fade on their own. showKeyPreview used to call
+     *  removeAllViews() right after pressEffect() on character keys,
+     *  deleting the ring before it was ever seen — that is why the
+     *  effect appeared to work on some keys and not others. */
+    private fun clearOverlayExceptRings() {
         overlay?.let {
-            // Press-effect rings finish their fade on their own;
-            // everything else (preview/alternates/trail) goes now.
             for (i in it.childCount - 1 downTo 0) {
                 if (it.getChildAt(i).tag != "press_ring") it.removeViewAt(i)
             }
+        }
+    }
+
+    private fun hideOverlay() {
+        overlay?.let {
+            clearOverlayExceptRings()
             it.setOnClickListener(null)
             it.isClickable = false
             it.isFocusable = false
@@ -2036,7 +2047,7 @@ class LinkaKeyboardService : InputMethodService() {
     /** Gboard key-preview bubble above the pressed key. */
     private fun showKeyPreview(anchor: View, label: String) {
         val over = overlay ?: return
-        over.removeAllViews()
+        clearOverlayExceptRings()
         val w = dp(54); val h = dp(64)
         val (x, y) = overlayPos(anchor, w, h)
         over.addView(TextView(this).apply {
@@ -2063,7 +2074,7 @@ class LinkaKeyboardService : InputMethodService() {
         anchor: View, alternates: List<String>
     ): Pair<List<TextView>, View> {
         val over = overlay ?: return emptyList<TextView>() to anchor
-        over.removeAllViews()
+        clearOverlayExceptRings()
         val perRow = 8
         val cellW = dp(46); val cellH = dp(52)
         val rows = (alternates.size + perRow - 1) / perRow
@@ -3264,6 +3275,7 @@ class LinkaKeyboardService : InputMethodService() {
                     setImageURI(Uri.parse(entry.imageUri))
                     scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                     layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+                    attachPressEffect(this)
                     setOnClickListener { feedback(); insertClipboardImage(entry.imageUri) }
                 })
                 row.addView(TextView(this).apply {
@@ -3272,6 +3284,7 @@ class LinkaKeyboardService : InputMethodService() {
                     setTextColor(palette.keyText)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setPadding(dp(10), 0, 0, 0)
+                    attachPressEffect(this)
                     setOnClickListener { feedback(); insertClipboardImage(entry.imageUri) }
                 })
             } else {
@@ -3282,6 +3295,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(palette.keyText)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                attachPressEffect(this)
                 setOnClickListener {
                     feedback()
                     insertWithUndo(entry.text)
@@ -3442,6 +3456,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(palette.keyText)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                attachPressEffect(this)
                 setOnClickListener {
                     feedback()
                     insertWithUndo(entry.text)
@@ -3870,6 +3885,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gravity = Gravity.CENTER
                 contentDescription = "Back to emoji"
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+                attachPressEffect(this)
                 setOnClickListener { feedback(); exitEmojiSearch() }
             })
         }
@@ -3881,6 +3897,7 @@ class LinkaKeyboardService : InputMethodService() {
             background = rounded(palette.keyBackground, 21, palette.outline)
             setPadding(dp(14), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 if (!emojiSearchMode) enterEmojiSearch()
@@ -3898,6 +3915,7 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
             visibility = if (emojiQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 emojiQuery = ""
@@ -4378,6 +4396,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 translateCapture = true
@@ -4574,6 +4593,7 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
             contentDescription = "Back to Translate"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+            attachPressEffect(this)
             setOnClickListener { feedback(); closeLangPicker() }
         })
         val field = TextView(this).apply {
@@ -4595,6 +4615,7 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
             visibility = View.INVISIBLE
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 langQuery = ""
@@ -4706,6 +4727,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
             setPadding(dp(16), 0, dp(4), 0)
             if (selected) background = rounded(palette.accentContainer, 12)
+            attachPressEffect(this)
             setOnClickListener { feedback(); pickLanguage(lang) }
         }
         val labels = LinearLayout(this).apply {
@@ -4739,6 +4761,7 @@ class LinkaKeyboardService : InputMethodService() {
                 contentDescription =
                     if (pinned) "Unpin ${lang.english}" else "Pin ${lang.english}"
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                attachPressEffect(this)
                 setOnClickListener { feedback(); togglePinLanguage(lang) }
             })
         }
@@ -4813,6 +4836,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 if (gifQuery.isNotBlank()) {
@@ -4887,6 +4911,7 @@ class LinkaKeyboardService : InputMethodService() {
                                 .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
                             if (item != null) {
                                 loadGifPreview(this, item)
+                                attachPressEffect(this)
                                 setOnClickListener {
                                     feedback()
                                     insertGif(item)
@@ -5665,28 +5690,28 @@ class LinkaKeyboardService : InputMethodService() {
     private fun pressEffect(anchor: View) {
         if (!prefs.keyPressEffect) return
         anchor.animate().cancel()
-        anchor.animate().scaleX(0.94f).scaleY(0.94f)
-            .setDuration(60L)
+        anchor.animate().scaleX(0.90f).scaleY(0.90f)
+            .setDuration(45L)
             .withEndAction {
                 // Dip and come back on its own, so every caller
                 // (glide letters, held-key repeats, toolbar/chip
                 // taps that rebuild the view) restores cleanly.
                 anchor.animate().scaleX(1f).scaleY(1f)
-                    .setDuration(110L).start()
+                    .setDuration(130L).start()
             }
             .start()
         val over = overlay ?: return
         if (over.width == 0) return
         val a = IntArray(2); anchor.getLocationOnScreen(a)
         val o = IntArray(2); over.getLocationOnScreen(o)
-        val size = dp(34)
+        val size = dp(40)
         val ring = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.TRANSPARENT)
-                setStroke(dp(2), palette.accent)
+                setStroke(dp(3), palette.accent)
             }
-            alpha = 0.55f
+            alpha = 0.8f
             // Above the keys' own elevation, or the ring hides
             // behind the key faces.
             elevation = dp(12).toFloat()
@@ -5701,7 +5726,7 @@ class LinkaKeyboardService : InputMethodService() {
         over.addView(ring)
         ring.bringToFront()
         ring.animate().scaleX(2.1f).scaleY(2.1f).alpha(0f)
-            .setDuration(260L)
+            .setDuration(320L)
             .withEndAction { over.removeView(ring) }
             .start()
     }
@@ -5715,12 +5740,9 @@ class LinkaKeyboardService : InputMethodService() {
      */
     private fun attachPressEffect(view: View) {
         view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> pressEffect(v)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    v.animate().scaleX(1f).scaleY(1f)
-                        .setDuration(90L).start()
-            }
+            // pressEffect self-restores; resetting scale on release
+            // cancelled the dip on quick taps.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) pressEffect(v)
             false
         }
     }

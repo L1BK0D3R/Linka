@@ -14,7 +14,7 @@ import kotlin.math.sin
 enum class Icon {
     CLIPBOARD, BOOKMARK, EDIT, EMOJI, SPARKLE, MIC, SPEAKER, CHEVRON_DOWN,
     GEAR, CLOSE, PIN, CHECK, BACKSPACE, SHIFT, GLOBE, ENTER, UNDO, REDO,
-    KEYBOARD, PLAY, STOP, PLUS, MORE, SEARCH, LOCK, REFRESH
+    KEYBOARD, PLAY, STOP, PLUS, MORE, SEARCH, LOCK, REFRESH, STICKER
 }
 
 class IconView(
@@ -284,6 +284,23 @@ class IconView(
                 path(c) {
                     moveTo(18.6f, 3.8f); lineTo(18.4f, 8.4f); lineTo(13.9f, 8.2f)
                 }
+            }
+            Icon.STICKER -> {
+                // Rounded square with a peeled bottom-right corner.
+                path(c) {
+                    moveTo(5f, 4f); lineTo(19f, 4f)
+                    cubicTo(20.1f, 4f, 21f, 4.9f, 21f, 6f)
+                    lineTo(21f, 13f); lineTo(14f, 20f); lineTo(5f, 20f)
+                    cubicTo(3.9f, 20f, 3f, 19.1f, 3f, 18f)
+                    lineTo(3f, 6f)
+                    cubicTo(3f, 4.9f, 3.9f, 4f, 5f, 4f)
+                }
+                path(c) {
+                    moveTo(21f, 13f); lineTo(14f, 13f)
+                    cubicTo(14f, 16.9f, 14f, 20f, 14f, 20f)
+                }
+                circle(c, 9f, 9.5f, 1f, filled = true)
+                circle(c, 15f, 9.5f, 1f, filled = true)
             }
             Icon.MORE -> {
                 circle(c, 5f, 12f, 1.55f, filled = true)
