@@ -1818,27 +1818,7 @@ class SettingsActivity : Activity() {
                     "In Chrome, also enable third-party autofill " +
                     "(Chrome → Settings → Autofill services → " +
                     "Autofill using another provider), or test in " +
-                    "an app login instead.\n\n" +
-                    "This keyboard selected: " + isKeyboardSelected() +
-                    "\nAutofill service enabled: " +
-                    (try {
-                        getSystemService(
-                            android.view.autofill.AutofillManager::class.java
-                        )?.hasEnabledAutofillServices() == true
-                    } catch (e: Exception) { false }) +
-                    " (Android " + android.os.Build.VERSION.SDK_INT +
-                    ")\n\nAutofill log (newest last):\n" +
-                    (getSharedPreferences("linka", MODE_PRIVATE)
-                        .getString("autofill_log", null)
-                        ?: "none yet — focus a login field first") +
-                    "\n\nHow to read the log: no \"request created\" " +
-                    "= Android/Bitwarden never asked this keyboard " +
-                    "(Bitwarden not the autofill service, Display " +
-                    "not set to Inline, or the app/field does not " +
-                    "support autofill). \"response: 0\" = asked, " +
-                    "but no credential matches that app/site. " +
-                    "\"response: N\" + \"chip inflated\" = chips " +
-                    "were handed to the keyboard strip."
+                    "an app login instead."
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)
