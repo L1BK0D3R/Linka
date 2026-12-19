@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.65**
+- Package: `com.han.linka` · Current version: **1.66**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -126,15 +126,17 @@ provider"). Settings → Privacy has an autofill log for diagnosis.
 
 ### Settings
 
-Layout-1 design in **soft pastel blue** (deep-blue dark variant):
-keyboard preview hero, search, and one row per section (Setup,
-Appearance, Typing, Voice, AI, GIF & Stickers, Saved & Shortcuts,
-Permissions, App update, Backup, Extensions, Privacy) with a live value summary;
-tapping opens that section as a sub-page, and Back returns to the
-same scroll position. Live keyboard preview, System/Light/Dark/AMOLED (pure
+**Gboard-style settings**: no keyboard preview on top of the app —
+a search pill, then grouped white rounded cards of bare-icon rows
+(Setup, Appearance, Typing, Voice, AI, GIF & Stickers, Saved &
+Shortcuts, Permissions, Extensions, Backup, App update, Privacy)
+with a live value summary on a neutral lavender-grey background;
+tapping opens that section as a preference sub-page, and Back
+returns to the same scroll position. Live keyboard preview inside
+Appearance (like Gboard's Theme page), System/Light/Dark/AMOLED (pure
 black) +
 accent colours, key height/label size/borders, toolbar **round
-chips** toggle, **toolbar customize** (Settings → Appearance:
+chips** toggle, **toolbar icon size** slider (18–32 dp), **toolbar customize** (Settings → Appearance:
 choose up to 8 main-row tools and reorder with ↑/↓; the rest
 stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active highlight, no divider, icon-over-label expanded grid); before typing the strip shows no suggestion text, tools only; while typing a word the toolbar buttons disappear and suggestions take the full strip, Gboard-style, returning when the word ends), **suggestion soft-wave animation**, tasteful
 **key-press effect on all keys** (key dip + accent ring; main keys, toolbar, chips, suggestions, emoji and panel keys, glide letters and held-key repeats), **emoji size** slider,
@@ -166,7 +168,7 @@ Dvorak-layout + dictionary zip to unzip, edit and re-import.
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.65 (build N)"). In-app: **entering the app automatically
+"Version 1.66 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
@@ -244,7 +246,7 @@ app/src/main/
     Features.kt, Tools.kt        Panels and helper features
     Updater.kt                   GitHub Releases update check/download
     Extensions.kt                Extension import/apply (theme/layout/dictionary)
-    SettingsActivity.kt          Settings UI (Layout 1, pastel blue)
+    SettingsActivity.kt          Settings UI (Gboard-style grouped cards)
     Icons.kt                     Canvas-drawn line icons
 .github/workflows/build.yml      CI: build + publish Linka.apk Release
 ```

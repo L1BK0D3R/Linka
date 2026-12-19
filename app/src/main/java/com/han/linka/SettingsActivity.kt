@@ -37,11 +37,13 @@ import android.net.Uri
 
 /**
  * Keyboard setup + settings. Programmatic framework Views (dependency-free).
- * Layout 1 sub-page navigation (Han's pick): home shows a keyboard
- * preview, search, and one row per section (pastel icon chip + name +
- * current-value summary + chevron); tapping a row opens that section's
- * controls as a sub-page, back returns home. Soft pastel blue palette
- * in light mode, readable dark-blue variant in dark mode.
+ * Gboard-style settings (Han): no keyboard preview on top of the app —
+ * a search pill, then grouped white rounded cards of bare-icon rows
+ * (icon + name + current-value summary, no chevrons) on a neutral
+ * lavender-grey background; tapping a row opens that section's
+ * controls as a preference sub-page, back returns home to the same
+ * scroll position. The live keyboard preview lives only inside
+ * Appearance, like Gboard's Theme page.
  */
 class SettingsActivity : Activity() {
 
@@ -221,13 +223,10 @@ class SettingsActivity : Activity() {
     // ------------------------------------------------------------------ UI
     private data class Page(
         val label: String, val icon: Icon, val summary: String,
-        val keywords: String, val chip: Int, val build: () -> List<View>
+        val keywords: String, val build: () -> List<View>
     )
 
     private fun pages(): List<Page> {
-        val chipBlue = if (dark) 0xFF1E3A56.toInt() else 0xFFD9EAFB.toInt()
-        val chipLav = if (dark) 0xFF2C2A4A.toInt() else 0xFFE4E1F7.toInt()
-        val chipMint = if (dark) 0xFF173B36.toInt() else 0xFFD9F0E9.toInt()
         val setupSummary = when {
             isKeyboardEnabled() && isKeyboardSelected() ->
                 "Enabled • မြန်မာ & English"
@@ -243,55 +242,47 @@ class SettingsActivity : Activity() {
             if (prefs.suggestions) "suggestions" else null
         ).joinToString(", ").ifEmpty { "All off" }
         return listOf(
-            Page("Setup", Icon.GEAR, setupSummary,
-                "setup enable switch keyboard try typing language", chipBlue
+            Page("Setup", Icon.GLOBE, setupSummary,
+                "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
-            Page("Appearance", Icon.EMOJI, "$themeName • $accentName accent",
-                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size",
-                chipLav) { listOf(appearanceCard()) },
+            Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
+                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
-                "auto correct suggestions vibration intensity sound volume glide preview capitalize double space paste long press learned",
-                chipMint) { listOf(typingCard()) },
+                "auto correct suggestions vibration intensity sound volume glide preview capitalize double space paste long press learned") { listOf(typingCard()) },
             Page("Voice", Icon.MIC,
                 if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
                 else "Voice input • model not downloaded",
-                "voice offline myanmar speech model download mic dictate english",
-                chipBlue) { listOf(voiceCard()) },
+                "voice offline myanmar speech model download mic dictate english") { listOf(voiceCard()) },
             Page("AI (Gemini)", Icon.SPARKLE,
                 if (prefs.geminiApiKey.isBlank()) "Add your free API key"
                 else prefs.geminiModel,
-                "ai gemini api key model rewrite grammar translate tone",
-                chipLav) { listOf(aiCard()) },
-            Page("GIF & Stickers", Icon.EMOJI,
+                "ai gemini api key model rewrite grammar translate tone") { listOf(aiCard()) },
+            Page("GIF & Stickers", Icon.STICKER,
                 "GIF search • ${StickerStore.all(this).size} sticker(s)",
-                "gif giphy api key search trending sticker photo image create crop",
-                chipMint) { listOf(gifCard(), stickersCard()) },
+                "gif giphy api key search trending sticker photo image create crop") { listOf(gifCard(), stickersCard()) },
             Page("Saved & Shortcuts", Icon.BOOKMARK,
                 "${SavedTextStore(this).all().size} saved • " +
                     "${ShortcutStore(this).all().size} shortcuts",
-                "saved text replies address links bookmark shortcuts expand abbreviation omw",
-                chipBlue) { listOf(savedTextCard(), shortcutsCard()) },
-            Page("Permissions", Icon.CHECK,
+                "saved text replies address links bookmark shortcuts expand abbreviation omw") { listOf(savedTextCard(), shortcutsCard()) },
+            Page("Permissions", Icon.LOCK,
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED) "Microphone granted"
                 else "Microphone not granted",
-                "microphone mic permission internet vibration", chipLav
+                "microphone mic permission internet vibration"
             ) { listOf(permissionsCard()) },
-            Page("App update", Icon.UNDO, Updater.installedDisplay(this),
-                "update version github release download install token", chipMint
+            Page("App update", Icon.REFRESH, Updater.installedDisplay(this),
+                "update version github release download install token"
             ) { listOf(updateCard()) },
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
-                "backup export import restore saved shortcuts learned words file",
-                chipBlue) { listOf(backupCard()) },
-            Page("Extensions", Icon.SPARKLE,
+                "backup export import restore saved shortcuts learned words file") { listOf(backupCard()) },
+            Page("Extensions", Icon.PLUS,
                 ExtensionStore.list(this).let { exts ->
                     if (exts.isEmpty()) "Import theme / layout / dictionary"
                     else "${exts.count { it.enabled }} of ${exts.size} enabled"
                 },
-                "extension import theme layout dictionary plugin addon zip json florisboard",
-                chipLav) { listOf(extensionsCard()) },
-            Page("Privacy", Icon.PIN, "On-device processing",
-                "privacy data clipboard learned local", chipMint
+                "extension import theme layout dictionary plugin addon zip json florisboard") { listOf(extensionsCard()) },
+            Page("Privacy", Icon.INCOGNITO, "On-device processing",
+                "privacy data clipboard learned local"
             ) { listOf(privacyCard()) }
         )
     }
@@ -304,30 +295,28 @@ class SettingsActivity : Activity() {
             scrollPositions[builtPage ?: ""] = it.scrollY
         }
         dark = prefs.isDark(this)
-        // Soft pastel blue (light) / deep blue (dark).
+        // Gboard settings palette: neutral lavender-grey background,
+        // white grouped cards (light) / charcoal cards (dark).
         val amoled = prefs.themeMode == "amoled"
-        bg = when { amoled -> Color.BLACK; dark -> 0xFF0D1622.toInt(); else -> 0xFFEDF2FC.toInt() }
-        card = when { amoled -> 0xFF141414.toInt(); dark -> 0xFF182638.toInt(); else -> Color.WHITE }
-        field = when { amoled -> 0xFF0A0A0A.toInt(); dark -> 0xFF111E30.toInt(); else -> 0xFFE2ECFA.toInt() }
-        fg = if (dark) 0xFFEDF3FC.toInt() else 0xFF12233D.toInt()
-        muted = if (dark) 0xFFA9BCD4.toInt() else 0xFF5A6B84.toInt()
-        divider = when { amoled -> 0xFF262626.toInt(); dark -> 0xFF263850.toInt(); else -> 0xFFD8E4F5.toInt() }
+        bg = when { amoled -> Color.BLACK; dark -> 0xFF17191E.toInt(); else -> 0xFFF0F2F8.toInt() }
+        card = when { amoled -> 0xFF101114.toInt(); dark -> 0xFF20232A.toInt(); else -> Color.WHITE }
+        field = when { amoled -> 0xFF1B1D21.toInt(); dark -> 0xFF2A2E37.toInt(); else -> 0xFFE7EAF3.toInt() }
+        fg = if (dark) 0xFFE8EAED.toInt() else 0xFF1C1E24.toInt()
+        muted = if (dark) 0xFFA8ABB5.toInt() else 0xFF626775.toInt()
+        divider = when { amoled -> 0xFF292C33.toInt(); dark -> 0xFF343943.toInt(); else -> 0xFFDFE3EE.toInt() }
 
         val page = pages().firstOrNull { it.label == currentPage }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
-        // Top bar: home finishes, sub-page returns home.
+        // Gboard-style app bar: back arrow + title, no logo.
+        // Home back finishes, sub-page back returns home.
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(12), dp(16), dp(8))
-            addView(TextView(this@SettingsActivity).apply {
-                text = "←"
-                textSize = 22f
-                setTextColor(fg)
-                gravity = Gravity.CENTER
+            setPadding(dp(8), dp(14), dp(20), dp(6))
+            addView(IconView(this@SettingsActivity, Icon.CHEVRON_LEFT, fg, 24f).apply {
                 contentDescription = "Back"
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                 setOnClickListener {
@@ -335,19 +324,12 @@ class SettingsActivity : Activity() {
                     else finish()
                 }
             })
-            // App logo in the nav bar, next to the title.
-            addView(ImageView(this@SettingsActivity).apply {
-                setImageResource(R.mipmap.ic_launcher)
-                contentDescription = "Linka"
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-                    marginEnd = dp(10)
-                }
-            })
             addView(TextView(this@SettingsActivity).apply {
-                text = page?.label ?: "Keyboard Settings"
-                textSize = 21f
-                typeface = Typeface.DEFAULT_BOLD
+                text = page?.label ?: "Settings"
+                textSize = 20f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(fg)
+                setPadding(dp(4), 0, 0, 0)
             })
         })
 
@@ -380,95 +362,138 @@ class SettingsActivity : Activity() {
         content.animate().alpha(1f).setDuration(180).start()
     }
 
-    /** Home: keyboard preview hero, search pill, section rows. */
+    /**
+     * Home (Gboard-style): search pill, then grouped cards of
+     * section rows. No keyboard preview on top of the app.
+     * Search filters rows by title + keywords and hides a group
+     * card entirely when none of its rows match.
+     */
     private fun buildHome(content: LinearLayout) {
-        content.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = bordered(card, 24)
-            clipToOutline = true
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            val preview = KeyboardPreviewView(this@SettingsActivity, prefs)
-            previewView = preview
-            addView(preview.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(190))
-            })
-        })
-
-        val rows = mutableListOf<Pair<Page, View>>()
+        // Gboard grouping: related sections share one card.
+        val groups = listOf(
+            listOf("Setup", "Appearance", "Typing"),
+            listOf("Voice", "AI (Gemini)", "GIF & Stickers"),
+            listOf("Saved & Shortcuts", "Permissions", "Extensions"),
+            listOf("Backup", "App update", "Privacy")
+        )
+        val allPages = pages().associateBy { it.label }
+        // (page, row, divider above it or null, group card)
+        data class RowEntry(
+            val page: Page, val row: View, val divider: View?,
+            val group: View
+        )
+        val rows = mutableListOf<RowEntry>()
         val noResults = body("No settings match your search.").apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(28), 0, 0)
             visibility = View.GONE
         }
-        // Search filters section rows by title + keywords; typing never
-        // rebuilds the screen, it only toggles row visibility.
-        content.addView(EditText(this).apply {
-            hint = "Search settings"
-            textSize = 15.5f
-            setTextColor(fg)
-            setHintTextColor(muted)
-            background = bordered(card, 28)
-            setPadding(dp(20), dp(15), dp(20), dp(15))
-            isSingleLine = true
-            layoutParams = matchWrap(top = 14)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
-                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
-                    val q = c?.toString()?.trim()?.lowercase().orEmpty()
-                    var anyVisible = false
-                    for ((entry, row) in rows) {
-                        val haystack = (entry.label + " " + entry.summary +
-                            " " + entry.keywords).lowercase()
-                        val match = q.isEmpty() || q.split(" ")
-                            .all { it.isEmpty() || haystack.contains(it) }
-                        row.visibility = if (match) View.VISIBLE else View.GONE
-                        if (match) anyVisible = true
+        // Search pill with a leading magnifier, like Gboard.
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(field, 999)
+            setPadding(dp(18), 0, dp(8), 0)
+            layoutParams = matchWrap(top = 6, bottom = 4)
+            addView(IconView(this@SettingsActivity, Icon.SEARCH, muted, 20f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            })
+            addView(EditText(this@SettingsActivity).apply {
+                hint = "Search settings"
+                textSize = 15.5f
+                setTextColor(fg)
+                setHintTextColor(muted)
+                background = null
+                setPadding(dp(10), dp(15), dp(12), dp(15))
+                isSingleLine = true
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                    override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
+                        val q = c?.toString()?.trim()?.lowercase().orEmpty()
+                        var anyVisible = false
+                        val visibleGroups = mutableSetOf<View>()
+                        for (entry in rows) {
+                            val haystack = (entry.page.label + " " +
+                                entry.page.summary + " " +
+                                entry.page.keywords).lowercase()
+                            val match = q.isEmpty() || q.split(" ")
+                                .all { it.isEmpty() || haystack.contains(it) }
+                            entry.row.visibility =
+                                if (match) View.VISIBLE else View.GONE
+                            if (match) {
+                                anyVisible = true
+                                visibleGroups.add(entry.group)
+                            }
+                        }
+                        // A divider shows only between two visible
+                        // rows: above a visible row that is not the
+                        // first visible row of its group.
+                        val seenGroups = mutableSetOf<View>()
+                        for (entry in rows) {
+                            val rowVisible =
+                                entry.row.visibility == View.VISIBLE
+                            entry.divider?.visibility = if (rowVisible &&
+                                entry.group in seenGroups
+                            ) View.VISIBLE else View.GONE
+                            if (rowVisible) seenGroups.add(entry.group)
+                        }
+                        for (entry in rows) {
+                            entry.group.visibility =
+                                if (entry.group in visibleGroups)
+                                    View.VISIBLE else View.GONE
+                        }
+                        noResults.visibility =
+                            if (anyVisible) View.GONE else View.VISIBLE
                     }
-                    noResults.visibility =
-                        if (anyVisible) View.GONE else View.VISIBLE
-                }
-                override fun afterTextChanged(e: Editable?) {}
+                    override fun afterTextChanged(e: Editable?) {}
+                })
             })
         })
         content.addView(noResults)
-        for (entry in pages()) {
-            val row = sectionRow(entry)
-            rows.add(entry to row)
-            content.addView(row.apply { layoutParams = matchWrap(top = 10) })
+        for (groupLabels in groups) {
+            val groupCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(card, 28)
+                clipToOutline = true
+                layoutParams = matchWrap(top = 16)
+            }
+            var first = true
+            for (label in groupLabels) {
+                val entry = allPages[label] ?: continue
+                val divider = if (first) null else dividerView()
+                if (divider != null) groupCard.addView(divider)
+                val row = sectionRow(entry)
+                groupCard.addView(row)
+                rows.add(RowEntry(entry, row, divider, groupCard))
+                first = false
+            }
+            content.addView(groupCard)
         }
     }
 
+    /** One Gboard-style section row: bare icon, title, summary. */
     private fun sectionRow(page: Page): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = bordered(card, 20)
-        clipToOutline = true
-        setPadding(dp(14), dp(14), dp(10), dp(14))
+        setPadding(dp(20), dp(16), dp(20), dp(16))
         isClickable = true
         contentDescription = page.label
         setOnClickListener { currentPage = page.label; buildUi() }
-        addView(FrameLayout(this@SettingsActivity).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(page.chip)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-            addView(IconView(this@SettingsActivity, page.icon,
-                if (dark) 0xFF9CC8F2.toInt() else 0xFF2F6FAE.toInt(), 20f).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24),
-                    Gravity.CENTER)
-            })
+        addView(IconView(this@SettingsActivity, page.icon, fg, 24f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
         })
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, dp(8), 0)
+            setPadding(dp(18), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@SettingsActivity).apply {
                 text = page.label
-                textSize = 17f
-                typeface = Typeface.DEFAULT_BOLD
+                textSize = 16f
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
                 setTextColor(fg)
             })
             addView(TextView(this@SettingsActivity).apply {
@@ -479,13 +504,6 @@ class SettingsActivity : Activity() {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-        })
-        addView(TextView(this@SettingsActivity).apply {
-            text = "›"
-            textSize = 22f
-            setTextColor(muted)
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(44))
         })
     }
 
@@ -712,7 +730,7 @@ class SettingsActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bordered(card, 24)
+            background = rounded(card, 28)
             setPadding(dp(22), dp(22), dp(22), dp(22))
             // Icon chip + title
             addView(LinearLayout(this@SettingsActivity).apply {
@@ -1097,6 +1115,13 @@ class SettingsActivity : Activity() {
         addView(switchRow("Toolbar round chips",
             "Toolbar tools as round chips", prefs.toolbarRoundChips) {
             prefs.toolbarRoundChips = it
+        })
+        addView(dividerView())
+        addView(sliderRow("Toolbar icon size",
+            "${prefs.toolbarIconSizeDp} dp",
+            prefs.toolbarIconSizeDp - 18, 14) { value, label ->
+            prefs.toolbarIconSizeDp = 18 + value
+            label.text = "${prefs.toolbarIconSizeDp} dp"
         })
         addView(dividerView())
         // Toolbar customize: choose which tools sit in the main row
@@ -1831,15 +1856,17 @@ class SettingsActivity : Activity() {
     private fun cardView(fill: LinearLayout.() -> Unit): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bordered(card, 20)
+            background = rounded(card, 28)
             clipToOutline = true
             fill()
         }
 
+    /** Inset hairline, aligned with row text like Gboard. */
     private fun dividerView() = View(this).apply {
         setBackgroundColor(divider)
         layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, dp(1) / 2))
+            ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, dp(1) / 2)
+        ).apply { setMargins(dp(20), 0, 0, 0) }
     }
 
     private fun rowLabel(text: String) = TextView(this).apply {
@@ -1866,8 +1893,8 @@ class SettingsActivity : Activity() {
         textSize = 15f
         setTextColor(fg)
         setHintTextColor(muted)
-        background = bordered(field, 10)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = bordered(field, 16)
+        setPadding(dp(16), dp(13), dp(16), dp(13))
     }
 
     private fun segmented(
@@ -1875,7 +1902,7 @@ class SettingsActivity : Activity() {
         onPick: (String) -> Unit
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        background = bordered(field, 12)
+        background = rounded(field, 999)
         setPadding(dp(4), dp(4), dp(4), dp(4))
         for ((value, label) in options) {
             val active = current == value
@@ -1885,7 +1912,7 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER
                 typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (active) Color.WHITE else muted)
-                background = if (active) rounded(prefs.accent, 9) else null
+                background = if (active) rounded(prefs.accent, 999) else null
                 layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
                 setOnClickListener { onPick(value) }
             })
@@ -1898,7 +1925,7 @@ class SettingsActivity : Activity() {
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(12), dp(12), dp(12))
+        setPadding(dp(20), dp(14), dp(16), dp(14))
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -1932,7 +1959,7 @@ class SettingsActivity : Activity() {
         onChange: (Int, TextView) -> Unit
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(14), dp(16), dp(8))
+        setPadding(dp(20), dp(14), dp(20), dp(8))
         val valueLabel = TextView(this@SettingsActivity).apply {
             text = valueText
             textSize = 14f
@@ -1970,7 +1997,7 @@ class SettingsActivity : Activity() {
         isAllCaps = false
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.WHITE)
-        background = rounded(prefs.accent, 10)
+        background = rounded(prefs.accent, 999)
         minHeight = dp(48)
         setOnClickListener { onClick() }
     }
@@ -1980,7 +2007,7 @@ class SettingsActivity : Activity() {
         textSize = 14.5f
         isAllCaps = false
         setTextColor(fg)
-        background = bordered(field, 10)
+        background = rounded(field, 999)
         minHeight = dp(46)
         setOnClickListener { onClick() }
     }

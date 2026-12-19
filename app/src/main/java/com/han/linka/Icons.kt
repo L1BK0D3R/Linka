@@ -19,7 +19,7 @@ enum class Icon {
     CHEVRON_LEFT, CHEVRON_RIGHT, CHEVRONS_LEFT, CHEVRONS_RIGHT,
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
-    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN
+    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE
 }
 
 class IconView(
@@ -102,6 +102,23 @@ class IconView(
                     lineTo(19.2f, 7.8f); lineTo(8.6f, 18.4f)
                 }
                 line(c, 14.5f, 6.5f, 17.5f, 9.5f)
+            }
+            Icon.PALETTE -> {
+                // Artist palette (Gboard Theme): blob outline + paint dots.
+                path(c, close = true) {
+                    moveTo(12f, 3.6f)
+                    cubicTo(16.8f, 3.6f, 20.4f, 7.2f, 20.4f, 11.8f)
+                    cubicTo(20.4f, 15.4f, 17.8f, 17.4f, 14.8f, 17.4f)
+                    lineTo(13.2f, 17.4f)
+                    cubicTo(11.8f, 17.4f, 11.2f, 18.4f, 11.8f, 19.4f)
+                    cubicTo(12.2f, 20.2f, 11.6f, 20.9f, 10.6f, 20.9f)
+                    cubicTo(6.8f, 20.9f, 3.6f, 17.2f, 3.6f, 12.2f)
+                    cubicTo(3.6f, 7.5f, 7.3f, 3.6f, 12f, 3.6f)
+                }
+                circle(c, 7.6f, 9.4f, 1.15f, filled = true)
+                circle(c, 12f, 7.2f, 1.15f, filled = true)
+                circle(c, 16.4f, 9.8f, 1.15f, filled = true)
+                circle(c, 7.8f, 14.2f, 1.15f, filled = true)
             }
             Icon.EMOJI -> {
                 circle(c, 12f, 12f, 8.6f)

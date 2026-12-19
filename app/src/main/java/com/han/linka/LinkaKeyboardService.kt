@@ -1202,7 +1202,8 @@ class LinkaKeyboardService : InputMethodService() {
         val active = toolbarExpanded || overflowPanelActive()
         return IconView(
             this, Icon.MORE,
-            if (active) palette.onAccentContainer else palette.keyText, 24f
+            if (active) palette.onAccentContainer else palette.keyText,
+            prefs.toolbarIconSizeDp.toFloat()
         ).apply {
             contentDescription = if (toolbarExpanded) "Fewer tools" else "More tools"
             background = if (active) rounded(palette.accentContainer, toolbarRadius())
@@ -1259,7 +1260,8 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             }
-            addView(IconView(this@LinkaKeyboardService, icon, tint, 28f).apply {
+            addView(IconView(this@LinkaKeyboardService, icon, tint,
+                prefs.toolbarIconSizeDp + 4f).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             })
             attachPressEffect(this)
@@ -1298,7 +1300,7 @@ class LinkaKeyboardService : InputMethodService() {
                 addView(IconView(
                     this@LinkaKeyboardService, icon,
                     if (active) palette.onAccentContainer else palette.keyText,
-                    28f
+                    prefs.toolbarIconSizeDp + 4f
                 ).apply {
                     layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
                 })
@@ -1343,7 +1345,8 @@ class LinkaKeyboardService : InputMethodService() {
         val active = target != null && panel == target
         return IconView(
             this, icon,
-            if (active) palette.onAccentContainer else palette.keyText, 24f
+            if (active) palette.onAccentContainer else palette.keyText,
+            prefs.toolbarIconSizeDp.toFloat()
         ).apply {
             contentDescription = desc
             background = if (active) rounded(palette.accentContainer, toolbarRadius())

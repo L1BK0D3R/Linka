@@ -118,6 +118,11 @@ class Prefs(context: Context) {
     var toolbarRoundChips: Boolean
         get() = sp.getBoolean("toolbar_round_chips", false)
         set(v) = sp.edit().putBoolean("toolbar_round_chips", v).apply()
+    /** Toolbar tool icon size in dp (18..32, default 24 like Gboard). */
+    var toolbarIconSizeDp: Int
+        get() = sp.getInt("toolbar_icon_size_dp", 24).coerceIn(18, 32)
+        set(v) = sp.edit().putInt(
+            "toolbar_icon_size_dp", v.coerceIn(18, 32)).apply()
     /** Tasteful Keys Cafe-style key-press effect (scale + accent ring). */
     var keyPressEffect: Boolean
         get() = sp.getBoolean("key_press_effect", true)
