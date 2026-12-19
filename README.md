@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.75**
+- Package: `com.han.linka` · Current version: **1.76**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -23,7 +23,9 @@ inline password autofill, translate, and optional Gemini AI actions.
   Myanmar-only faint hints (digits on the top row, shift counterparts),
   long-press alternates incl. stacked compounds, visual-order typing
   (ေ then consonant → ကေ), double-tap sign toggles (ါ⇄ွ, ြ⇄ဲ, ျ⇄ှ,
-  ိ⇄ီ, ့⇄ံ, ်⇄္), grapheme-aware delete.
+  ိ⇄ီ, ့⇄ံ, ်⇄္), grapheme-aware delete, **auto ာ/ါ selection**
+  (either aa key inserts tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ
+  otherwise incl. medials; same for ော/ေါ; toggle in Settings → Typing).
 - **PC / computer** — full QWERTY in the globe cycle (EN → မြန်မာ → PC):
   F1–F12, Tab, Caps Lock, sticky/locking Ctrl & Alt, Esc, arrows,
   Home/End/PgUp/PgDn, Del; function/Ctrl combos are sent as real

@@ -2056,9 +2056,15 @@ class LinkaKeyboardService : InputMethodService() {
                             val ic = currentInputConnection
                             val before = ic?.getTextBeforeCursor(
                                 key.output.length, 0)?.toString()
+                            // Auto ာ/ါ may have inserted the other form
+                            // (က + ါ key -> ကာ); the ါ⇄ွ double-tap
+                            // must still recognise it as its own sign.
+                            val beforeMatches = if (key.output == "ါ" &&
+                                prefs.autoAa) before == "ါ" || before == "ာ"
+                                else before == key.output
                             if (!pcMode() && safeSwap &&
                                 (mySignSwap || prefs.doubleTapAlternate) &&
-                                alts.isNotEmpty() && before == key.output &&
+                                alts.isNotEmpty() && beforeMatches &&
                                 lastTapOutput == key.output && now - lastTapAt < 320) {
                                 ic?.deleteSurroundingText(key.output.length, 0)
                                 commitChar(alts[0])
@@ -2772,6 +2778,35 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         var text = output
+        // Auto ာ/ါ selection (MBoard-style): whichever aa key is tapped,
+        // insert the form the preceding consonant takes — tall ါ after
+        // ခ ဂ င ဒ ပ ဝ (ပါ, ခါ, ငါ…), short ာ after everything else
+        // (ကာ, စာ, မာ…), and short whenever a medial is present
+        // (ကြာ, သွား, ငှား…). Same for ော/ေါ (ကော vs ခေါ်/ပေါ).
+        // No preceding consonant (start, space, asat…) = as tapped.
+        if (prefs.autoAa &&
+            (output == "ာ" || output == "ါ" || output == "ော" || output == "ေါ")) {
+            var medial = false
+            var base: Char? = null
+            var i = before.length - 1
+            while (i >= 0) {
+                val c = before[i]
+                when {
+                    c in "ျြွှ" -> medial = true
+                    c == 'ေ' -> Unit
+                    c in consonants -> { base = c; break }
+                    else -> break
+                }
+                i--
+            }
+            if (base != null) {
+                val tall = !medial && base in "ခဂငဒပဝ"
+                text = when (output) {
+                    "ာ", "ါ" -> if (tall) "ါ" else "ာ"
+                    else -> if (tall) "ေါ" else "ော"
+                }
+            }
+        }
         if (prefs.autoCapitalize && language == "en" && shift == Shift.OFF &&
             text.length == 1 && text[0].isLowerCase()
         ) {

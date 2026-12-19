@@ -154,6 +154,9 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("whatsapp_enter_newline", v).apply()
     var doubleTapAlternate: Boolean
         get() = sp.getBoolean("double_tap_alt", false); set(v) = sp.edit().putBoolean("double_tap_alt", v).apply()
+    /** Auto ာ/ါ: tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ otherwise. */
+    var autoAa: Boolean
+        get() = sp.getBoolean("auto_aa", true); set(v) = sp.edit().putBoolean("auto_aa", v).apply()
     /** Long-press delay ms (200..600). */
     var longPressMs: Int
         get() = sp.getInt("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v.coerceIn(200, 600)).apply()

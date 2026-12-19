@@ -1359,6 +1359,10 @@ class SettingsActivity : Activity() {
             "English keys; မြန်မာ ျြွှိီဲ့ံ်္ always toggles",
             prefs.doubleTapAlternate) { prefs.doubleTapAlternate = it })
         addView(dividerView())
+        addView(switchRow("Auto ာ/ါ selection",
+            "Tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ otherwise (incl. ော/ေါ)",
+            prefs.autoAa) { prefs.autoAa = it })
+        addView(dividerView())
         addView(sliderRow("Long-press delay", "${prefs.longPressMs} ms",
             (prefs.longPressMs - 200) / 10, 40) { value, label ->
             prefs.longPressMs = 200 + value * 10
