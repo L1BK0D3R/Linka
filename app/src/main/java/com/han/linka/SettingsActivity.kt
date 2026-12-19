@@ -10,6 +10,9 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.view.MotionEvent
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -24,8 +27,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.ImageView
 import android.widget.Toast
@@ -37,13 +38,16 @@ import android.net.Uri
 
 /**
  * Keyboard setup + settings. Programmatic framework Views (dependency-free).
- * Gboard-style settings (Han): no keyboard preview on top of the app —
- * a search pill, then grouped white rounded cards of bare-icon rows
- * (icon + name + current-value summary, no chevrons) on a neutral
- * lavender-grey background; tapping a row opens that section's
- * controls as a preference sub-page, back returns home to the same
- * scroll position. The live keyboard preview lives only inside
- * Appearance, like Gboard's Theme page.
+ * Material You / Material 3 settings (Han): dynamic colour from the
+ * system tonal palettes on Android 12+ (falling back to the chosen
+ * keyboard accent below that), M3 shapes and components built as
+ * classic Views — filled/tonal pill buttons, M3 switches and
+ * sliders, segmented buttons, outlined text fields, surface-container
+ * cards, a search bar and list rows with state-layer ripples.
+ * Layout stays Gboard-like: no keyboard preview on top of the app,
+ * grouped section rows open preference sub-pages, back returns home
+ * to the same scroll position, and the live keyboard preview lives
+ * only inside Appearance.
  */
 class SettingsActivity : Activity() {
 
@@ -82,6 +86,15 @@ class SettingsActivity : Activity() {
     private var fg = 0
     private var muted = 0
     private var divider = 0
+    // Material 3 colour roles, resolved in buildUi() from the system
+    // dynamic-colour tonal palettes (Android 12+) or the accent.
+    private var primary = 0
+    private var onPrimary = 0
+    private var primaryContainer = 0
+    private var onPrimaryContainer = 0
+    private var secondaryContainer = 0
+    private var onSecondaryContainer = 0
+    private var outlineColor = 0
     private var scrollView: ScrollView? = null
     // Sub-page navigation: null = home list, else the open section label.
     // Kept across buildUi() rebuilds (resume, theme change, saves).
@@ -295,15 +308,56 @@ class SettingsActivity : Activity() {
             scrollPositions[builtPage ?: ""] = it.scrollY
         }
         dark = prefs.isDark(this)
-        // Gboard settings palette: neutral lavender-grey background,
-        // white grouped cards (light) / charcoal cards (dark).
+        // Material You dynamic colour: on Android 12+ the roles come
+        // from the wallpaper-derived system tonal palettes
+        // (system_accent1/2, system_neutral1/2), so Settings follows
+        // the phone's Material You theme. Below that, primary falls
+        // back to the chosen keyboard accent and surfaces to the
+        // previous neutral palette. AMOLED keeps a pure-black
+        // surface with the dynamic containers on top.
         val amoled = prefs.themeMode == "amoled"
-        bg = when { amoled -> Color.BLACK; dark -> 0xFF17191E.toInt(); else -> 0xFFF0F2F8.toInt() }
-        card = when { amoled -> 0xFF101114.toInt(); dark -> 0xFF20232A.toInt(); else -> Color.WHITE }
-        field = when { amoled -> 0xFF1B1D21.toInt(); dark -> 0xFF2A2E37.toInt(); else -> 0xFFE7EAF3.toInt() }
-        fg = if (dark) 0xFFE8EAED.toInt() else 0xFF1C1E24.toInt()
-        muted = if (dark) 0xFFA8ABB5.toInt() else 0xFF626775.toInt()
-        divider = when { amoled -> 0xFF292C33.toInt(); dark -> 0xFF343943.toInt(); else -> 0xFFDFE3EE.toInt() }
+        fun sys(id: Int, fallback: Int) =
+            if (Build.VERSION.SDK_INT >= 31) getColor(id) else fallback
+        fun mix(a: Int, b: Int, t: Float): Int {
+            fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - t) +
+                ((b shr shift) and 0xFF) * t).toInt()
+            return Color.rgb(ch(16), ch(8), ch(0))
+        }
+        if (dark) {
+            bg = if (amoled) Color.BLACK else
+                sys(android.R.color.system_neutral1_900, 0xFF17191E.toInt())
+            card = sys(android.R.color.system_neutral1_800, 0xFF20232A.toInt())
+            field = sys(android.R.color.system_neutral1_700, 0xFF2A2E37.toInt())
+            fg = sys(android.R.color.system_neutral1_100, 0xFFE8EAED.toInt())
+            muted = sys(android.R.color.system_neutral2_200, 0xFFA8ABB5.toInt())
+            divider = sys(android.R.color.system_neutral2_700, 0xFF343943.toInt())
+            outlineColor = sys(android.R.color.system_neutral2_400, 0xFF8E939F.toInt())
+            primary = sys(android.R.color.system_accent1_200, prefs.accent)
+            onPrimary = sys(android.R.color.system_accent1_800, Color.WHITE)
+            primaryContainer = sys(android.R.color.system_accent1_700,
+                mix(prefs.accent, card, 0.65f))
+            onPrimaryContainer = sys(android.R.color.system_accent1_100, fg)
+            secondaryContainer = sys(android.R.color.system_accent2_700,
+                mix(prefs.accent, card, 0.75f))
+            onSecondaryContainer = sys(android.R.color.system_accent2_100, fg)
+        } else {
+            bg = sys(android.R.color.system_neutral1_100, 0xFFF0F2F8.toInt())
+            card = sys(android.R.color.system_neutral1_10, Color.WHITE)
+            field = sys(android.R.color.system_neutral1_200, 0xFFE7EAF3.toInt())
+            fg = sys(android.R.color.system_neutral1_900, 0xFF1C1E24.toInt())
+            muted = sys(android.R.color.system_neutral2_700, 0xFF626775.toInt())
+            divider = sys(android.R.color.system_neutral2_200, 0xFFDFE3EE.toInt())
+            outlineColor = sys(android.R.color.system_neutral2_500, 0xFF797F8C.toInt())
+            primary = sys(android.R.color.system_accent1_600, prefs.accent)
+            onPrimary = sys(android.R.color.system_accent1_0, Color.WHITE)
+            primaryContainer = sys(android.R.color.system_accent1_100,
+                mix(prefs.accent, Color.WHITE, 0.82f))
+            onPrimaryContainer = sys(android.R.color.system_accent1_900, fg)
+            secondaryContainer = sys(android.R.color.system_accent2_100,
+                mix(prefs.accent, Color.WHITE, 0.88f))
+            onSecondaryContainer = sys(android.R.color.system_accent2_900, fg)
+        }
+        if (amoled) card = sys(android.R.color.system_neutral1_900, 0xFF101114.toInt())
 
         val page = pages().firstOrNull { it.label == currentPage }
         val root = LinearLayout(this).apply {
@@ -318,6 +372,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(8), dp(14), dp(20), dp(6))
             addView(IconView(this@SettingsActivity, Icon.CHEVRON_LEFT, fg, 24f).apply {
                 contentDescription = "Back"
+                background = ripple(null, 999)
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                 setOnClickListener {
                     if (currentPage != null) { currentPage = null; buildUi() }
@@ -326,7 +381,7 @@ class SettingsActivity : Activity() {
             })
             addView(TextView(this@SettingsActivity).apply {
                 text = page?.label ?: "Settings"
-                textSize = 20f
+                textSize = 22f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(fg)
                 setPadding(dp(4), 0, 0, 0)
@@ -393,6 +448,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(field, 999)
+            elevation = dp(2).toFloat()
             setPadding(dp(18), 0, dp(8), 0)
             layoutParams = matchWrap(top = 6, bottom = 4)
             addView(IconView(this@SettingsActivity, Icon.SEARCH, muted, 20f).apply {
@@ -455,7 +511,7 @@ class SettingsActivity : Activity() {
         for (groupLabels in groups) {
             val groupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(card, 28)
+                background = cardBackground()
                 clipToOutline = true
                 layoutParams = matchWrap(top = 16)
             }
@@ -479,9 +535,10 @@ class SettingsActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(20), dp(16), dp(20), dp(16))
         isClickable = true
+        background = ripple(null, 0)
         contentDescription = page.label
         setOnClickListener { currentPage = page.label; buildUi() }
-        addView(IconView(this@SettingsActivity, page.icon, fg, 24f).apply {
+        addView(IconView(this@SettingsActivity, page.icon, muted, 24f).apply {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
         })
         addView(LinearLayout(this@SettingsActivity).apply {
@@ -545,7 +602,7 @@ class SettingsActivity : Activity() {
                 setTextColor(fg)
                 setHintTextColor(muted)
                 textSize = 15f
-                background = bordered(field, 10)
+                background = bordered(card, 12, outlineColor)
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 layoutParams = matchWrap(top = 12)
             })
@@ -565,12 +622,12 @@ class SettingsActivity : Activity() {
                 text = if (done) "✓" else num.toString()
                 textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(prefs.accent)
+                setTextColor(primary)
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.TRANSPARENT)
-                    setStroke(dp(2), prefs.accent)
+                    setStroke(dp(2), primary)
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
             })
@@ -585,7 +642,7 @@ class SettingsActivity : Activity() {
             addView(TextView(this@SettingsActivity).apply {
                 text = if (done) "Done" else "Open ›"
                 textSize = 14f
-                setTextColor(prefs.accent)
+                setTextColor(primary)
             })
         }
 
@@ -730,14 +787,14 @@ class SettingsActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(card, 28)
-            setPadding(dp(22), dp(22), dp(22), dp(22))
+            background = cardBackground()
+            setPadding(dp(24), dp(24), dp(24), dp(24))
             // Icon chip + title
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(FrameLayout(this@SettingsActivity).apply {
-                    background = rounded(field, 16)
+                    background = rounded(secondaryContainer, 16)
                     layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
                     addView(ImageView(this@SettingsActivity).apply {
                         setImageDrawable(
@@ -770,9 +827,9 @@ class SettingsActivity : Activity() {
                 text = "$current  →  ${release.displayVersion}$size"
                 textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(prefs.accent)
+                setTextColor(onPrimaryContainer)
                 gravity = Gravity.CENTER
-                background = rounded(field, 999)
+                background = rounded(primaryContainer, 999)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -825,8 +882,8 @@ class SettingsActivity : Activity() {
                 text = "Later"
                 textSize = 15f
                 isAllCaps = false
-                setTextColor(fg)
-                background = bordered(field, 14)
+                setTextColor(onSecondaryContainer)
+                background = ripple(rounded(secondaryContainer, 999), 999)
                 minHeight = dp(50)
                 layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
                 setOnClickListener { dismissUpdateDialog() }
@@ -836,8 +893,8 @@ class SettingsActivity : Activity() {
                 textSize = 15f
                 isAllCaps = false
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                background = rounded(prefs.accent, 14)
+                setTextColor(onPrimary)
+                background = ripple(rounded(primary, 999), 999)
                 minHeight = dp(50)
                 layoutParams = LinearLayout.LayoutParams(0, dp(50), 1.4f)
                     .apply { setMargins(dp(10), 0, 0, 0) }
@@ -852,7 +909,7 @@ class SettingsActivity : Activity() {
 
     private fun dialogProgressButton(): View {
         val fill = View(this).apply {
-            background = rounded(prefs.accent, 14)
+            background = ripple(rounded(primary, 999), 999)
             layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT,
                 downloadPct.coerceIn(0, 100).toFloat())
@@ -868,7 +925,7 @@ class SettingsActivity : Activity() {
             text = "Downloading… $downloadPct%"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(onPrimary)
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -876,14 +933,14 @@ class SettingsActivity : Activity() {
         }
         dialogLabelView = label
         return FrameLayout(this).apply {
-            background = rounded(field, 14)
+            background = rounded(secondaryContainer, 999)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
             clipToOutline = true
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height,
-                        dp(14).toFloat())
+                        dp(999).toFloat())
                 }
             }
             addView(LinearLayout(this@SettingsActivity).apply {
@@ -913,7 +970,7 @@ class SettingsActivity : Activity() {
      *  with progress, label shows the percentage. */
     private fun downloadProgressButton(): View {
         val fill = View(this).apply {
-            background = rounded(prefs.accent, 10)
+            background = ripple(rounded(primary, 999), 999)
             layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT,
                 downloadPct.coerceIn(0, 100).toFloat())
@@ -929,7 +986,7 @@ class SettingsActivity : Activity() {
             text = "Downloading… $downloadPct%"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(onPrimary)
             gravity = Gravity.CENTER
             setPadding(0, dp(13), 0, dp(13))
             layoutParams = FrameLayout.LayoutParams(
@@ -938,13 +995,13 @@ class SettingsActivity : Activity() {
         }
         downloadLabelView = label
         return FrameLayout(this).apply {
-            background = rounded(field, 10)
+            background = rounded(secondaryContainer, 999)
             minimumHeight = dp(48)
             clipToOutline = true
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height,
-                        dp(10).toFloat())
+                        dp(999).toFloat())
                 }
             }
             addView(LinearLayout(this@SettingsActivity).apply {
@@ -1057,7 +1114,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(12), dp(10))
-            addView(rowLabel("Accent color").apply {
+            addView(rowLabel("Keyboard accent color").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
@@ -1175,16 +1232,13 @@ class SettingsActivity : Activity() {
                     val tmp = list[index + 1]; list[index + 1] = list[index]
                     list[index] = tmp; prefs.toolbarTools = list
                 }
-                addView(Switch(this@SettingsActivity).apply {
-                    isChecked = index >= 0
-                    isEnabled = index >= 0 || chosen.size < Prefs.MAX_TOOLBAR_TOOLS
-                    setOnCheckedChangeListener { _, on ->
+                addView(m3Switch(index >= 0,
+                    index >= 0 || chosen.size < Prefs.MAX_TOOLBAR_TOOLS) { on ->
                         val list = prefs.toolbarTools.toMutableList()
                         if (on) { if (id !in list) list.add(id) }
                         else list.remove(id)
                         prefs.toolbarTools = list
                         buildUi()
-                    }
                 })
             })
         }
@@ -1434,7 +1488,7 @@ class SettingsActivity : Activity() {
             addView(TextView(this@SettingsActivity).apply {
                 text = if (micGranted) "Done" else "Grant ›"
                 textSize = 14f
-                setTextColor(prefs.accent)
+                setTextColor(primary)
                 setPadding(dp(12), dp(8), 0, dp(8))
                 if (!micGranted) setOnClickListener { requestMic() }
             })
@@ -1555,8 +1609,8 @@ class SettingsActivity : Activity() {
                     textSize = 15f
                     isAllCaps = false
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                    background = rounded(prefs.accent, 10)
+                    setTextColor(onPrimary)
+                    background = ripple(rounded(primary, 999), 999)
                     minHeight = dp(46)
                     setPadding(dp(28), 0, dp(28), 0)
                     setOnClickListener {
@@ -1595,8 +1649,8 @@ class SettingsActivity : Activity() {
                     textSize = 15f
                     isAllCaps = false
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                    background = rounded(prefs.accent, 10)
+                    setTextColor(onPrimary)
+                    background = ripple(rounded(primary, 999), 999)
                     minHeight = dp(46)
                     setPadding(dp(28), 0, dp(28), 0)
                     setOnClickListener {
@@ -1853,12 +1907,42 @@ class SettingsActivity : Activity() {
     }
 
     // ------------------------------------------------------------- helpers
+    /** M3 card: surface-container fill, extra-large (28dp) shape,
+     *  hairline outline-variant stroke, no shadow. */
+    private fun cardBackground() = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(28).toFloat()
+        setColor(card)
+        setStroke(maxOf(1, dp(1)), divider)
+    }
+
     private fun cardView(fill: LinearLayout.() -> Unit): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(card, 28)
+            background = cardBackground()
             clipToOutline = true
             fill()
+        }
+
+    /** M3 state layer: primary-tinted ripple over [content]. */
+    private fun ripple(content: android.graphics.drawable.Drawable?,
+                       radiusDp: Int) = RippleDrawable(
+        ColorStateList.valueOf(
+            Color.argb(31, Color.red(primary), Color.green(primary),
+                Color.blue(primary))),
+        content,
+        rounded(Color.WHITE, radiusDp)
+    )
+
+    private fun m3Switch(initial: Boolean, enabled: Boolean = true,
+                         onChange: (Boolean) -> Unit) =
+        MaterialSwitchView(this, primary, onPrimary, field,
+            outlineColor, muted).apply {
+            isChecked = initial
+            isEnabled = enabled
+            alpha = if (enabled) 1f else 0.38f
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(48))
+            setOnCheckedChangeListener { onChange(it) }
         }
 
     /** Inset hairline, aligned with row text like Gboard. */
@@ -1888,32 +1972,61 @@ class SettingsActivity : Activity() {
         setTextColor(muted)
     }
 
+    /** M3 outlined text field: surface fill, outline stroke that
+     *  thickens and turns primary on focus, 12dp shape. */
     private fun inputField(hintText: String) = EditText(this).apply {
         hint = hintText
         textSize = 15f
         setTextColor(fg)
         setHintTextColor(muted)
-        background = bordered(field, 16)
-        setPadding(dp(16), dp(13), dp(16), dp(13))
+        background = bordered(card, 12, outlineColor)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        setOnFocusChangeListener { _, focused ->
+            background = if (focused) bordered(card, 12, primary, 2)
+                else bordered(card, 12, outlineColor)
+        }
     }
 
+    /** M3 segmented button: outlined pill container, divided
+     *  segments, selected segment in secondary-container with a
+     *  checkmark, state-layer ripple on each segment. */
     private fun segmented(
         options: List<Pair<String, String>>, current: String,
         onPick: (String) -> Unit
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        background = rounded(field, 999)
-        setPadding(dp(4), dp(4), dp(4), dp(4))
-        for ((value, label) in options) {
+        background = bordered(Color.TRANSPARENT, 999, outlineColor)
+        clipToOutline = true
+        for ((i, option) in options.withIndex()) {
+            val (value, label) = option
             val active = current == value
+            if (i > 0) addView(View(this@SettingsActivity).apply {
+                setBackgroundColor(outlineColor)
+                layoutParams = LinearLayout.LayoutParams(
+                    maxOf(1, dp(1)), ViewGroup.LayoutParams.MATCH_PARENT)
+            })
             addView(TextView(this@SettingsActivity).apply {
-                text = label
-                textSize = 15f
+                text = if (active) "✓ $label" else label
+                textSize = 14f
                 gravity = Gravity.CENTER
-                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (active) Color.WHITE else muted)
-                background = if (active) rounded(prefs.accent, 999) else null
-                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                typeface = if (active)
+                    Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    else Typeface.DEFAULT
+                setTextColor(if (active) onSecondaryContainer else fg)
+                background = ripple(
+                    if (active) GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(secondaryContainer)
+                        val r = dp(999).toFloat()
+                        cornerRadii = floatArrayOf(
+                            if (i == 0) r else 0f, if (i == 0) r else 0f,
+                            if (i == options.lastIndex) r else 0f,
+                            if (i == options.lastIndex) r else 0f,
+                            if (i == options.lastIndex) r else 0f,
+                            if (i == options.lastIndex) r else 0f,
+                            if (i == 0) r else 0f, if (i == 0) r else 0f)
+                    } else null, 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                 setOnClickListener { onPick(value) }
             })
         }
@@ -1938,19 +2051,13 @@ class SettingsActivity : Activity() {
                 setPadding(0, dp(2), dp(8), 0)
             })
         })
-        addView(Switch(this@SettingsActivity).apply {
-            isChecked = initial
-            showText = false
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.WHITE, if (dark) 0xFFC9CDD6.toInt() else Color.WHITE)
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(prefs.accent, divider)
-            )
-            setOnCheckedChangeListener { _, checked -> onChange(checked) }
-        })
+        val toggle = m3Switch(initial) { onChange(it) }
+        toggle.contentDescription = label
+        addView(toggle)
+        // Whole row toggles, like Android Settings list items.
+        isClickable = true
+        background = ripple(null, 0)
+        setOnClickListener { toggle.toggle() }
     }
 
     private fun sliderRow(
@@ -1963,7 +2070,8 @@ class SettingsActivity : Activity() {
         val valueLabel = TextView(this@SettingsActivity).apply {
             text = valueText
             textSize = 14f
-            setTextColor(prefs.accent)
+            setTextColor(primary)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1974,41 +2082,41 @@ class SettingsActivity : Activity() {
             })
             addView(valueLabel)
         })
-        addView(SeekBar(this@SettingsActivity).apply {
+        addView(MaterialSliderView(this@SettingsActivity, primary,
+            field).apply {
             this.max = max
             this.progress = progress
-            progressTintList = ColorStateList.valueOf(prefs.accent)
-            thumbTintList = ColorStateList.valueOf(prefs.accent)
-            progressBackgroundTintList = ColorStateList.valueOf(divider)
-            setPadding(0, dp(8), 0, dp(4))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    onChange(value, valueLabel)
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) { onStop?.invoke() }
-            })
+            contentDescription = label
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
+            onProgressChanged = { value -> onChange(value, valueLabel) }
+            onStopTracking = { onStop?.invoke() }
         })
     }
 
+    /** M3 filled button. */
     private fun primaryButton(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label
         textSize = 15f
         isAllCaps = false
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.WHITE)
-        background = rounded(prefs.accent, 999)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(onPrimary)
+        background = ripple(rounded(primary, 999), 999)
         minHeight = dp(48)
+        setPadding(dp(24), 0, dp(24), 0)
         setOnClickListener { onClick() }
     }
 
+    /** M3 filled-tonal button. */
     private fun secondaryButton(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label
         textSize = 14.5f
         isAllCaps = false
-        setTextColor(fg)
-        background = rounded(field, 999)
-        minHeight = dp(46)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(onSecondaryContainer)
+        background = ripple(rounded(secondaryContainer, 999), 999)
+        minHeight = dp(48)
+        setPadding(dp(24), 0, dp(24), 0)
         setOnClickListener { onClick() }
     }
 
@@ -2018,12 +2126,14 @@ class SettingsActivity : Activity() {
         setColor(color)
     }
 
-    private fun bordered(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(radiusDp).toFloat()
-        setColor(color)
-        setStroke(maxOf(1, dp(1)), divider)
-    }
+    private fun bordered(color: Int, radiusDp: Int,
+                         stroke: Int = divider, strokeDp: Int = 1) =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(color)
+            setStroke(maxOf(1, dp(strokeDp)), stroke)
+        }
 
     private fun matchWrap(top: Int = 0, bottom: Int = 0) =
         LinearLayout.LayoutParams(
@@ -2046,6 +2156,190 @@ class SettingsActivity : Activity() {
     }
 }
 
+
+
+/**
+ * Material 3 switch (52x32 track): checked = primary track with a
+ * 24dp on-primary thumb and checkmark; unchecked = surface-variant
+ * track, outline stroke, 16dp outline thumb. Animated thumb.
+ * Classic View, no Material library dependency.
+ */
+class MaterialSwitchView(
+    context: android.content.Context,
+    private val primary: Int, private val onPrimary: Int,
+    private val trackOff: Int, private val outline: Int,
+    private val thumbOff: Int
+) : View(context) {
+    var isChecked: Boolean = false
+        set(value) { field = value; fraction = if (value) 1f else 0f; invalidate() }
+    private var fraction = 0f
+    private var listener: ((Boolean) -> Unit)? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init { isClickable = true }
+
+    fun setOnCheckedChangeListener(l: (Boolean) -> Unit) { listener = l }
+
+    fun toggle() {
+        if (!isEnabled) return
+        val target = !isChecked
+        // Set without snapping the animation, then animate to it.
+        val from = fraction
+        isChecked = target
+        fraction = from
+        android.animation.ValueAnimator.ofFloat(from, if (target) 1f else 0f)
+            .apply {
+                duration = 180
+                addUpdateListener {
+                    fraction = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        listener?.invoke(target)
+    }
+
+    override fun performClick(): Boolean {
+        toggle()
+        return super.performClick()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val d = resources.displayMetrics.density
+        fun dp(v: Float) = v * d
+        val trackW = dp(52f); val trackH = dp(32f)
+        val left = (width - trackW) / 2f
+        val top = (height - trackH) / 2f
+        val rect = RectF(left, top, left + trackW, top + trackH)
+        fun blend(a: Int, b: Int, t: Float): Int {
+            fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - t) +
+                ((b shr shift) and 0xFF) * t).toInt()
+            return Color.rgb(ch(16), ch(8), ch(0))
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = blend(trackOff, primary, fraction)
+        canvas.drawRoundRect(rect, trackH / 2, trackH / 2, paint)
+        if (fraction < 1f) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(2f)
+            paint.color = outline
+            paint.alpha = ((1f - fraction) * 255).toInt()
+            canvas.drawRoundRect(rect, trackH / 2, trackH / 2, paint)
+            paint.alpha = 255
+            paint.style = Paint.Style.FILL
+        }
+        val cx = left + dp(16f) + fraction * dp(20f)
+        val cy = top + trackH / 2
+        val r = dp(8f) + fraction * dp(4f)
+        paint.color = blend(thumbOff, onPrimary, fraction)
+        canvas.drawCircle(cx, cy, r, paint)
+        if (fraction > 0.5f) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(2.2f)
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.color = primary
+            paint.alpha = ((fraction - 0.5f) * 2 * 255).toInt()
+            val path = android.graphics.Path().apply {
+                moveTo(cx - dp(5f), cy)
+                lineTo(cx - dp(1.5f), cy + dp(3.5f))
+                lineTo(cx + dp(5.5f), cy - dp(4f))
+            }
+            canvas.drawPath(path, paint)
+            paint.alpha = 255
+            paint.style = Paint.Style.FILL
+        }
+    }
+}
+
+/**
+ * Material 3 slider: thick rounded active track in primary,
+ * surface-container inactive track with an end stop, and the
+ * vertical pill handle with a gap in the track around it.
+ * Classic View, touch + accessibility friendly.
+ */
+class MaterialSliderView(
+    context: android.content.Context,
+    private val primary: Int, private val trackOff: Int
+) : View(context) {
+    var max: Int = 100
+    var progress: Int = 0
+        set(value) { field = value.coerceIn(0, max); invalidate() }
+    var onProgressChanged: ((Int) -> Unit)? = null
+    var onStopTracking: (() -> Unit)? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val d = resources.displayMetrics.density
+                val pad = 12f * d
+                val usable = (width - pad * 2).coerceAtLeast(1f)
+                val value = (((event.x - pad) / usable) * max)
+                    .toInt().coerceIn(0, max)
+                if (value != progress) {
+                    progress = value
+                    onProgressChanged?.invoke(value)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                onStopTracking?.invoke()
+                performClick()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean = super.performClick()
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val d = resources.displayMetrics.density
+        fun dp(v: Float) = v * d
+        val pad = dp(12f)
+        val cy = height / 2f
+        val trackH = dp(16f)
+        val left = pad
+        val right = width - pad
+        val frac = if (max == 0) 0f else progress.toFloat() / max
+        val hx = left + (right - left) * frac
+        val gap = dp(8f)
+        paint.style = Paint.Style.FILL
+        // Inactive track (right of handle, with gap).
+        if (hx + gap < right) {
+            paint.color = trackOff
+            canvas.drawRoundRect(
+                RectF(hx + gap, cy - trackH / 2, right, cy + trackH / 2),
+                trackH / 2, trackH / 2, paint)
+            // End stop dot.
+            paint.color = primary
+            canvas.drawCircle(right - dp(8f), cy, dp(2f), paint)
+        }
+        // Active track (left of handle, with gap).
+        if (hx - gap > left) {
+            paint.color = primary
+            canvas.drawRoundRect(
+                RectF(left, cy - trackH / 2, hx - gap, cy + trackH / 2),
+                trackH / 2, trackH / 2, paint)
+        } else if (frac > 0f) {
+            paint.color = primary
+            canvas.drawRoundRect(
+                RectF(left, cy - trackH / 2, hx, cy + trackH / 2),
+                trackH / 2, trackH / 2, paint)
+        }
+        // Vertical pill handle.
+        paint.color = primary
+        canvas.drawRoundRect(
+            RectF(hx - dp(2f), cy - dp(22f), hx + dp(2f), cy + dp(22f)),
+            dp(2f), dp(2f), paint)
+    }
+}
 
 /**
  * Live miniature of the keyboard for Settings → Appearance. Reads

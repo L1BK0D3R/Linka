@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.66**
+- Package: `com.han.linka` · Current version: **1.67**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -126,11 +126,16 @@ provider"). Settings → Privacy has an autofill log for diagnosis.
 
 ### Settings
 
-**Gboard-style settings**: no keyboard preview on top of the app —
-a search pill, then grouped white rounded cards of bare-icon rows
+**Material You (Material 3) settings**: dynamic colour from the
+system wallpaper tonal palettes on Android 12+ (accent fallback
+below), M3 components in classic Views — filled/tonal pill buttons,
+M3 switches (whole row toggles) and sliders, segmented buttons,
+outlined text fields, surface-container cards, search bar and
+state-layer ripples. No keyboard preview on top of the app —
+grouped cards of bare-icon rows
 (Setup, Appearance, Typing, Voice, AI, GIF & Stickers, Saved &
 Shortcuts, Permissions, Extensions, Backup, App update, Privacy)
-with a live value summary on a neutral lavender-grey background;
+with a live value summary;
 tapping opens that section as a preference sub-page, and Back
 returns to the same scroll position. Live keyboard preview inside
 Appearance (like Gboard's Theme page), System/Light/Dark/AMOLED (pure
@@ -246,7 +251,7 @@ app/src/main/
     Features.kt, Tools.kt        Panels and helper features
     Updater.kt                   GitHub Releases update check/download
     Extensions.kt                Extension import/apply (theme/layout/dictionary)
-    SettingsActivity.kt          Settings UI (Gboard-style grouped cards)
+    SettingsActivity.kt          Settings UI (Material You / M3, dynamic colour)
     Icons.kt                     Canvas-drawn line icons
 .github/workflows/build.yml      CI: build + publish Linka.apk Release
 ```
