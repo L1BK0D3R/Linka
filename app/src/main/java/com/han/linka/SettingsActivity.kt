@@ -62,6 +62,13 @@ class SettingsActivity : Activity() {
     // Sub-page navigation: null = home list, else the open section label.
     // Kept across buildUi() rebuilds (resume, theme change, saves).
     private var currentPage: String? = null
+    // Scroll position per page ("" = home list), so opening a section
+    // and coming back lands where you left the list, not at the top.
+    private val scrollPositions = mutableMapOf<String, Int>()
+    // Page the current scrollView belongs to (currentPage may already
+    // have changed by the time buildUi() captures the old scroll).
+    private var builtPage: String? = null
+    private var hasBuilt = false
     private var previewView: KeyboardPreviewView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,6 +228,12 @@ class SettingsActivity : Activity() {
     }
 
     private fun buildUi() {
+        // Remember where the outgoing page was scrolled to before the
+        // view tree is replaced (home list position survives a trip
+        // into a sub-page and back).
+        if (hasBuilt) scrollView?.let {
+            scrollPositions[builtPage ?: ""] = it.scrollY
+        }
         dark = prefs.isDark(this)
         // Soft pastel blue (light) / deep blue (dark).
         bg = if (dark) 0xFF0D1622.toInt() else 0xFFEDF2FC.toInt()
@@ -252,6 +265,14 @@ class SettingsActivity : Activity() {
                     else finish()
                 }
             })
+            // App logo in the nav bar, next to the title.
+            addView(ImageView(this@SettingsActivity).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                contentDescription = "Linka"
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                    marginEnd = dp(10)
+                }
+            })
             addView(TextView(this@SettingsActivity).apply {
                 text = page?.label ?: "Keyboard Settings"
                 textSize = 21f
@@ -280,6 +301,11 @@ class SettingsActivity : Activity() {
         scrollView = scroll
         root.addView(scroll)
         setContentView(root)
+        builtPage = currentPage
+        hasBuilt = true
+        // Restore this page's saved scroll position once laid out.
+        val restoreY = scrollPositions[currentPage ?: ""] ?: 0
+        if (restoreY > 0) scroll.post { scroll.scrollTo(0, restoreY) }
         content.alpha = 0f
         content.animate().alpha(1f).setDuration(180).start()
     }

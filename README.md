@@ -9,7 +9,7 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.36)
+## Features (v1.38)
 
 - **Emoji search / translate languages / typing feel (v1.36)** —
   Emoji search is now Gboard-style: a search field sits on top of the
@@ -29,6 +29,11 @@ Gemini AI actions.
   punctuation auto-spacing ("hello ." → "hello.", "hello.World" →
   "hello. World"), visible auto-Shift after a sentence, and
   long-press Shift for Caps Lock.
+- **IME name / Settings scroll / logo (v1.38)** — the input method
+  picker now shows the app name "Linka". Settings remembers the home
+  list scroll position when you open a section sub-page and come back
+  (per-page scroll is preserved across rebuilds). The app logo shows
+  in the Settings top/nav bar next to the title.
 - **Settings Layout 1, pastel blue (v1.37)** — Settings home is a
   keyboard preview + search + one row per section (pastel icon chip,
   name, current-value summary, chevron); tapping a row opens that
