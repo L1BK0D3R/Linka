@@ -36,7 +36,7 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "1.14"
+        versionName = "1.15"
     }
 
     signingConfigs {

@@ -691,9 +691,10 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(fgColor)
             }
         }
-        // Myanmar layout: no English/ASCII secondary hints at all —
-        // letters, digits, and symbols alike. (Layouts.myanmar carries
-        // no secondaries; this guards any other key shown in Myanmar.)
+        // Myanmar layout: hints are shown, but Myanmar only — no
+        // English/ASCII letters, digits or symbols. Layouts.myanmar
+        // secondaries are Myanmar digits/counterparts; this guards any
+        // other key shown while in Myanmar.
         val secondary = key.secondary?.takeUnless {
             language == "my" && it.any { c -> c.code < 128 }
         }
@@ -784,7 +785,7 @@ class LinkaKeyboardService : InputMethodService() {
                     // Hold , for emoji is a phone-layout gesture; on the
                     // PC board , is a dual-legend key (secondary <), so it
                     // gets the alternates bar like every other PC character.
-                    if (!pcMode() && (key.label == "," || key.label == "၊")) {
+                    if (!pcMode() && key.label == ",") {
                         hideOverlay(); showPanel(Panel.EMOJI)
                     } else {
                         val alts = alternatesFor(key)

@@ -69,39 +69,51 @@ object Layouts {
     // ------------------------------------------------------------------ MY
     /**
      * Myanmar layout from Han's screenshots (4 rows + bottom row, Gboard
-     * Myanmar arrangement). NO secondary hints on this layout: Han asked
-     * for the English/ASCII secondaries (digits, @ # $ etc.) to be
-     * removed, so keys carry no hint and long-press offers Myanmar
-     * alternates/compounds only.
-     *   ဈ ဝ ဋ ို ော ဪ ရ ဂ ဟ ၏
+     * Myanmar arrangement). Secondary hints ARE shown (faint, top-right;
+     * long-press inserts them) but they are Myanmar only — no English /
+     * ASCII letters, digits or symbols. Mapping:
+     *  - normal top row: Myanmar digits ၁-၀
+     *  - other normal rows: the shift-layer counterpart of each key
+     *    (e.g. ဆ→ဍ, တ→ဏ္ဍ, ေ→ဗ, ဖ→ဇ), i.e. what long-press gives first
+     *  - shift layer: the normal-layer counterpart of each key
+     *    (digits row → normal top row, e.g. ၁→ဈ, ဍ→ဆ, ဗ→ေ, ဇ→ဖ)
+     *   ဈ ဝ ဋ ို ော ဪ ရ ဂ ဟ ၏   (hints ၁ ၂ ၃ ၄ ၅ ၆ ၇ ၈ ၉ ၀)
      *   ဆ တ န မ အ ပ က င သ စ
-     *   ေ ျ ိ ် ာ ့ ြ ု ူ း
+     *   ေ ျ ိ ် ါ ့ ြ ု ူ း
      *   ⇧ ဖ ထ ခ လ ဘ ည ါ ယ ⌫
      * Shift: Myanmar digits on top, then
      *   ဍ တ္တ ဣ ရင်း ဤ ၌ ဥ ၍ ဿ ဏ
      *   ဗ ှ ီ ္ ွ ံ ဲ ဒ ဓ ဏ္ဏ
      *   ⇧ ဇ ဃ ယ ဠ ဎ ဉ ဦ ဧ ⌫
-     * Bottom row: ?၁၂၃ ၊ 🌐 မြန်မာ ။ ⏎.
+     * Bottom row: ?၁၂၃ ၊ 🌐 မြန်မာ ။ ⏎ (၊/။ hint each other).
      */
     fun myanmar(shifted: Boolean, numberRow: Boolean): List<List<KeyDef>> {
-        // Four letter rows exactly as Han's screenshots (Gboard Myanmar),
-        // with no secondary hints (see above). [numberRow] adds a Myanmar
-        // digit row above, as before.
+        fun hinted(labels: List<String>, hints: List<String>): List<KeyDef> =
+            labels.mapIndexed { i, label -> KeyDef(label, secondary = hints[i]) }
+        val topNormal = listOf("ဈ", "ဝ", "ဋ", "ုံ", "ော", "ဪ", "ရ", "ဂ", "ဟ", "၏")
+        val digits = listOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀")
+        val row2Normal = listOf("ဆ", "တ", "န", "မ", "အ", "ပ", "က", "င", "သ", "စ")
+        val row2Shift = listOf("ဍ", "ဏ္ဍ", "ဣ", "၎င်း", "ဤ", "၌", "ဥ", "၍", "ဿ", "ဏ")
+        val row3Normal = listOf("ေ", "ျ", "ိ", "်", "ါ", "့", "ြ", "ု", "ူ", "း")
+        val row3Shift = listOf("ဗ", "ှ", "ီ", "္", "ွ", "ံ", "ဲ", "ဒ", "ဓ", "ဏ္ဌ")
+        val row4Normal = listOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ာ", "ယ")
+        val row4Shift = listOf("ဇ", "ဌ", "ဃ", "ဠ", "ဎ", "ဉ", "ဦ", "ဧ")
         val rows = mutableListOf<List<KeyDef>>()
-        if (numberRow) rows += rowOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀")
+        // Optional number row: Myanmar digits, hint = normal top row.
+        if (numberRow) rows += hinted(digits, topNormal)
         if (!shifted) {
-            rows += rowOf("ဈ", "ဝ", "ဋ", "ုံ", "ော", "ဪ", "ရ", "ဂ", "ဟ", "၏")
-            rows += rowOf("ဆ", "တ", "န", "မ", "အ", "ပ", "က", "င", "သ", "စ")
-            rows += rowOf("ေ", "ျ", "ိ", "်", "ါ", "့", "ြ", "ု", "ူ", "း")
+            rows += hinted(topNormal, digits)
+            rows += hinted(row2Normal, row2Shift)
+            rows += hinted(row3Normal, row3Shift)
             rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
-                rowOf("ဖ", "ထ", "ခ", "လ", "ဘ", "ည", "ာ", "ယ") +
+                hinted(row4Normal, row4Shift) +
                 listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         } else {
-            rows += rowOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၀")
-            rows += rowOf("ဍ", "ဏ္ဍ", "ဣ", "၎င်း", "ဤ", "၌", "ဥ", "၍", "ဿ", "ဏ")
-            rows += rowOf("ဗ", "ှ", "ီ", "္", "ွ", "ံ", "ဲ", "ဒ", "ဓ", "ဏ္ဌ")
+            rows += hinted(digits, topNormal)
+            rows += hinted(row2Shift, row2Normal)
+            rows += hinted(row3Shift, row3Normal)
             rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
-                rowOf("ဇ", "ဌ", "ဃ", "ဠ", "ဎ", "ဉ", "ဦ", "ဧ") +
+                hinted(row4Shift, row4Normal) +
                 listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
         }
         rows += bottomRow(myLabel = true)
@@ -257,10 +269,10 @@ object Layouts {
     /** Gboard bottom row: ?123 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
     private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
         KeyDef(if (myLabel) "?၁၂၃" else "?123", KeyType.SYMBOLS, weight = 1.4f),
-        KeyDef(if (myLabel) "၊" else ",", weight = 0.9f, hold = if (myLabel) listOf("။") else listOf(";", ":", "'")),
+        KeyDef(if (myLabel) "၊" else ",", weight = 0.9f, secondary = if (myLabel) "။" else null, hold = if (myLabel) listOf("။") else listOf(";", ":", "'")),
         KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
         KeyDef("space", KeyType.SPACE, weight = 3.8f),
-        KeyDef(if (myLabel) "။" else ".", weight = 0.9f, hold = if (myLabel) listOf("၊") else listOf(",", "?", "!", ":", ";", "@", "#", "/", "&", "%", "+", "\"", "-", "'", "(", ")")),
+        KeyDef(if (myLabel) "။" else ".", weight = 0.9f, secondary = if (myLabel) "၊" else null, hold = if (myLabel) listOf("၊") else listOf(",", "?", "!", ":", ";", "@", "#", "/", "&", "%", "+", "\"", "-", "'", "(", ")")),
         KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
     )
 
