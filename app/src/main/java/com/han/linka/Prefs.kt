@@ -25,7 +25,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_VIBRATION, v).apply()
 
     var sound: Boolean
-        get() = sp.getBoolean(KEY_SOUND, false)
+        get() = sp.getBoolean(KEY_SOUND, true)
         set(v) = sp.edit().putBoolean(KEY_SOUND, v).apply()
 
     /** Key height in dp (44..72). */

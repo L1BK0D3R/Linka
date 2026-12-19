@@ -575,7 +575,7 @@ class SettingsActivity : Activity() {
             prefs.vibration = it
         })
         addView(dividerView())
-        addView(switchRow("Sound on keypress", null, prefs.sound) { prefs.sound = it })
+        addView(switchRow("Sound on keypress", "Key click (silent mode respected)", prefs.sound) { prefs.sound = it })
         addView(dividerView())
         addView(switchRow("Glide typing", "Swipe across English letters",
             prefs.glideTyping) { prefs.glideTyping = it })
@@ -595,7 +595,8 @@ class SettingsActivity : Activity() {
             prefs.quickPaste = it
         })
         addView(dividerView())
-        addView(switchRow("Double-tap key for alternate", "English keys only",
+        addView(switchRow("Double-tap key for alternate",
+            "English keys; မြန်မာ ျြွှိီဲ့ံ်္ always toggles",
             prefs.doubleTapAlternate) { prefs.doubleTapAlternate = it })
         addView(dividerView())
         addView(sliderRow("Long-press delay", "${prefs.longPressMs} ms",

@@ -33,7 +33,10 @@ import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.SoundEffectConstants
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -115,6 +118,15 @@ class LinkaKeyboardService : InputMethodService() {
     private var voiceStatus = ""
     private var voiceLevel = 0f
     private var voiceActive = false
+
+    /** Flips voice state and rebuilds the toolbar so the other tools
+     *  hide while listening and come back when it stops. */
+    private fun setVoiceActive(active: Boolean) {
+        if (voiceActive == active) return
+        voiceActive = active
+        if (active) toolbarExpanded = false
+        refreshToolbar()
+    }
     private var voiceWave: VoiceWaveView? = null
     private var offlineVoice: OfflineVoice? = null
     private var voiceLangTried = ""
@@ -122,6 +134,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastTapOutput = ""
     private var lastTapAt = 0L
     private var suggestionBar: LinearLayout? = null
+    private var clickTrack: AudioTrack? = null
     private var contentFrame: FrameLayout? = null
 
     private var panel = Panel.KEYBOARD
@@ -199,6 +212,8 @@ class LinkaKeyboardService : InputMethodService() {
         tts?.stop(); tts?.shutdown(); tts = null
         speechRecognizer?.destroy()
         speechRecognizer = null
+        clickTrack?.release()
+        clickTrack = null
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -357,6 +372,8 @@ class LinkaKeyboardService : InputMethodService() {
         if (listening) speechRecognizer?.cancel()
         listening = false
         offlineVoice?.cancel()
+        voiceActive = false
+        voicePartial = ""
         super.onFinishInputView(finishingInput)
     }
 
@@ -523,10 +540,15 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
             )
         }
-        row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
-        row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
-        row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
-        row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
+        // While voice typing, every other toolbar item hides — the row
+        // is only waveform + live transcript + Stop (Gboard-style), so
+        // nothing else can be tapped by accident mid-dictation.
+        if (!voiceActive) {
+            row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
+            row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
+            row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
+            row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
+        }
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -539,9 +561,9 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        row.addView(moreButton())
+        if (!voiceActive) row.addView(moreButton())
         container.addView(row)
-        if (toolbarExpanded) {
+        if (toolbarExpanded && !voiceActive) {
             container.addView(buildExpandedToolbar())
             container.addView(buildExpandedToolbar2())
         }
@@ -1169,32 +1191,45 @@ class LinkaKeyboardService : InputMethodService() {
                         }
                         swipeConsumed -> {}
                         else -> {
-                            // Double-tap for default alternate (MBoard option).
-                            // NEVER in Myanmar: a medial/vowel sign (ျ ြ ွ ှ
-                            // ေ ိ ု …) is part of the grapheme cluster before
-                            // the cursor, so the old deleteOne() removed the
-                            // whole cluster (base consonant + sign, e.g. ကျ)
-                            // and replaced it with the alternate (ှ) — the
-                            // typed letters vanished. Same risk for any
-                            // combining mark / multi-char output, so only a
-                            // single plain character may be swapped, and
-                            // exactly that character is deleted (verified
-                            // against the text before the cursor), never a
-                            // whole grapheme cluster.
+                            // Double-tap for default alternate (MBoard).
+                            // Myanmar medials/vowel signs toggle with their
+                            // pair (ျ⇄ှ, ြ⇄ဲ, ါ⇄ွ, ိ⇄ီ, ့⇄ံ, ်⇄္):
+                            // tap ါ twice and ကာ becomes ကွ. This was
+                            // disabled in v1.22 because the old code deleted
+                            // a whole grapheme cluster (ကျ vanished). Now
+                            // ONLY the exact sign just inserted is removed:
+                            // the text before the cursor must end with that
+                            // sign, and exactly its length is deleted via
+                            // deleteSurroundingText — never deleteOne()'s
+                            // cluster delete, so the base consonant stays.
+                            // Consonants are excluded (မမ must stay မမ), as
+                            // are signs whose alternate is a consonant
+                            // (ေ→ဗ, ု→ဒ). English keeps the opt-in setting
+                            // (double letters are common there); the Myanmar
+                            // sign toggle is always on, like MBoard.
                             val now = System.currentTimeMillis()
                             val alts = if (key.type == KeyType.CHAR) alternatesFor(key)
                                 else emptyList()
                             val single = key.output.singleOrNull()
-                            val safeSwap = language != "my" && single != null &&
+                            val mySigns = setOf(
+                                "ျ", "ှ", "ြ", "ဲ", "ါ", "ွ",
+                                "ိ", "ီ", "့", "ံ", "်", "္"
+                            )
+                            val mySignSwap = language == "my" &&
+                                key.output in mySigns &&
+                                alts.firstOrNull() in mySigns
+                            val safeSwap = mySignSwap || (language != "my" &&
+                                single != null &&
                                 single.code !in 0x1000..0x109F &&
                                 Character.getType(single) !in intArrayOf(
                                     Character.NON_SPACING_MARK.toInt(),
                                     Character.COMBINING_SPACING_MARK.toInt(),
-                                    Character.ENCLOSING_MARK.toInt())
+                                    Character.ENCLOSING_MARK.toInt()))
                             val ic = currentInputConnection
                             val before = ic?.getTextBeforeCursor(
                                 key.output.length, 0)?.toString()
-                            if (!pcMode() && prefs.doubleTapAlternate && safeSwap &&
+                            if (!pcMode() && safeSwap &&
+                                (mySignSwap || prefs.doubleTapAlternate) &&
                                 alts.isNotEmpty() && before == key.output &&
                                 lastTapOutput == key.output && now - lastTapAt < 320) {
                                 ic?.deleteSurroundingText(key.output.length, 0)
@@ -3240,7 +3275,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun startOfflineVoice() {
         voicePartial = ""
-        voiceActive = true
+        setVoiceActive(true)
         voiceStatus = "Listening…"
         updateSuggestionsSoon()
         val voice = OfflineVoice(this) { event ->
@@ -3258,14 +3293,14 @@ class LinkaKeyboardService : InputMethodService() {
                     voiceWave?.level = event.level
                 }
                 is VoiceEvent.Result -> {
-                    voiceActive = false
+                    setVoiceActive(false)
                     voiceStatus = ""
                     voicePartial = ""
                     commit(event.text + " ")
                     updateSuggestionsSoon()
                 }
                 is VoiceEvent.Problem -> {
-                    voiceActive = false
+                    setVoiceActive(false)
                     voiceStatus = event.text
                     voicePartial = ""
                     VoiceDiag.record(this@LinkaKeyboardService, event.text)
@@ -3312,7 +3347,7 @@ class LinkaKeyboardService : InputMethodService() {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         listening = true
-        voiceActive = true
+        setVoiceActive(true)
         voicePartial = ""
         voiceStatus = "Listening… speak now ($lang), tap mic to stop"
         updateSuggestionsSoon()
@@ -3320,6 +3355,7 @@ class LinkaKeyboardService : InputMethodService() {
             recognizer.startListening(intent)
         } catch (e: Exception) {
             listening = false
+            setVoiceActive(false)
             voiceStatus = "Voice could not start: ${e.message ?: "unknown error"}"
             updateSuggestionsSoon()
         }
@@ -3328,7 +3364,7 @@ class LinkaKeyboardService : InputMethodService() {
     private val recognitionListener = object : RecognitionListener {
         override fun onResults(results: Bundle?) {
             listening = false
-            voiceActive = false
+            setVoiceActive(false)
             voicePartial = ""
             voiceStatus = ""
             val text = results
@@ -3344,7 +3380,7 @@ class LinkaKeyboardService : InputMethodService() {
 
         override fun onError(error: Int) {
             listening = false
-            voiceActive = false
+            setVoiceActive(false)
             VoiceDiag.record(this@LinkaKeyboardService,
                 "System voice error $error (lang $voiceLangTried)")
             voicePartial = ""
@@ -3421,9 +3457,70 @@ class LinkaKeyboardService : InputMethodService() {
                 // Vibration is best-effort.
             }
         }
-        if (prefs.sound) {
-            root?.playSoundEffect(SoundEffectConstants.CLICK)
+        if (prefs.sound) playKeyClick()
+    }
+
+    /**
+     * Audible key click. The old root.playSoundEffect(CLICK) was often
+     * silent: it depends on the system "touch sounds" setting and the
+     * view's sound-effects flag, both commonly off. Instead play a tiny
+     * synthesized click (25 ms decaying tick, built once) on the media
+     * stream at full track volume, so enabling Sound in Settings is
+     * actually heard. Silent ringer mode is still respected.
+     */
+    private fun playKeyClick() {
+        try {
+            val am = getSystemService(AudioManager::class.java) ?: return
+            if (am.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+            val track = clickTrack ?: buildClickTrack().also { clickTrack = it }
+                ?: return
+            track.pause()
+            track.flush()
+            track.playbackHeadPosition = 0
+            track.play()
+        } catch (e: Exception) {
+            // Sound is best-effort; never break typing for it.
         }
+    }
+
+    private fun buildClickTrack(): AudioTrack? {
+        val sampleRate = 44100
+        val frames = sampleRate * 25 / 1000
+        val samples = ShortArray(frames)
+        for (i in 0 until frames) {
+            val t = i.toDouble() / sampleRate
+            val decay = kotlin.math.exp(-t * 220.0)
+            // Short high tick + a little body, like a plastic key.
+            val wave = kotlin.math.sin(2.0 * Math.PI * 2100.0 * t) * 0.75 +
+                kotlin.math.sin(2.0 * Math.PI * 950.0 * t) * 0.25
+            samples[i] = (wave * decay * Short.MAX_VALUE * 0.85).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(samples.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            return null
+        }
+        track.write(samples, 0, samples.size)
+        track.setVolume(1.0f)
+        return track
     }
 
     private fun rounded(
