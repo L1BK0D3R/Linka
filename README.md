@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.72**
+- Package: `com.han.linka` · Current version: **1.73**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -55,10 +55,12 @@ number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · ⋯ More menu
 (Saved / Emoji / Translate / Password / Read / Sticker /
 Settings, then incognito / height / PC modes). Toolbar and panel
 actions are **icon-only** (drawn line icons, no text labels —
-incognito, height −/+, hide, PC, edit/copy/cut/paste, AI actions,
+incognito, height −/+, hide, PC, edit/copy/cut/paste,
 insert/copy/discard, …); names remain as accessibility
-descriptions. Text stays only where it is content: suggestions,
-language names, AI tones, GIF categories, paste previews.
+descriptions. Text stays where it is content: suggestions,
+language names, AI action buttons (Rewrite / Fix grammar /
+Translate / Formal / Shorten / Emoji ✨) and AI tones,
+GIF categories, paste previews.
 
 - **Password generator** (⋯ → Password) — `SecureRandom`, length
   8–64 slider, Numbers / Symbols / Uppercase toggles (lowercase

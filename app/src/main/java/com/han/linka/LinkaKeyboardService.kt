@@ -5407,29 +5407,39 @@ class LinkaKeyboardService : InputMethodService() {
         container.addView(panelHeader("AI · ${prefs.geminiModel}", Icon.SPARKLE, Icon.GEAR,
             "Settings") { openSettings() })
 
-        // Icon-only AI actions (Han); names in contentDescription.
+        // Text-labelled AI actions (Han: text version on the top row too,
+        // not icons). Two rows of three so every label stays readable.
         val actions = listOf(
-            Triple("rewrite", "Rewrite", Icon.EDIT),
-            Triple("grammar", "Fix grammar", Icon.GRAMMAR),
-            Triple("translate", "Translate EN and Myanmar", Icon.TRANSLATE),
-            Triple("formal", "Formal", Icon.FORMAL),
-            Triple("shorten", "Shorten", Icon.SHORTEN),
-            Triple("emoji", "Emoji suggestions", Icon.EMOJI)
+            "rewrite" to "Rewrite",
+            "grammar" to "Fix grammar",
+            "translate" to "Translate",
+            "formal" to "Formal",
+            "shorten" to "Shorten",
+            "emoji" to "Emoji ✨"
         )
-        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((action, label, icon) in actions) {
-            actionRow.addView(IconView(
-                this, icon, palette.onAccentContainer, 24f
-            ).apply {
-                contentDescription = label
-                background = rounded(palette.accentContainer, 12)
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-                    .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
-                attachPressEffect(this)
-                setOnClickListener { feedback(); runAi(action) }
-            })
+        for (chunk in actions.chunked(3)) {
+            val actionRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for ((action, label) in chunk) {
+                actionRow.addView(TextView(this).apply {
+                    text = label
+                    contentDescription = label
+                    isSingleLine = true
+                    ellipsize = null
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(palette.onAccentContainer)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    background = rounded(palette.accentContainer, 12)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                        .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+                    attachPressEffect(this)
+                    setOnClickListener { feedback(); runAi(action) }
+                })
+            }
+            container.addView(actionRow)
         }
-        container.addView(actionRow)
 
         // Rewrite tone: one horizontally scrollable row of text-labelled
         // chips (Han: keep text on tone buttons, not icons), so the many
