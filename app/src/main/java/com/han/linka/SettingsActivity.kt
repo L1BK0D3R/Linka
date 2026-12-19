@@ -432,7 +432,7 @@ class SettingsActivity : Activity() {
         // Gboard grouping: related sections share one card.
         val groups = listOf(
             listOf("Setup", "Appearance", "Typing"),
-            listOf("Voice", "AI (Gemini)", "GIF & Stickers"),
+            listOf("Voice", "AI (Gemini)", "Duck email", "GIF & Stickers"),
             listOf("Saved & Shortcuts", "Permissions", "Extensions"),
             listOf("Backup", "App update", "Privacy")
         )
