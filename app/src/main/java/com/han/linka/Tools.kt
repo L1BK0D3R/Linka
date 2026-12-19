@@ -6,8 +6,6 @@ import android.media.AudioManager
 import android.media.SoundPool
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
-import java.util.zip.ZipInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -20,7 +18,7 @@ import java.nio.ByteOrder
  * generated WAV is the reliable path keyboards use.
  */
 object ClickSound {
-    /** Which key family a click belongs to — packs can voice each. */
+    /** Which key family a click belongs to; each is voiced separately. */
     enum class Kind { KEY, BACKSPACE, FUNCTION }
 
     private var pool: SoundPool? = null
@@ -52,7 +50,7 @@ object ClickSound {
         }
     }
 
-    /** Drop the pool so the next play reloads (pack imported/removed). */
+    /** Drop the pool so the next play reloads the built-in clicks. */
     fun reload() {
         try { pool?.release() } catch (e: Exception) { /* best-effort */ }
         pool = null
@@ -85,11 +83,10 @@ object ClickSound {
                 }
             }
         }
-        // Custom pack file wins per kind; otherwise a generated click
-        // voiced per family (backspace lower, function keys softer).
+        // Generated click voiced per family (backspace lower,
+        // function keys softer).
         for (kind in Kind.values()) {
-            val custom = SoundPack.fileFor(context, kind)
-            val file = custom ?: generatedFile(context, kind)
+            val file = generatedFile(context, kind)
             soundIds[kind] = p.load(file.absolutePath, 1)
         }
         return p
@@ -134,104 +131,6 @@ object ClickSound {
             put("data".toByteArray()); putInt(data.size)
         }
         FileOutputStream(file).use { it.write(header.array()); it.write(data) }
-    }
-}
-
-/**
- * Custom key-sound packs (idea from GboardSamsung): a .zip holding up
- * to three short sounds, voiced separately for character keys,
- * Backspace, and function keys (Space/Enter/Shift). Entry names are
- * matched loosely, e.g. key.wav / click.ogg, backspace.wav /
- * delete.mp3, function.wav / space.wav / enter.wav. Files live in
- * private storage; anything missing falls back to the built-in click.
- */
-object SoundPack {
-    private val extensions = setOf("wav", "mp3", "ogg", "m4a", "aac")
-    private const val MAX_ENTRY_BYTES = 2 * 1024 * 1024
-
-    private fun dir(context: Context): File =
-        File(context.filesDir, "soundpack").apply { mkdirs() }
-
-    fun fileFor(context: Context, kind: ClickSound.Kind): File? {
-        val base = kind.name.lowercase()
-        return extensions.firstNotNullOfOrNull { ext ->
-            File(dir(context), "$base.$ext").takeIf { it.length() > 0 }
-        }
-    }
-
-    fun installedKinds(context: Context): List<ClickSound.Kind> =
-        ClickSound.Kind.values().filter { fileFor(context, it) != null }
-
-    fun clear(context: Context) {
-        dir(context).listFiles()?.forEach { it.delete() }
-        ClickSound.reload()
-    }
-
-    /**
-     * Imports a pack zip. Returns the kinds found; throws with a
-     * user-readable message when the zip has no usable sounds.
-     */
-    fun importZip(context: Context, input: InputStream): List<ClickSound.Kind> {
-        val found = mutableMapOf<ClickSound.Kind, Pair<String, ByteArray>>()
-        ZipInputStream(input).use { zip ->
-            var entry = zip.nextEntry
-            var scanned = 0
-            while (entry != null && scanned < 64) {
-                scanned++
-                if (!entry.isDirectory) {
-                    val base = entry.name.substringAfterLast('/').lowercase()
-                    val ext = base.substringAfterLast('.', "")
-                    val stem = base.substringBeforeLast('.')
-                    val kind = when {
-                        ext !in extensions -> null
-                        "backspace" in stem || "delete" in stem ->
-                            ClickSound.Kind.BACKSPACE
-                        "function" in stem || "space" in stem ||
-                            "enter" in stem || "shift" in stem ->
-                            ClickSound.Kind.FUNCTION
-                        "key" in stem || "click" in stem ||
-                            "press" in stem || "default" in stem ->
-                            ClickSound.Kind.KEY
-                        else -> null
-                    }
-                    if (kind != null && kind !in found) {
-                        val bytes = zip.readBytesCapped(MAX_ENTRY_BYTES)
-                        if (bytes != null && bytes.isNotEmpty()) {
-                            found[kind] = ext to bytes
-                        }
-                    }
-                }
-                zip.closeEntry()
-                entry = zip.nextEntry
-            }
-        }
-        if (found.isEmpty()) {
-            throw IllegalArgumentException(
-                "No key sounds found — name files key, backspace, " +
-                    "function (.wav/.mp3/.ogg) inside the zip")
-        }
-        // Replace the old pack only once the new one is known good.
-        dir(context).listFiles()?.forEach { it.delete() }
-        for ((kind, extAndBytes) in found) {
-            File(dir(context), kind.name.lowercase() + "." + extAndBytes.first)
-                .writeBytes(extAndBytes.second)
-        }
-        ClickSound.reload()
-        return found.keys.toList()
-    }
-
-    private fun InputStream.readBytesCapped(cap: Int): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val read = read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > cap) return null
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
     }
 }
 

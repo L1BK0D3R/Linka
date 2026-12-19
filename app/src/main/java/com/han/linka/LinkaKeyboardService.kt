@@ -106,7 +106,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 
 class LinkaKeyboardService : InputMethodService() {
 
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER, SEARCH, PASSWORD }
+    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER, PASSWORD }
     private enum class Shift { OFF, ONCE, CAPS }
 
     private lateinit var prefs: Prefs
@@ -190,8 +190,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var emojiResultsBox: LinearLayout? = null
     private var emojiChipsBox: LinearLayout? = null
     private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
-    private var webSearchCapture = false
-    private var webSearchQuery = ""
     private var generatedPassword = ""
     private var translateCapture = false
     private var translateInput = ""
@@ -344,10 +342,6 @@ class LinkaKeyboardService : InputMethodService() {
                     translateCapture = false
                     showPanel(Panel.TRANSLATE)
                 }
-                webSearchCapture -> {
-                    webSearchCapture = false
-                    showPanel(Panel.SEARCH)
-                }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
                 toolbarExpanded -> {
@@ -441,7 +435,6 @@ class LinkaKeyboardService : InputMethodService() {
         if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
         capsLock = false; ctrlState = 0; altState = 0
         emojiSearchMode = false; emojiSearchCapture = false
-        webSearchCapture = false
         langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
         toolbarExpanded = false
@@ -1149,7 +1142,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun overflowPanelActive(): Boolean =
         panel == Panel.SAVED || panel == Panel.EMOJI || panel == Panel.READ ||
             panel == Panel.TRANSLATE || panel == Panel.STICKER ||
-            panel == Panel.SEARCH || panel == Panel.PASSWORD
+            panel == Panel.PASSWORD
 
     /** Toolbar chip corner radius: round-chip mode is fully pill. */
     private fun toolbarRadius(): Int = if (prefs.toolbarRoundChips) 22 else 12
@@ -1170,6 +1163,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 toolbarExpanded = !toolbarExpanded
@@ -1191,11 +1185,11 @@ class LinkaKeyboardService : InputMethodService() {
         row.addView(expandedTool(Icon.BOOKMARK, "Saved", Panel.SAVED))
         row.addView(expandedTool(Icon.EMOJI, "Emoji", Panel.EMOJI))
         row.addView(expandedTool(Icon.GLOBE, "Translate", Panel.TRANSLATE))
-        row.addView(expandedTool(Icon.SEARCH, "Search", Panel.SEARCH) { openSearchPanel() })
+        row.addView(expandedTool(Icon.LOCK, "Password", Panel.PASSWORD) { openPasswordPanel() })
         return row
     }
 
-    /** Second tools row: Read / Sticker / Password / Settings. */
+    /** Second tools row: Read / Sticker / Settings. */
     private fun buildExpandedToolbarTools(): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1207,7 +1201,6 @@ class LinkaKeyboardService : InputMethodService() {
         }
         row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
         row.addView(expandedTool(Icon.EMOJI, "Sticker", Panel.STICKER))
-        row.addView(expandedTool(Icon.LOCK, "Password", Panel.PASSWORD) { openPasswordPanel() })
         row.addView(expandedTool(Icon.GEAR, "Settings", null) { openSettings() })
         return row
     }
@@ -1238,6 +1231,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(3), 0, dp(2), 0)
             })
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 // Picking a tool collapses the row again, giving the
@@ -1272,6 +1266,7 @@ class LinkaKeyboardService : InputMethodService() {
                     else keyBackground(palette.specialKeyBackground, toolbarRadius())
                 layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
                     .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                attachPressEffect(this)
                 setOnClickListener { feedback(); action() }
             })
         }
@@ -1318,6 +1313,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 toolbarExpanded = false
@@ -1344,6 +1340,7 @@ class LinkaKeyboardService : InputMethodService() {
         contentDescription = desc
         background = keyBackground(palette.background, 10)
         layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
     }
 
@@ -1362,7 +1359,6 @@ class LinkaKeyboardService : InputMethodService() {
             langQuery = ""
             restoreSplitLanguage()
         }
-        if (changed && target != Panel.SEARCH) webSearchCapture = false
         if (changed && target != Panel.EMOJI && emojiSearchMode) {
             emojiSearchMode = false
             emojiSearchCapture = false
@@ -1388,7 +1384,6 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.READ -> buildReadPanel()
                 Panel.TRANSLATE -> buildTranslatePanel()
                 Panel.STICKER -> buildStickerPanel()
-                Panel.SEARCH -> buildSearchPanel()
                 Panel.PASSWORD -> buildPasswordPanel()
             }
         )
@@ -1632,6 +1627,7 @@ class LinkaKeyboardService : InputMethodService() {
         var backspaceSwipeChunks = 0
         var glidePath = StringBuilder()
         var gliding = false
+        var glideView: View? = null
         var altViews: List<TextView> = emptyList()
         var altValues: List<String> = emptyList()
         var altIndex = 0
@@ -1650,9 +1646,9 @@ class LinkaKeyboardService : InputMethodService() {
                 // Modifiers/Caps/Fn/globe don't repeat either.
                 feedback()
                 pcRepeatAction(key)
-                startPcRepeat(key)
+                startPcRepeat(key, view)
             } else when (key.type) {
-                KeyType.BACKSPACE -> startBackspaceRepeat()
+                KeyType.BACKSPACE -> startBackspaceRepeat(view)
                 KeyType.SHIFT -> {
                     // Hold Shift = Caps Lock (Gboard); double-tap also works.
                     if (!pcMode() && shift != Shift.CAPS) {
@@ -1684,7 +1680,7 @@ class LinkaKeyboardService : InputMethodService() {
                             // No alternates to show: fall back to PC repeat.
                             feedback()
                             pcRepeatAction(key)
-                            startPcRepeat(key)
+                            startPcRepeat(key, view)
                         }
                     }
                 }
@@ -1713,7 +1709,7 @@ class LinkaKeyboardService : InputMethodService() {
                         key.type == KeyType.ENTER || key.type == KeyType.SHIFT) {
                         feedback(ClickSound.Kind.FUNCTION)
                     }
-                    if (prefs.keyPressEffect) pressEffect(view)
+                    pressEffect(view)
                     if (prefs.keyPreview && key.type == KeyType.CHAR) {
                         showKeyPreview(view, key.output)
                     }
@@ -1744,6 +1740,7 @@ class LinkaKeyboardService : InputMethodService() {
                         if (best != altIndex) {
                             altIndex = best
                             highlightAlt(altViews, best)
+                            altViews.getOrNull(best)?.let { pressEffect(it) }
                             feedback()
                         }
                     } else if (key.type == KeyType.BACKSPACE && !pcMode() &&
@@ -1818,6 +1815,10 @@ class LinkaKeyboardService : InputMethodService() {
                                 ty >= l[1] && ty < l[1] + kv.height) {
                                 val letter = k.output.lowercase()
                                 if (!glidePath.endsWith(letter)) glidePath.append(letter)
+                                if (glideView !== kv) {
+                                    glideView = kv
+                                    pressEffect(kv)
+                                }
                                 break
                             }
                         }
@@ -1827,10 +1828,8 @@ class LinkaKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressRunnable)
                     view.isPressed = false
-                    if (prefs.keyPressEffect) {
-                        view.animate().scaleX(1f).scaleY(1f)
-                            .setDuration(90L).start()
-                    }
+                    view.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(90L).start()
                     val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
                     val dx = event.x - downX
                     val heldMs = System.currentTimeMillis() - downAt
@@ -2125,6 +2124,7 @@ class LinkaKeyboardService : InputMethodService() {
         val (views, _) = showAlternatesOverlay(anchor, alternates)
         views.forEachIndexed { i, tv ->
             tv.isClickable = true
+            attachPressEffect(tv)
             tv.setOnClickListener {
                 feedback()
                 val wasCapture = emojiSearchCapture
@@ -2206,8 +2206,6 @@ class LinkaKeyboardService : InputMethodService() {
                             if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
                         langPickerSide != null ->
                             if (langQuery.isNotEmpty() && !langQuery.endsWith(" ")) langQuery += " "
-                        webSearchCapture ->
-                            if (webSearchQuery.isNotEmpty() && !webSearchQuery.endsWith(" ")) webSearchQuery += " "
                         else -> translateInput += " "
                     }
                     onCaptureChanged()
@@ -2248,11 +2246,6 @@ class LinkaKeyboardService : InputMethodService() {
                 if (translateCapture) {
                     translateCapture = false
                     runTranslate()
-                    return
-                }
-                if (webSearchCapture) {
-                    webSearchCapture = false
-                    runWebSearch()
                     return
                 }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
@@ -2488,21 +2481,25 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private var pcRepeatKey: KeyDef? = null
+    private var pcRepeatView: View? = null
     private val pcRepeatRunnable = object : Runnable {
         override fun run() {
             val key = pcRepeatKey ?: return
+            pcRepeatView?.let { pressEffect(it) }
             pcRepeatAction(key)
             handler.postDelayed(this, 70)
         }
     }
 
-    private fun startPcRepeat(key: KeyDef) {
+    private fun startPcRepeat(key: KeyDef, view: View? = null) {
         pcRepeatKey = key
+        pcRepeatView = view
         handler.postDelayed(pcRepeatRunnable, 70)
     }
 
     private fun stopPcRepeat() {
         pcRepeatKey = null
+        pcRepeatView = null
         handler.removeCallbacks(pcRepeatRunnable)
     }
 
@@ -2534,7 +2531,7 @@ class LinkaKeyboardService : InputMethodService() {
     /** Typing is being captured by a search/translate field. */
     private fun captureActive(): Boolean =
         gifSearchCapture || emojiSearchCapture || translateCapture ||
-            webSearchCapture || langPickerSide != null
+            langPickerSide != null
 
     /** A captured field changed: live-update its UI in place. */
     private fun onCaptureChanged() {
@@ -2560,7 +2557,6 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += text.trim()
                 emojiSearchCapture -> emojiQuery += text.trim()
                 langPickerSide != null -> langQuery += text.trim()
-                webSearchCapture -> webSearchQuery += text
                 else -> translateInput += text
             }
             onCaptureChanged()
@@ -2581,7 +2577,6 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += output
                 emojiSearchCapture -> emojiQuery += output
                 langPickerSide != null -> langQuery += output
-                webSearchCapture -> webSearchQuery += output
                 else -> translateInput += output
             }
             onCaptureChanged()
@@ -2669,7 +2664,6 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
                 emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
                 langPickerSide != null -> if (langQuery.isNotEmpty()) langQuery = langQuery.dropLast(1)
-                webSearchCapture -> if (webSearchQuery.isNotEmpty()) webSearchQuery = webSearchQuery.dropLast(1)
                 else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
             }
             onCaptureChanged()
@@ -2727,7 +2721,6 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery = trimWord(gifQuery)
                 emojiSearchCapture -> emojiQuery = trimWord(emojiQuery)
                 langPickerSide != null -> langQuery = trimWord(langQuery)
-                webSearchCapture -> webSearchQuery = trimWord(webSearchQuery)
                 else -> translateInput = trimWord(translateInput)
             }
             onCaptureChanged()
@@ -2745,6 +2738,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private var backspaceRepeatTicks = 0
+    private var backspaceRepeatView: View? = null
     private val backspaceRunnable = object : Runnable {
         override fun run() {
             if (!backspaceRepeating) return
@@ -2752,6 +2746,7 @@ class LinkaKeyboardService : InputMethodService() {
             // Accelerate like Gboard/SwiftKey: chars get faster, then
             // whole words go — clearing a long line no longer crawls
             // at a flat 60ms/char.
+            backspaceRepeatView?.let { pressEffect(it) }
             if (backspaceRepeatTicks > 22) deleteWord() else deleteOne()
             val delay = when {
                 backspaceRepeatTicks < 6 -> 65L
@@ -2763,7 +2758,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun startBackspaceRepeat() {
+    private fun startBackspaceRepeat(view: View? = null) {
+        backspaceRepeatView = view
         if (backspaceRepeating) return
         backspaceRepeating = true
         backspaceRepeatTicks = 0
@@ -2773,6 +2769,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun stopBackspaceRepeat() {
         backspaceRepeating = false
+        backspaceRepeatView = null
         handler.removeCallbacks(backspaceRunnable)
     }
 
@@ -2833,12 +2830,11 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        if (gifSearchCapture || emojiSearchCapture || translateCapture || webSearchCapture) {
+        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
             bar.addView(TextView(this).apply {
                 text = when {
                     gifSearchCapture -> "GIF: " + gifQuery.ifEmpty { "type to search…" }
                     emojiSearchCapture -> "Emoji: " + emojiQuery.ifEmpty { "type a name…" }
-                    webSearchCapture -> webSearchQuery.ifEmpty { "Type to search the web…" }
                     else -> translateInput.ifEmpty { "Type to translate…" }
                 }
                 textSize = 14f; setTextColor(palette.keyText)
@@ -2856,10 +2852,6 @@ class LinkaKeyboardService : InputMethodService() {
                         emojiSearchCapture = false
                         showPanel(Panel.EMOJI)
                     }
-                    webSearchCapture -> {
-                        webSearchCapture = false
-                        runWebSearch()
-                    }
                     else -> { translateCapture = false; runTranslate() }
                 }
             })
@@ -2873,10 +2865,6 @@ class LinkaKeyboardService : InputMethodService() {
                     emojiSearchCapture -> {
                         emojiSearchCapture = false
                         showPanel(Panel.EMOJI)
-                    }
-                    webSearchCapture -> {
-                        webSearchCapture = false
-                        showPanel(Panel.SEARCH)
                     }
                     else -> {
                         translateCapture = false
@@ -3059,6 +3047,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setPadding(dp(8), 0, dp(8), 0)
                 layoutParams = LinearLayout.LayoutParams(dp(96), dp(46))
                 if (suggestion != null) {
+                    attachPressEffect(this)
                     setOnClickListener {
                         feedback()
                         insertSuggestion(suggestion)
@@ -3094,6 +3083,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)
             ).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) }
+            attachPressEffect(this)
             setOnClickListener { feedback(); onClick() }
         }
 
@@ -3196,6 +3186,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(3), 0, dp(3), 0) }
+            attachPressEffect(this)
             setOnClickListener { feedback(); onClick() }
         }
 
@@ -3371,6 +3362,7 @@ class LinkaKeyboardService : InputMethodService() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         view.isPressed = true
+                        pressEffect(view)
                         feedback(ClickSound.Kind.BACKSPACE)
                         deleteOne()
                         repeating = true
@@ -3492,6 +3484,7 @@ class LinkaKeyboardService : InputMethodService() {
                     background = keyBackground(palette.keyBackground, 12)
                     layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
                         .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                    attachPressEffect(this)
                     setOnClickListener { feedback(); action() }
                 })
             }
@@ -3742,6 +3735,7 @@ class LinkaKeyboardService : InputMethodService() {
                 background = rounded(
                     if (index == emojiCategory) palette.accentContainer
                     else palette.background, 12)
+                attachPressEffect(this)
                 setOnClickListener {
                     feedback(); emojiCategory = index; showPanel(Panel.EMOJI)
                 }
@@ -3758,6 +3752,7 @@ class LinkaKeyboardService : InputMethodService() {
                     if (index == emojiCategory) palette.accentContainer
                     else palette.background, 12
                 )
+                attachPressEffect(this)
                 setOnClickListener {
                     feedback()
                     emojiCategory = index
@@ -3835,6 +3830,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 0, dp((52 * emojiScale).toInt().coerceIn(40, 76)), 1f)
             if (emoji != null) {
+                attachPressEffect(this)
                 setOnClickListener {
                     feedback()
                     // Insert into the host app even while searching:
@@ -4054,6 +4050,7 @@ class LinkaKeyboardService : InputMethodService() {
                     if (file != null) {
                         setImageBitmap(
                             android.graphics.BitmapFactory.decodeFile(file.absolutePath))
+                        attachPressEffect(this)
                         setOnClickListener { feedback(); insertSticker(file) }
                         setOnLongClickListener {
                             feedback()
@@ -4116,157 +4113,6 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-
-    // ------------------------------------------------------ web search
-    /**
-     * Search the web from the keyboard (v1.52): type a query here (or
-     * start from the selected / already-typed text) and it opens in
-     * the browser. Engine chips: Google / DuckDuckGo / Bing / YouTube,
-     * remembered. A query that is already a URL/domain opens directly.
-     */
-    private fun openSearchPanel() {
-        if (panel == Panel.SEARCH) { showPanel(Panel.KEYBOARD); return }
-        val selected = currentInputConnection?.getSelectedText(0)
-            ?.toString()?.trim()
-        if (!selected.isNullOrEmpty()) webSearchQuery = selected
-        showPanel(Panel.SEARCH)
-    }
-
-    private fun searchEngines(): List<Triple<String, String, String>> = listOf(
-        Triple("google", "Google", "https://www.google.com/search?q="),
-        Triple("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q="),
-        Triple("bing", "Bing", "https://www.bing.com/search?q="),
-        Triple("youtube", "YouTube",
-            "https://www.youtube.com/results?search_query=")
-    )
-
-    private fun runWebSearch() {
-        val query = webSearchQuery.trim()
-        if (query.isEmpty()) {
-            Toast.makeText(this, "Type something to search",
-                Toast.LENGTH_SHORT).show()
-            showPanel(Panel.SEARCH)
-            return
-        }
-        val url = when {
-            query.startsWith("http://", true) ||
-                query.startsWith("https://", true) -> query
-            !query.contains(' ') &&
-                Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(/\\S*)?$")
-                    .matches(query) -> "https://$query"
-            else -> {
-                val base = searchEngines()
-                    .firstOrNull { it.first == prefs.searchEngine }?.third
-                    ?: searchEngines()[0].third
-                base + Uri.encode(query)
-            }
-        }
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            requestHideSelf(0)
-        } catch (e: Exception) {
-            Toast.makeText(this, "No browser found",
-                Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun buildSearchPanel(): View {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        container.addView(panelHeader("Search web", Icon.SEARCH, null) {})
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        body.addView(TextView(this).apply {
-            text = webSearchQuery.ifEmpty { "Tap here and type to search…" }
-            textSize = 15f
-            setTextColor(
-                if (webSearchQuery.isEmpty()) palette.mutedText
-                else palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
-            setOnClickListener {
-                feedback()
-                // showPanel() clears webSearchCapture when leaving the
-                // SEARCH panel, so enable capture AFTER switching to
-                // the keyboard — otherwise typing went to the host app
-                // instead of the search query field.
-                showPanel(Panel.KEYBOARD)
-                webSearchCapture = true
-                updateSuggestionsSoon()
-            }
-        })
-        // Engine chips (remembered choice).
-        val engines = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(2), dp(4), dp(2))
-        }
-        for ((id, label, _) in searchEngines()) {
-            val active = prefs.searchEngine == id
-            engines.addView(TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                typeface = Typeface.create(
-                    "sans-serif-medium", Typeface.NORMAL)
-                setTextColor(
-                    if (active) palette.onAccentContainer
-                    else palette.keyText)
-                background = if (active)
-                    rounded(palette.accentContainer, 16)
-                else keyBackground(palette.specialKeyBackground, 16)
-                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
-                    .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-                setOnClickListener {
-                    prefs.searchEngine = id
-                    showPanel(Panel.SEARCH)
-                }
-            })
-        }
-        body.addView(engines)
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(2), dp(4), dp(2))
-        }
-        buttons.addView(smallButton("Use selected / typed text") {
-            val ic = currentInputConnection
-            val selected = ic?.getSelectedText(0)?.toString()?.trim()
-            webSearchQuery = if (!selected.isNullOrEmpty()) selected else
-                (ic?.getTextBeforeCursor(1000, 0)?.toString() ?: "")
-                    .substringAfterLast('\n').trim()
-            showPanel(Panel.SEARCH)
-        })
-        buttons.addView(smallButton("Search") { runWebSearch() })
-        if (webSearchQuery.isNotEmpty()) {
-            buttons.addView(smallButton("Clear") {
-                webSearchQuery = ""
-                showPanel(Panel.SEARCH)
-            })
-        }
-        body.addView(buttons)
-        body.addView(TextView(this).apply {
-            text = "Opens in your browser. A typed URL or domain " +
-                "(e.g. example.com) opens directly."
-            textSize = 12.5f
-            setTextColor(palette.mutedText)
-            setPadding(dp(10), dp(8), dp(10), dp(4))
-        })
-        container.addView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            addView(body)
-        })
-        return container
-    }
 
     // ------------------------------------------------- password generator
     /**
@@ -4353,6 +4199,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(2)) }
             contentDescription = "Generated password. Tap for a new one."
+            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 generatedPassword = generatePassword()
@@ -4422,6 +4269,7 @@ class LinkaKeyboardService : InputMethodService() {
                 else keyBackground(palette.specialKeyBackground, 16)
                 layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
                     .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                attachPressEffect(this)
                 setOnClickListener {
                     flip()
                     generatedPassword = generatePassword()
@@ -4623,6 +4471,7 @@ class LinkaKeyboardService : InputMethodService() {
                 contentDescription =
                     if (side == 0) "Source language: ${lang.english}"
                     else "Target language: ${lang.english}"
+                attachPressEffect(this)
                 setOnClickListener { feedback(); openLangPicker(side) }
             }
         row.addView(pill(translateSource(), 0))
@@ -4633,6 +4482,7 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
             contentDescription = "Swap languages"
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
+            attachPressEffect(this)
             setOnClickListener { feedback(); swapTranslateLanguages() }
         })
         row.addView(pill(translateTarget(), 1))
@@ -5285,6 +5135,7 @@ class LinkaKeyboardService : InputMethodService() {
                 background = rounded(palette.accentContainer, 12)
                 layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
                     .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+                attachPressEffect(this)
                 setOnClickListener { feedback(); runAi(action) }
             })
         }
@@ -5314,6 +5165,7 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
                 ).apply { setMargins(dp(3), dp(2), dp(3), dp(4)) }
+                attachPressEffect(this)
                 setOnClickListener {
                     feedback()
                     prefs.aiTone = tone.id
@@ -5354,6 +5206,7 @@ class LinkaKeyboardService : InputMethodService() {
                     background = rounded(palette.keyBackground, 12, palette.outline)
                     layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
                         .apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                    attachPressEffect(this)
                     setOnClickListener {
                         feedback()
                         commit(emoji)
@@ -5810,8 +5663,18 @@ class LinkaKeyboardService : InputMethodService() {
      * Settings → Appearance.
      */
     private fun pressEffect(anchor: View) {
+        if (!prefs.keyPressEffect) return
+        anchor.animate().cancel()
         anchor.animate().scaleX(0.94f).scaleY(0.94f)
-            .setDuration(60L).start()
+            .setDuration(60L)
+            .withEndAction {
+                // Dip and come back on its own, so every caller
+                // (glide letters, held-key repeats, toolbar/chip
+                // taps that rebuild the view) restores cleanly.
+                anchor.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(110L).start()
+            }
+            .start()
         val over = overlay ?: return
         if (over.width == 0) return
         val a = IntArray(2); anchor.getLocationOnScreen(a)
@@ -5824,6 +5687,9 @@ class LinkaKeyboardService : InputMethodService() {
                 setStroke(dp(2), palette.accent)
             }
             alpha = 0.55f
+            // Above the keys' own elevation, or the ring hides
+            // behind the key faces.
+            elevation = dp(12).toFloat()
             tag = "press_ring"
             isClickable = false
             isFocusable = false
@@ -5833,10 +5699,30 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         over.addView(ring)
+        ring.bringToFront()
         ring.animate().scaleX(2.1f).scaleY(2.1f).alpha(0f)
             .setDuration(260L)
             .withEndAction { over.removeView(ring) }
             .start()
+    }
+
+    /**
+     * Press effect for click-only key-like views (toolbar tools,
+     * chips, panel buttons, suggestions, emoji cells): dip + ring
+     * on touch-down, without consuming the touch, so the existing
+     * click/long-click listeners still fire exactly as before.
+     * Main keyboard keys get the effect in attachKeyHandlers.
+     */
+    private fun attachPressEffect(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> pressEffect(v)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(90L).start()
+            }
+            false
+        }
     }
 
     private fun feedback(kind: ClickSound.Kind = ClickSound.Kind.KEY) {

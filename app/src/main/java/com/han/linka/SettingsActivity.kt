@@ -184,22 +184,6 @@ class SettingsActivity : Activity() {
                     runOnUiThread { toast("Import failed: ${e.message}") }
                 }
             }.start()
-            REQ_SOUND_PACK -> Thread {
-                try {
-                    val kinds = contentResolver.openInputStream(uri)?.use {
-                        SoundPack.importZip(this, it)
-                    } ?: throw IllegalStateException("Could not read file")
-                    prefs.soundPackName = uri.lastPathSegment
-                        ?.substringAfterLast('/') ?: "Custom pack"
-                    runOnUiThread {
-                        toast("Sound pack imported: " +
-                            kinds.joinToString { it.name.lowercase() })
-                        buildUi()
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread { toast("Sound pack failed: ${e.message}") }
-                }
-            }
             REQ_STICKER -> Thread {
                 try {
                     StickerStore.createFromUri(this, uri)
@@ -243,7 +227,7 @@ class SettingsActivity : Activity() {
                 "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size",
                 chipLav) { listOf(appearanceCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
-                "auto correct suggestions vibration intensity sound volume sound pack zip glide preview capitalize double space paste long press learned",
+                "auto correct suggestions vibration intensity sound volume glide preview capitalize double space paste long press learned",
                 chipMint) { listOf(typingCard()) },
             Page("Voice", Icon.MIC,
                 if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
@@ -1149,52 +1133,6 @@ class SettingsActivity : Activity() {
             addView(secondaryButton("Test key sound") {
                 ClickSound.play(this@SettingsActivity, prefs.soundVolume)
             })
-            // Custom sound pack (.zip): key / backspace / function
-            // sounds voiced separately; missing kinds keep built-in.
-            val packKinds = SoundPack.installedKinds(this@SettingsActivity)
-            addView(body(
-                if (packKinds.isEmpty())
-                    "Sound pack: built-in clicks. Import a .zip with " +
-                        "key, backspace and function sounds " +
-                        "(.wav/.mp3/.ogg) to voice each key family."
-                else "Sound pack: ${prefs.soundPackName.ifBlank { "custom" }} " +
-                    "(${packKinds.joinToString { it.name.lowercase() }})"
-            ).apply { layoutParams = matchWrap(top = 10) })
-            addView(secondaryButton("Import sound pack (.zip)") {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES,
-                        arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
-                }
-                startActivityForResult(intent, REQ_SOUND_PACK)
-            }.apply { layoutParams = matchWrap(top = 8) })
-            if (packKinds.isNotEmpty()) {
-                addView(LinearLayout(this@SettingsActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = matchWrap(top = 8)
-                    for ((label, kind) in listOf(
-                        "Key" to ClickSound.Kind.KEY,
-                        "Backspace" to ClickSound.Kind.BACKSPACE,
-                        "Function" to ClickSound.Kind.FUNCTION
-                    )) {
-                        addView(secondaryButton(label) {
-                            ClickSound.play(this@SettingsActivity,
-                                prefs.soundVolume, kind)
-                        }.apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                            ).apply { setMargins(dp(2), 0, dp(2), 0) }
-                        })
-                    }
-                })
-                addView(secondaryButton("Remove sound pack") {
-                    SoundPack.clear(this@SettingsActivity)
-                    prefs.soundPackName = ""
-                    toast("Built-in key sounds restored")
-                    buildUi()
-                }.apply { layoutParams = matchWrap(top = 8) })
-            }
         })
         addView(dividerView())
         addView(switchRow("Glide typing", "Swipe across English letters",
@@ -1914,7 +1852,6 @@ class SettingsActivity : Activity() {
         private const val REQ_EXPORT = 2
         private const val REQ_IMPORT = 3
         private const val REQ_STICKER = 4
-        private const val REQ_SOUND_PACK = 5
     }
 }
 

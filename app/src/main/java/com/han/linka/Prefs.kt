@@ -114,11 +114,6 @@ class Prefs(context: Context) {
     var vibrationIntensity: Int
         get() = sp.getInt("vibration_intensity", 50).coerceIn(10, 100)
         set(v) = sp.edit().putInt("vibration_intensity", v.coerceIn(10, 100)).apply()
-    /** Imported key-sound pack display name (blank = built-in sounds). */
-    var soundPackName: String
-        get() = sp.getString("sound_pack_name", "") ?: ""
-        set(v) = sp.edit().putString("sound_pack_name", v).apply()
-
     /** WhatsApp: Enter inserts a new line instead of sending. */
     var whatsappEnterNewline: Boolean
         get() = sp.getBoolean("whatsapp_enter_newline", false)
@@ -233,7 +228,7 @@ class Prefs(context: Context) {
     private fun putStringList(key: String, values: List<String>) =
         sp.edit().putString(key, values.joinToString("\u0001")).apply()
 
-    // ---- Password generator + web search (v1.52) ----
+    // ---- Password generator (v1.52) ----
     var passwordLength: Int
         get() = sp.getInt("password_length", 16)
         set(v) = sp.edit().putInt("password_length", v.coerceIn(8, 64)).apply()
@@ -246,11 +241,6 @@ class Prefs(context: Context) {
     var passwordUppercase: Boolean
         get() = sp.getBoolean("password_uppercase", true)
         set(v) = sp.edit().putBoolean("password_uppercase", v).apply()
-    /** Web-search engine id: google / duckduckgo / bing / youtube. */
-    var searchEngine: String
-        get() = sp.getString("search_engine", "google") ?: "google"
-        set(v) = sp.edit().putString("search_engine", v).apply()
-
     /** Last used language/layout: "en", "my", or "pc" (computer). */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"

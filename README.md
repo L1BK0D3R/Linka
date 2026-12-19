@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.55**
+- Package: `com.han.linka` · Current version: **1.56**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -51,13 +51,9 @@ image insert, **floating Backspace** — tap/hold to delete without
 leaving the panel) · text editing (cursor/word/select/copy/cut/paste,
 undo/redo) · saved text with one-tap Undo · quick-paste chip ·
 number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · ⋯ More menu
-(Saved / Emoji / Translate / Search / Read / Sticker / Password /
+(Saved / Emoji / Translate / Password / Read / Sticker /
 Settings, then incognito / height / PC modes).
 
-- **Search web** (⋯ → Search) — type a query in the keyboard (or
-  start from the selected / already-typed text) and it opens in the
-  browser; Google / DuckDuckGo / Bing / YouTube engine chips are
-  remembered, and a typed URL/domain opens directly.
 - **Password generator** (⋯ → Password) — `SecureRandom`, length
   8–64 slider, Numbers / Symbols / Uppercase toggles (lowercase
   always on, every enabled class guaranteed), strength estimate,
@@ -132,10 +128,9 @@ same scroll position. Live keyboard preview, System/Light/Dark/AMOLED (pure
 black) +
 accent colours, key height/label size/borders, toolbar **round
 chips** toggle, **suggestion soft-wave animation**, tasteful
-**key-press effect** (key dip + accent ring), **emoji size** slider,
-**key-sound volume slider** with test buttons, **custom key-sound
-packs** (import a .zip with `key` / `backspace` / `function` sounds
-voiced separately; missing kinds keep the built-in clicks), vibration
+**key-press effect on all keys** (key dip + accent ring; main keys, toolbar, chips, suggestions, emoji and panel keys, glide letters and held-key repeats), **emoji size** slider,
+**key-sound volume slider** with a test button (built-in clicks
+voiced per key family), vibration
 with **intensity** slider, and **backup/restore** of
 saved text, shortcuts and learned words (JSON export, merge import).
 
@@ -143,7 +138,7 @@ saved text, shortcuts and learned words (JSON export, merge import).
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.55 (build N)"). In-app: **entering the app automatically
+"Version 1.56 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
@@ -229,8 +224,7 @@ app/src/main/
 
 Some feature ideas (AMOLED theme, case-sensitive shortcuts,
 2D spacebar cursor, WhatsApp Enter, clipboard floating Backspace,
-suggestion-strip animation, toolbar round chips, custom key-sound
-packs, key-press effects, emoji size / vibration intensity) were
+suggestion-strip animation, toolbar round chips, key-press effects, emoji size / vibration intensity) were
 inspired by
 [GboardSamsung](https://github.com/vortexnode/GboardSamsung)
 (GPL-3.0 Morphe patches for Gboard; ideas only, no code taken).
