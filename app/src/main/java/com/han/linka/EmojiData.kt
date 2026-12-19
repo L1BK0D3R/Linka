@@ -101,9 +101,9 @@ object SpecialData {
         "¡ ¿ § ¶ † ‡ • ‣ ․ ‥ … ‧ ‰ ‱ ′ ″ ‴ ‵ ‶ ‷ ‸ ‹ › ※ ‼ ‽ ‾ ‿ ⁀ ⁁ ⁂ ⁃ ⁄ ⁅ ⁆ ⁇ ⁈ ⁉ ⁊ ⁋ ⁌ ⁍ ⁎ ⁏ ⁐ ⁑ ⁒ ⁓ ⁔ ⁕ ⁖ ⁗ ⁘ ⁙ ⁚ ⁛ ⁜ ⁝ ⁞ " +
         "‐ ‑ ‒ – — ― ‖ ‗ ‘ ’ ‚ ‛ “ ” „ ‟ « » ‹ › 「 」 『 』 【 】 〔 〕 〈 〉 《 》 " +
         "© ® ™ ℗ ℠ ° ℃ ℉ № ℮ Ω ℧ ℨ ℩ K Å ℬ ℭ ℮ ℯ ℰ ℱ Ⅎ ℳ ℴ ℵ ℶ ℷ ℸ ℹ ℺ ℻ ℼ ℽ ℾ ℿ " +
-        // Myanmar special: punctuation, signs, digits, fractions
+        // Myanmar special: punctuation and signs (no Myanmar numerals)
         "၊ ။ ၍ ၎ ၏ ၐ ၑ ၒ ၓ ၔ ၕ ၖ ၗ ၘ ၙ ၚ ၛ ၜ ၝ ၞ ၟ ၠ ၡ ၢ ၣ ၤ ၥ ၦ ၧ ၨ ၩ ၪ ၫ ၬ ၭ ၮ ၯ ၰ ၱ ၲ ၳ ၴ ၵ ၶ ၷ ၸ ၹ ၺ ၻ " +
-        "၀ ၁ ၂ ၃ ၄ ၅ ၆ ၇ ၈ ၉ ၊ ။ ၍ ၎ ၏ ၌ ၍ ၎ ၏ ဿ ၐ"
+        "၊ ။ ၍ ၎ ၏ ၌ ဿ ၐ"
     ).split(" ").filter { it.isNotEmpty() }.distinct()
 }
 

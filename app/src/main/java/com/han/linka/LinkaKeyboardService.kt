@@ -1012,18 +1012,44 @@ class LinkaKeyboardService : InputMethodService() {
                         swipeConsumed -> {}
                         else -> {
                             // Double-tap for default alternate (MBoard option).
+                            // NEVER in Myanmar: a medial/vowel sign (ျ ြ ွ ှ
+                            // ေ ိ ု …) is part of the grapheme cluster before
+                            // the cursor, so the old deleteOne() removed the
+                            // whole cluster (base consonant + sign, e.g. ကျ)
+                            // and replaced it with the alternate (ှ) — the
+                            // typed letters vanished. Same risk for any
+                            // combining mark / multi-char output, so only a
+                            // single plain character may be swapped, and
+                            // exactly that character is deleted (verified
+                            // against the text before the cursor), never a
+                            // whole grapheme cluster.
                             val now = System.currentTimeMillis()
                             val alts = if (key.type == KeyType.CHAR) alternatesFor(key)
                                 else emptyList()
-                            if (!pcMode() && prefs.doubleTapAlternate && alts.isNotEmpty() &&
+                            val single = key.output.singleOrNull()
+                            val safeSwap = language != "my" && single != null &&
+                                single.code !in 0x1000..0x109F &&
+                                Character.getType(single) !in intArrayOf(
+                                    Character.NON_SPACING_MARK.toInt(),
+                                    Character.COMBINING_SPACING_MARK.toInt(),
+                                    Character.ENCLOSING_MARK.toInt())
+                            val ic = currentInputConnection
+                            val before = ic?.getTextBeforeCursor(
+                                key.output.length, 0)?.toString()
+                            if (!pcMode() && prefs.doubleTapAlternate && safeSwap &&
+                                alts.isNotEmpty() && before == key.output &&
                                 lastTapOutput == key.output && now - lastTapAt < 320) {
-                                deleteOne()
+                                ic?.deleteSurroundingText(key.output.length, 0)
                                 commitChar(alts[0])
                                 afterCharCommitted()
                                 lastTapOutput = ""; lastTapAt = 0
                             } else {
                                 onKey(key)
-                                lastTapOutput = key.output; lastTapAt = now
+                                if (key.type == KeyType.CHAR && safeSwap) {
+                                    lastTapOutput = key.output; lastTapAt = now
+                                } else {
+                                    lastTapOutput = ""; lastTapAt = 0
+                                }
                             }
                         }
                     }

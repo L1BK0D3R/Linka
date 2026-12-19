@@ -52,6 +52,9 @@ class SettingsActivity : Activity() {
     private var divider = 0
     private var scrollView: ScrollView? = null
     private var savedScrollY = 0
+    // Only Appearance starts open; the rest are one tap away, so the
+    // first screen is setup + theme, not every control at once.
+    private val expandedSections = mutableSetOf("Appearance")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,12 +140,6 @@ class SettingsActivity : Activity() {
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(fg)
                 })
-                addView(TextView(this@SettingsActivity).apply {
-                    text = "Setup · Appearance · Typing · AI"
-                    textSize = 12.5f
-                    setTextColor(muted)
-                    setPadding(0, dp(1), 0, 0)
-                })
             })
         })
         root.addView(dividerView())
@@ -154,10 +151,31 @@ class SettingsActivity : Activity() {
         // Search filters whole sections by title + keywords, so a long
         // settings list stays quick to scan. Typing never rebuilds the
         // screen (no focus/scroll loss); it only toggles visibility.
-        val sections = mutableListOf<Triple<View, View, String>>()
+        // label -> (header, card, search haystack, chevron)
+        val sections = mutableListOf<SectionEntry>()
         fun addSection(label: String, icon: Icon, keywords: String, card: View) {
-            val header = sectionLabel(label, icon)
-            sections.add(Triple(header, card, (label + " " + keywords).lowercase()))
+            val chevron = TextView(this@SettingsActivity).apply {
+                textSize = 16f
+                setTextColor(muted)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            }
+            val header = sectionLabel(label, icon, chevron)
+            fun applyExpanded() {
+                val open = label in expandedSections
+                card.visibility = if (open) View.VISIBLE else View.GONE
+                chevron.text = if (open) "⌄" else "›"
+            }
+            header.isClickable = true
+            header.contentDescription = label
+            header.setOnClickListener {
+                if (label in expandedSections) expandedSections.remove(label)
+                else expandedSections.add(label)
+                applyExpanded()
+            }
+            applyExpanded()
+            sections.add(SectionEntry(label, header, card,
+                (label + " " + keywords).lowercase(), chevron))
             content.addView(header)
             content.addView(card)
         }
@@ -179,12 +197,21 @@ class SettingsActivity : Activity() {
                 override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
                     val q = c?.toString()?.trim()?.lowercase().orEmpty()
                     var anyVisible = false
-                    for ((header, card, haystack) in sections) {
-                        val show = q.isEmpty() || q.split(" ")
-                            .all { it.isEmpty() || haystack.contains(it) }
-                        header.visibility = if (show) View.VISIBLE else View.GONE
-                        card.visibility = if (show) View.VISIBLE else View.GONE
-                        if (show) anyVisible = true
+                    for (entry in sections) {
+                        val match = q.isEmpty() || q.split(" ")
+                            .all { it.isEmpty() || entry.haystack.contains(it) }
+                        entry.header.visibility =
+                            if (match) View.VISIBLE else View.GONE
+                        // Searching opens matching sections; clearing the
+                        // search restores the collapsed/expanded state.
+                        val open = q.isNotEmpty() ||
+                            entry.label in expandedSections ||
+                            entry.label.isEmpty()
+                        entry.card.visibility =
+                            if (match && open) View.VISIBLE else View.GONE
+                        entry.chevron?.text =
+                            if (open) "⌄" else "›"
+                        if (match) anyVisible = true
                     }
                     noResults.visibility =
                         if (anyVisible) View.GONE else View.VISIBLE
@@ -196,8 +223,8 @@ class SettingsActivity : Activity() {
         content.addView(noResults)
         // Setup has no section label (it is the first thing to do).
         val setup = setupCard()
-        sections.add(Triple(View(this), setup,
-            "setup enable switch keyboard try typing"))
+        sections.add(SectionEntry("", View(this), setup,
+            "setup enable switch keyboard try typing", null))
         content.addView(setup.apply {
             layoutParams = matchWrap(top = 14)
         })
@@ -320,13 +347,8 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
             addView(rowLabel("Version $versionName"))
-            addView(body(
-                "Updates come from GitHub Releases (L1BK0D3R/Linka). " +
-                    "The repo is private, so checking needs a GitHub " +
-                    "token below — fine-grained, Contents read-only, " +
-                    "this repo only — or make the repo public. " +
-                    "The token stays on this device."
-            ))
+            addView(body("From GitHub Releases. Private repo: add a " +
+                "read-only token below (stays on this device)."))
             val status = body(updateStatus ?: "Not checked yet.")
                 .apply { setPadding(0, dp(8), 0, 0) }
             updateStatusView = status
@@ -534,10 +556,8 @@ class SettingsActivity : Activity() {
         })
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), 0, dp(16), dp(12))
-            addView(body("PC layout: Esc, Tab, Caps, Ctrl/Alt, arrows, " +
-                "Home/End/PgUp/PgDn and Del send real key events for " +
-                "terminal/remote apps. Tap Ctrl/Alt once to latch for the " +
-                "next key, again to lock, again for off."))
+            addView(body("Ctrl/Alt: tap to latch, again to lock, " +
+                "again for off."))
         })
     }
 
@@ -573,7 +593,7 @@ class SettingsActivity : Activity() {
             prefs.quickPaste = it
         })
         addView(dividerView())
-        addView(switchRow("Double-tap key for alternate", null,
+        addView(switchRow("Double-tap key for alternate", "English keys only",
             prefs.doubleTapAlternate) { prefs.doubleTapAlternate = it })
         addView(dividerView())
         addView(sliderRow("Long-press delay", "${prefs.longPressMs} ms",
@@ -584,12 +604,9 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(16))
-            addView(body("Hold a key and slide to choose its secondary / " +
-                "alternate. Quick flick on Space switches language; hold " +
-                "Space and drag moves the cursor. Hold ?123 for the number " +
-                "pad (123 / ၁၂၃). Hold , for emoji. Type ေ then a " +
-                "consonant and it is ordered correctly (ကေ). " +
-                "Calculator: type 3×4= and tap the result."))
+            addView(body("Hold a key and slide for its alternate. " +
+                "Flick Space to switch language; hold Space and drag " +
+                "for the cursor."))
             addView(secondaryButton("Clear learned words") {
                 RecentWords(this@SettingsActivity).clear()
                 toast("Learned words cleared")
@@ -674,8 +691,7 @@ class SettingsActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 addView(rowLabel("Microphone"))
-                addView(body("Only for the voice button. Audio goes to " +
-                    "Android speech recognition; nothing is recorded or stored."))
+                addView(body("Only for the voice button."))
             })
             addView(TextView(this@SettingsActivity).apply {
                 text = if (micGranted) "Done" else "Grant ›"
@@ -688,9 +704,8 @@ class SettingsActivity : Activity() {
         addView(dividerView())
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(10), dp(16), dp(14))
-            addView(body("Internet — used only by the AI panel with your " +
-                "own Gemini key. Vibration — key-press feedback. These are " +
-                "normal permissions, so Android doesn't prompt for them."))
+            addView(body("Internet (AI panel only) and vibration " +
+                "need no prompt."))
         })
     }
 
@@ -775,12 +790,8 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            addView(body("Paste your own Gemini API key to enable Rewrite / " +
-                "Fix grammar / EN ⇄ မြန်မာ in the AI panel. Default model " +
-                "gemini-3.5-flash-lite is on Google's free tier " +
-                "(rate-limited, no billing needed). Stored only on this " +
-                "device (app-private, not encrypted), sent only to " +
-                "Google's Gemini API. Get a free key at aistudio.google.com."))
+            addView(body("Your own key, stored on this device only. " +
+                "Free key: aistudio.google.com"))
             addView(fieldLabel("API key").apply {
                 layoutParams = matchWrap(top = 12)
             })
@@ -823,11 +834,9 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(14), dp(16), dp(16))
             addView(TextView(this@SettingsActivity).apply {
-                text = "Your typing stays on your device. Keystrokes, " +
-                    "learned words, and clipboard history are processed " +
-                    "locally and are never sent to external servers unless " +
-                    "AI features are explicitly triggered. Update check contacts GitHub only when you open Settings or tap Check. Clipboard " +
-                    "entries flagged sensitive by other apps are not stored."
+                text = "Typing, learned words and clipboard stay on " +
+                    "this device. Network is used only for AI (your key) " +
+                    "and update checks."
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)
@@ -863,11 +872,16 @@ class SettingsActivity : Activity() {
     }
 
     // ------------------------------------------------------------- helpers
-    private fun sectionLabel(title: String, icon: Icon): View =
+    private data class SectionEntry(
+        val label: String, val header: View, val card: View,
+        val haystack: String, val chevron: TextView?
+    )
+
+    private fun sectionLabel(title: String, icon: Icon, chevron: TextView): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(26), 0, dp(10))
+            setPadding(dp(2), dp(18), 0, dp(6))
             addView(IconView(this@SettingsActivity, icon, prefs.accent, 17f).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
             })
@@ -878,7 +892,10 @@ class SettingsActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(muted)
                 setPadding(dp(7), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
+            addView(chevron)
         }
 
     private fun cardView(fill: LinearLayout.() -> Unit): View =
