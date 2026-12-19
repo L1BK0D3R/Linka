@@ -39,6 +39,7 @@ import android.provider.Settings
 import android.util.Size
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestion
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
@@ -4013,17 +4014,84 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun selectCurrentWord() {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(128, 0)?.toString() ?: return
-        val after = ic.getTextAfterCursor(128, 0)?.toString() ?: ""
+        // Word characters include combining marks so Myanmar syllables
+        // (consonant + vowel signs / virama stacks) stay one word, and
+        // punctuation/space act as boundaries instead of being selected.
+        fun isWordChar(ch: Char): Boolean {
+            if (ch.isLetterOrDigit() || ch == '_' || ch == '\u200D' || ch == '\u200C') {
+                return true
+            }
+            return when (Character.getType(ch).toByte()) {
+                Character.NON_SPACING_MARK,
+                Character.COMBINING_SPACING_MARK,
+                Character.ENCLOSING_MARK -> true
+                else -> false
+            }
+        }
+        // Preferred path: read the field text + absolute cursor position
+        // and set the selection directly. The old approach sent synthetic
+        // Shift+DPAD key events, which many apps ignore for selection, so
+        // the button appeared to do nothing.
+        val extracted = try {
+            ic.getExtractedText(ExtractedTextRequest(), 0)
+        } catch (e: Exception) {
+            null
+        }
+        val full = extracted?.text?.toString()
+        if (extracted != null && !full.isNullOrEmpty()) {
+            // selectionStart/End are relative to the extracted text;
+            // startOffset is where that text begins in the field.
+            var cursor = extracted.selectionEnd
+                .coerceIn(0, full.length)
+            // Cursor on a boundary (space/punctuation or end of a word):
+            // prefer the word before it, else the word after it.
+            if (cursor >= full.length || !isWordChar(full[cursor])) {
+                if (cursor > 0 && isWordChar(full[cursor - 1])) cursor--
+            }
+            if (cursor < full.length && isWordChar(full[cursor])) {
+                var start = cursor
+                while (start > 0 && isWordChar(full[start - 1])) start--
+                var end = cursor
+                while (end < full.length && isWordChar(full[end])) end++
+                if (end > start) {
+                    ic.beginBatchEdit()
+                    try {
+                        // A composing region would override the new
+                        // selection in many editors; commit it first.
+                        ic.finishComposingText()
+                        ic.setSelection(
+                            extracted.startOffset + start,
+                            extracted.startOffset + end)
+                    } finally {
+                        ic.endBatchEdit()
+                    }
+                    selecting = false
+                    return
+                }
+            }
+            return
+        }
+        // Fallback for editors that return no extracted text: walk with
+        // Shift+DPAD as before, batched, restoring the Select toggle.
+        val before = ic.getTextBeforeCursor(256, 0)?.toString() ?: return
+        val after = ic.getTextAfterCursor(256, 0)?.toString() ?: ""
         var start = before.length
-        while (start > 0 && !before[start - 1].isWhitespace()) start--
+        while (start > 0 && isWordChar(before[start - 1])) start--
         var end = 0
-        while (end < after.length && !after[end].isWhitespace()) end++
-        // Move to word start, then shift-select to word end.
-        repeat(before.length - start) { moveCursor(-1) }
-        selecting = true
-        repeat((before.length - start) + end) { moveCursor(1) }
-        selecting = false
+        while (end < after.length && isWordChar(after[end])) end++
+        if (before.length - start + end == 0) return
+        val wasSelecting = selecting
+        ic.beginBatchEdit()
+        try {
+            ic.finishComposingText()
+            selecting = false
+            repeat(before.length - start) { moveCursor(-1) }
+            selecting = true
+            repeat((before.length - start) + end) { moveCursor(1) }
+        } finally {
+            selecting = wasSelecting
+            ic.endBatchEdit()
+        }
     }
 
     private fun sendCtrlKey(code: Int) {
