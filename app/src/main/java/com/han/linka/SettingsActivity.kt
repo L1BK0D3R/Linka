@@ -1197,8 +1197,12 @@ class SettingsActivity : Activity() {
                     "service (e.g. Bitwarden). The keyboard cannot read " +
                     "your vault — Android hands it opaque chips, and " +
                     "tapping one fills the field. Set Bitwarden as the " +
-                    "autofill service and enable inline suggestions in " +
-                    "Bitwarden for the chips to appear here."
+                    "autofill service and set Bitwarden → Settings → " +
+                    "Autofill → Display autofill suggestions = Inline " +
+                    "for the chips to appear here.\n\n" +
+                    "Last autofill event: " +
+                    getSharedPreferences("linka", MODE_PRIVATE)
+                        .getString("autofill_event", "none yet")
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)

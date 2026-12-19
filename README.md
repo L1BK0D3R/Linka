@@ -9,7 +9,19 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.39)
+## Features (v1.40)
+
+- **Autofill chips, Gboard-style (v1.40)** — inline autofill reworked
+  after chips did not show: one presentation spec per suggestion
+  (pinned chip first), plain-color chip style with default-style
+  fallback, chip views inflated once on the main executor and
+  cached, a just-arrived response is no longer wiped by
+  `onStartInputView`, and while chips show they own the full
+  suggestion-strip width (tool icons hide, like Gboard). Empty
+  responses return false so the system dropdown menu can show.
+  Settings → Privacy shows the last autofill event for diagnosis.
+  Bitwarden must be the autofill service with Display autofill
+  suggestions = Inline.
 
 - **AI emoji suggest + inline autofill (v1.39)** — AI panel gains an
   "Emoji ✨" action: Gemini suggests emojis matching the typed/selected

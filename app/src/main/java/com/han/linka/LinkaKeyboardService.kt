@@ -48,7 +48,6 @@ import androidx.autofill.inline.common.ImageViewStyle
 import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
-import java.util.concurrent.Executors
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.HorizontalScrollView
@@ -248,7 +247,13 @@ class LinkaKeyboardService : InputMethodService() {
     private var fieldLogin = false
     private var inlineSuggestions: List<InlineSuggestion> = emptyList()
     private var inlineGeneration = 0
-    private val inlineExecutor = Executors.newSingleThreadExecutor()
+    // Inflated chip views, created once per response on the main
+    // executor (RemoteViews hosts must be created/attached on the UI
+    // thread) and re-attached by updateSuggestions() instead of
+    // re-inflating on every strip rebuild.
+    private var inlineViews: List<View> = emptyList()
+    private var inlineInflatedFor = -1
+    private var inlineResponseAtMs = 0L
     private var aiSourceText = ""
     private var aiHadSelection = false
 
@@ -446,8 +451,12 @@ class LinkaKeyboardService : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
             Regex("password|passwd|username|user name|login|sign.in|e-?mail|otp|one.time")
                 .containsMatchIn(fieldText)
-        inlineSuggestions = emptyList()
-        inlineGeneration++
+        if (!restarting &&
+            System.currentTimeMillis() - inlineResponseAtMs > 3000) {
+            inlineSuggestions = emptyList()
+            inlineViews = emptyList()
+            inlineGeneration++
+        }
         if (language != "pc" && (klass == InputType.TYPE_CLASS_NUMBER ||
             klass == InputType.TYPE_CLASS_PHONE ||
             klass == InputType.TYPE_CLASS_DATETIME)) {
@@ -465,6 +474,7 @@ class LinkaKeyboardService : InputMethodService() {
         listening = false
         offlineVoice?.cancel()
         inlineSuggestions = emptyList()
+        inlineViews = emptyList()
         inlineGeneration++
         fieldLogin = false
         voiceActive = false
@@ -485,44 +495,58 @@ class LinkaKeyboardService : InputMethodService() {
         uiExtras: Bundle
     ): InlineSuggestionsRequest? {
         if (Build.VERSION.SDK_INT < 30) return null
-        if (!::prefs.isInitialized) prefs = Prefs(this)
-        val pal = Palette.of(prefs, this)
-        val chipStyle = ViewStyle.Builder()
-            .setBackground(
-                android.graphics.drawable.Icon.createWithResource(
-                        this, R.drawable.autofill_chip)
-                    .setTint(pal.accentContainer)
-            )
-            .setPadding(dp(12), 0, dp(12), 0)
-            .build()
-        val style = InlineSuggestionUi.newStyleBuilder()
-            .setSingleIconChipStyle(chipStyle)
-            .setChipStyle(chipStyle)
-            .setTitleStyle(
-                TextViewStyle.Builder()
-                    .setTextColor(pal.onAccentContainer)
-                    .setTextSize(14f).build()
-            )
-            .setSubtitleStyle(
-                TextViewStyle.Builder()
-                    .setTextColor(pal.mutedText)
-                    .setTextSize(12f).build()
-            )
-            .setStartIconStyle(
-                ImageViewStyle.Builder()
-                    .setPadding(0, 0, dp(6), 0).build()
-            )
-            .setEndIconStyle(
-                ImageViewStyle.Builder()
-                    .setPadding(dp(6), 0, 0, 0).build()
-            )
-            .build()
-        val styles = UiVersions.newStylesBuilder().addStyle(style).build()
-        val spec = InlinePresentationSpec.Builder(
-            Size(dp(64), dp(40)),
-            Size(resources.displayMetrics.widthPixels, dp(40))
-        ).setStyle(styles).build()
-        return InlineSuggestionsRequest.Builder(listOf(spec))
+        // Gboard-style request: one presentation spec per suggestion
+        // (first spec is used for the pinned password-manager chip),
+        // chip height matching the 48dp toolbar strip. Sizes are
+        // pixels. The style uses plain colors (no cross-process
+        // drawable icon) so every autofill service can render it;
+        // any style failure falls back to the default style instead
+        // of killing inline suggestions entirely.
+        val height = dp(40)
+        val maxWidth = resources.displayMetrics.widthPixels
+        fun spec(maxW: Int, style: Bundle) = InlinePresentationSpec.Builder(
+            Size(dp(40), height), Size(maxW, height)
+        ).setStyle(style).build()
+        val styles = try {
+            if (!::prefs.isInitialized) prefs = Prefs(this)
+            val pal = Palette.of(prefs, this)
+            val chipStyle = ViewStyle.Builder()
+                .setBackgroundColor(pal.accentContainer)
+                .setPadding(dp(12), 0, dp(12), 0)
+                .setLayoutMargin(dp(3), dp(4), dp(3), dp(4))
+                .build()
+            val style = InlineSuggestionUi.newStyleBuilder()
+                .setSingleIconChipStyle(chipStyle)
+                .setChipStyle(chipStyle)
+                .setTitleStyle(
+                    TextViewStyle.Builder()
+                        .setTextColor(pal.onAccentContainer)
+                        .setTextSize(14f).build()
+                )
+                .setSubtitleStyle(
+                    TextViewStyle.Builder()
+                        .setTextColor(pal.mutedText)
+                        .setTextSize(12f).build()
+                )
+                .setStartIconStyle(
+                    ImageViewStyle.Builder()
+                        .setLayoutMargin(0, 0, dp(6), 0).build()
+                )
+                .setEndIconStyle(
+                    ImageViewStyle.Builder()
+                        .setLayoutMargin(dp(6), 0, 0, 0).build()
+                )
+                .build()
+            UiVersions.newStylesBuilder().addStyle(style).build()
+        } catch (e: Exception) {
+            UiVersions.newStylesBuilder()
+                .addStyle(InlineSuggestionUi.newStyleBuilder().build())
+                .build()
+        }
+        val specs = listOf(spec(dp(180), styles)) +
+            List(5) { spec(maxWidth, styles) }
+        noteAutofillEvent("request created (max 6)")
+        return InlineSuggestionsRequest.Builder(specs)
             .setMaxSuggestionCount(6)
             .build()
     }
@@ -534,9 +558,57 @@ class LinkaKeyboardService : InputMethodService() {
         // Pinned (e.g. the password-manager action chip) first.
         inlineSuggestions = response.inlineSuggestions
             .sortedByDescending { it.info.isPinned }
+        inlineViews = emptyList()
         inlineGeneration++
-        updateSuggestions()
-        return inlineSuggestions.isNotEmpty()
+        inlineResponseAtMs = System.currentTimeMillis()
+        noteAutofillEvent(
+            "response: " + inlineSuggestions.size + " chip(s)")
+        if (inlineSuggestions.isEmpty()) {
+            // Returning false lets the system show its dropdown
+            // autofill menu instead (Gboard fallback behaviour).
+            updateSuggestions()
+            return false
+        }
+        inflateInlineChips()
+        // Rebuild the toolbar so the chips own the full strip width
+        // (tool icons hide while autofill chips are showing).
+        if (root != null && !voiceActive) refreshToolbar()
+        else updateSuggestions()
+        return true
+    }
+
+    /** Inflate each chip view once, on the main executor. */
+    private fun inflateInlineChips() {
+        if (Build.VERSION.SDK_INT < 30) return
+        if (inlineInflatedFor == inlineGeneration) return
+        inlineInflatedFor = inlineGeneration
+        val generation = inlineGeneration
+        val views = arrayOfNulls<View>(inlineSuggestions.size)
+        inlineSuggestions.forEachIndexed { index, suggestion ->
+            try {
+                suggestion.inflate(
+                    this, Size(dp(320), dp(40)), mainExecutor
+                ) { view ->
+                    if (generation != inlineGeneration) return@inflate
+                    view.layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
+                    ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                    views[index] = view
+                    inlineViews = views.filterNotNull()
+                    updateSuggestions()
+                }
+            } catch (e: Exception) {
+                noteAutofillEvent("chip inflate failed: " + e.message)
+            }
+        }
+    }
+
+    /** Diagnostic shown in Settings → Privacy (no credential data). */
+    private fun noteAutofillEvent(event: String) {
+        try {
+            getSharedPreferences("linka", MODE_PRIVATE).edit()
+                .putString("autofill_event", event).apply()
+        } catch (e: Exception) { /* diagnostics only */ }
     }
 
     /**
@@ -578,9 +650,9 @@ class LinkaKeyboardService : InputMethodService() {
         try { root?.let { am?.requestAutofill(it) } } catch (e: Exception) { }
         Toast.makeText(
             this,
-            "No autofill suggestion for this field yet. In Bitwarden, " +
-                "enable Autofill + inline suggestions, then tap the " +
-                "field again.",
+            "No autofill chip for this field yet. In Bitwarden: " +
+                "Settings → Autofill → Display autofill suggestions " +
+                "= Inline, then tap the field again.",
             Toast.LENGTH_LONG
         ).show()
     }
@@ -765,10 +837,16 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildVoiceToolbar())
             return container
         }
-        row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
-        row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
-        row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
-        row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
+        // While password-manager chips are showing they own the
+        // whole strip (Gboard behaviour) — tool icons would squeeze
+        // the credential chips into a narrow scroll area.
+        val autofillShowing = inlineSuggestions.isNotEmpty()
+        if (!autofillShowing) {
+            row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
+            row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
+            row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
+            row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
+        }
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -781,7 +859,7 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        row.addView(moreButton())
+        if (!autofillShowing) row.addView(moreButton())
         container.addView(row)
         if (toolbarExpanded) {
             container.addView(buildExpandedToolbar())
@@ -2482,25 +2560,18 @@ class LinkaKeyboardService : InputMethodService() {
         // learning. The chip views are inflated by the system; their
         // contents stay opaque to the keyboard.
         if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
-            val generation = inlineGeneration
-            for (suggestion in inlineSuggestions) {
-                try {
-                    suggestion.inflate(
-                        this, Size(dp(240), dp(40)), inlineExecutor
-                    ) { view ->
-                        handler.post {
-                            if (generation != inlineGeneration) {
-                                return@post
-                            }
-                            val strip = suggestionBar ?: return@post
-                            (view.parent as? ViewGroup)?.removeView(view)
-                            view.layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
-                            ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
-                            strip.addView(view)
-                        }
-                    }
-                } catch (e: Exception) { /* skip a broken chip */ }
+            inflateInlineChips()
+            for (view in inlineViews) {
+                (view.parent as? ViewGroup)?.removeView(view)
+                bar.addView(view)
+            }
+            if (inlineViews.isEmpty()) {
+                bar.addView(TextView(this).apply {
+                    text = "🔐 Autofill…"
+                    textSize = 13f; setTextColor(palette.mutedText)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), 0, dp(8), 0)
+                })
             }
             return
         }
