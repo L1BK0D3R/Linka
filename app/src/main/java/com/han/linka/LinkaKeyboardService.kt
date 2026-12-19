@@ -5431,7 +5431,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
         container.addView(actionRow)
 
-        // Rewrite tone: one horizontally scrollable chip row, so the many
+        // Rewrite tone: one horizontally scrollable row of text-labelled
+        // chips (Han: keep text on tone buttons, not icons), so the many
         // tones never crowd the panel. Selected chip is accent-filled.
         container.addView(TextView(this).apply {
             text = "Tone for Rewrite · ${AiClient.toneById(prefs.aiTone).label}"
@@ -5444,7 +5445,11 @@ class LinkaKeyboardService : InputMethodService() {
         for (tone in AiClient.tones) {
             val selected = tone.id == prefs.aiTone
             toneRow.addView(TextView(this).apply {
+                // Tone buttons always show their full text label.
                 text = tone.label
+                contentDescription = "Tone: ${tone.label}"
+                isSingleLine = true
+                ellipsize = null
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setPadding(dp(14), 0, dp(14), 0)
