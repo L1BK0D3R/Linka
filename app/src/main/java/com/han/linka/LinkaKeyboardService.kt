@@ -306,6 +306,21 @@ class LinkaKeyboardService : InputMethodService() {
     private var aiSourceText = ""
     private var aiHadSelection = false
 
+    // Screenshot / just-saved photo detection (v1.86): taking a
+    // screenshot produces no clipboard clip and often no keyboard
+    // re-show either, so watch MediaStore directly (Gboard does
+    // the same). Debounced; captureClipboard decides if it arms.
+    private val mediaObserver = object : android.database.ContentObserver(
+        Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            handler.removeCallbacks(mediaChangeRunnable)
+            handler.postDelayed(mediaChangeRunnable, 700)
+        }
+    }
+    private val mediaChangeRunnable = Runnable {
+        if (!incognito()) captureClipboard()
+    }
+
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         // A genuine new copy (even of a just-deleted text) is captured;
         // panel rebuilds / keyboard starts must not resurrect deletions.
@@ -325,11 +340,21 @@ class LinkaKeyboardService : InputMethodService() {
         language = prefs.language
         val cm = getSystemService(ClipboardManager::class.java)
         cm?.addPrimaryClipChangedListener(clipboardListener)
+        try {
+            contentResolver.registerContentObserver(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true, mediaObserver)
+        } catch (e: Exception) {
+            // No media access: copied-photo paste still works, and
+            // the on-show query still runs when permission allows.
+        }
     }
 
     override fun onDestroy() {
         getSystemService(ClipboardManager::class.java)
             ?.removePrimaryClipChangedListener(clipboardListener)
+        try { contentResolver.unregisterContentObserver(mediaObserver) }
+        catch (e: Exception) { /* already gone */ }
         tts?.stop(); tts?.shutdown(); tts = null
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -3439,6 +3464,9 @@ class LinkaKeyboardService : InputMethodService() {
                             suppressed, localImage.toString(),
                             suppressedAt, clipTimestampMs, now)) {
                         noteClipEvent("photo suppressed mimes=$mimeTypes")
+                        armRecentPhotoIfFresh(
+                            clipTimestampMs, hasTextClip = false,
+                            quietIfNoPick = true)
                         return
                     }
                     clipboardStore.clearSuppression()
@@ -3464,6 +3492,12 @@ class LinkaKeyboardService : InputMethodService() {
                         quickPasteText = null
                         updateSuggestionsSoon()
                     }
+                    // A screenshot taken after this copy is newer
+                    // and should own the chip instead (v1.86: this
+                    // path used to return before ever checking).
+                    armRecentPhotoIfFresh(
+                        clipTimestampMs, hasTextClip = false,
+                        quietIfNoPick = true)
                     return
                 }
                 // URI candidates existed but none decoded as an
@@ -3488,7 +3522,10 @@ class LinkaKeyboardService : InputMethodService() {
             if (text.trim() == clipboardStore.suppressedText() &&
                 now - clipboardStore.suppressedAt() in
                     0 until PastePhotoLogic.SUPPRESSION_TTL_MS &&
-                clipTimestampMs <= clipboardStore.suppressedAt()) return
+                clipTimestampMs <= clipboardStore.suppressedAt()) {
+                armRecentPhotoIfFresh(clipTimestampMs, hasTextClip = true)
+                return
+            }
             clipboardStore.clearSuppression()
             // A text copy replaced the photo on the clipboard —
             // unless a screenshot/photo is newer than that text.
@@ -3515,60 +3552,140 @@ class LinkaKeyboardService : InputMethodService() {
      * Paste photo chip even though nothing was copied. Needs the
      * Photos permission (Settings → Permissions); without it this
      * is a no-op and copied-photo paste still works.
+     *
+     * v1.86 rewrite: v1.85 read only the single newest MediaStore
+     * row and silently gave up on any mismatch, so Han's
+     * screenshot chip never appeared. Now up to 30 rows are
+     * evaluated by PastePhotoLogic.eligibleRecentPhotos (pending/
+     * trashed/future-dated rows skipped, seconds-vs-milliseconds
+     * normalised, DATE_MODIFIED/DATE_TAKEN considered, unknown-age
+     * text clips no longer block), a MediaStore ContentObserver
+     * triggers this when a screenshot lands, and every outcome is
+     * noted in Settings → Permissions → "Last clipboard check".
      */
     private fun armRecentPhotoIfFresh(
-        clipTimestampMs: Long, hasTextClip: Boolean
+        clipTimestampMs: Long, hasTextClip: Boolean,
+        quietIfNoPick: Boolean = false
     ) {
         try {
             if (panel != Panel.KEYBOARD || pcMode() || fieldLogin) return
-            val granted = listOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            ).any {
+            val fullGranted = (if (Build.VERSION.SDK_INT >= 33)
+                Manifest.permission.READ_MEDIA_IMAGES
+            else Manifest.permission.READ_EXTERNAL_STORAGE).let {
                 checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
             }
-            if (!granted) return
+            val partialGranted = Build.VERSION.SDK_INT >= 34 &&
+                checkSelfPermission(
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == PackageManager.PERMISSION_GRANTED
+            if (!fullGranted && !partialGranted) {
+                if (!quietIfNoPick) noteClipEvent(
+                    "screenshot chip: no Photos permission")
+                return
+            }
             val uri = android.provider.MediaStore.Images.Media
                 .EXTERNAL_CONTENT_URI
-            val projection = arrayOf(
-                android.provider.MediaStore.Images.Media._ID,
-                android.provider.MediaStore.Images.Media.DATE_ADDED,
-                android.provider.MediaStore.Images.Media.MIME_TYPE
-            )
+            // Columns added in API 29/30 are only requested there;
+            // minSdk is 26 and an unknown column fails the query.
+            val projection = mutableListOf(
+                android.provider.MediaStore.Images.Media._ID, android.provider.MediaStore.Images.Media.DATE_ADDED, android.provider.MediaStore.Images.Media.DATE_MODIFIED,
+                android.provider.MediaStore.Images.Media.MIME_TYPE, android.provider.MediaStore.Images.Media.DISPLAY_NAME)
+            if (Build.VERSION.SDK_INT >= 29) {
+                projection += android.provider.MediaStore.Images.Media.DATE_TAKEN
+                projection += android.provider.MediaStore.Images.Media.RELATIVE_PATH
+                projection += android.provider.MediaStore.Images.Media.IS_PENDING
+            }
+            if (Build.VERSION.SDK_INT >= 30) projection += android.provider.MediaStore.Images.Media.IS_TRASHED
+            val rows = ArrayList<PastePhotoLogic.RecentCandidate>()
+            val rowUris = HashMap<String, Uri>()
             contentResolver.query(
-                uri, projection, null, null,
-                android.provider.MediaStore.Images.Media.DATE_ADDED +
-                    " DESC"
+                uri, projection.toTypedArray(), null, null,
+                android.provider.MediaStore.Images.Media.DATE_ADDED + " DESC, " + android.provider.MediaStore.Images.Media.DATE_MODIFIED + " DESC"
             )?.use { cursor ->
-                if (!cursor.moveToFirst()) return
-                val id = cursor.getLong(0)
-                val dateMs = cursor.getLong(1) * 1000L
-                val mediaUri = android.content.ContentUris
-                    .withAppendedId(uri, id)
-                val now = System.currentTimeMillis()
-                if (now - dateMs !in
-                    0 until PastePhotoLogic.RECENT_PHOTO_WINDOW_MS) return
-                if (clipTimestampMs > dateMs) return
-                // Consumed check uses the local copy URI (what the
-                // chip carries).
-                val localGuess = ClipboardImages.copyIn(
-                    this, mediaUri, cursor.getString(2))
-                val chipUri = (localGuess ?: mediaUri).toString()
-                val arm = PastePhotoLogic.recentPhotoShouldArm(
-                    chipUri, dateMs, clipTimestampMs, hasTextClip,
-                    consumedPasteImageUri, consumedPasteImageAt, now)
-                if (arm && quickPasteImageUri != chipUri) {
-                    quickPasteImageUri = chipUri
-                    quickPasteImageAt = now
-                    quickPasteText = null
-                    noteClipEvent("recent photo chip armed")
-                    updateSuggestionsSoon()
+                fun col(name: String) = cursor.getColumnIndex(name)
+                val idC = col(android.provider.MediaStore.Images.Media._ID)
+                val addedC = col(android.provider.MediaStore.Images.Media.DATE_ADDED)
+                val modifiedC = col(android.provider.MediaStore.Images.Media.DATE_MODIFIED)
+                val mimeC = col(android.provider.MediaStore.Images.Media.MIME_TYPE)
+                val nameC = col(android.provider.MediaStore.Images.Media.DISPLAY_NAME)
+                val takenC = col(android.provider.MediaStore.Images.Media.DATE_TAKEN)
+                val pathC = col(android.provider.MediaStore.Images.Media.RELATIVE_PATH)
+                val pendingC = col(android.provider.MediaStore.Images.Media.IS_PENDING)
+                val trashedC = col(android.provider.MediaStore.Images.Media.IS_TRASHED)
+                while (cursor.moveToNext() && rows.size < 30) {
+                    val mediaUri = android.content.ContentUris
+                        .withAppendedId(uri, cursor.getLong(idC))
+                    rowUris[mediaUri.toString()] = mediaUri
+                    rows.add(PastePhotoLogic.RecentCandidate(
+                        uri = mediaUri.toString(),
+                        dateAddedRaw = if (addedC >= 0)
+                            cursor.getLong(addedC) else 0,
+                        dateModifiedRaw = if (modifiedC >= 0)
+                            cursor.getLong(modifiedC) else 0,
+                        dateTakenRaw = if (takenC >= 0 &&
+                            !cursor.isNull(takenC))
+                            cursor.getLong(takenC) else 0,
+                        pending = pendingC >= 0 &&
+                            cursor.getInt(pendingC) != 0,
+                        trashed = trashedC >= 0 &&
+                            cursor.getInt(trashedC) != 0,
+                        mimeType = if (mimeC >= 0)
+                            cursor.getString(mimeC) else null,
+                        relativePath = if (pathC >= 0)
+                            cursor.getString(pathC) else null,
+                        displayName = if (nameC >= 0)
+                            cursor.getString(nameC) else null))
                 }
             }
+            val now = System.currentTimeMillis()
+            val picks = PastePhotoLogic.eligibleRecentPhotos(
+                rows, clipTimestampMs, now)
+            if (picks.isEmpty()) {
+                if (!quietIfNoPick) {
+                    val newestAgeSec = rows.mapNotNull {
+                        PastePhotoLogic.effectiveDateMs(it, now)
+                    }.maxOrNull()?.let { (now - it) / 1000 }
+                    noteClipEvent(
+                        "screenshot chip: no fresh photo rows=" +
+                            rows.size + " newestAgeSec=" + newestAgeSec +
+                            " clipTs=" + clipTimestampMs +
+                            if (partialGranted && !fullGranted)
+                                " partialPhotosOnly" else "")
+                }
+                return
+            }
+            for (pick in picks) {
+                val mediaUri = rowUris[pick.candidate.uri] ?: continue
+                val local = ClipboardImages.copyIn(
+                    this, mediaUri, pick.candidate.mimeType)
+                val chipUri = (local ?: mediaUri).toString()
+                // Dismissed/pasted since taken: stop — an older
+                // photo must not pop up in its place.
+                if (!PastePhotoLogic.shouldArm(
+                        chipUri, consumedPasteImageUri,
+                        consumedPasteImageAt, pick.dateMs)) {
+                    if (!quietIfNoPick) noteClipEvent(
+                        "screenshot chip: already dismissed")
+                    return
+                }
+                if (local == null && !fullGranted) continue
+                quickPasteImageUri = chipUri
+                quickPasteImageAt = now
+                quickPasteText = null
+                noteClipEvent(
+                    "screenshot chip armed ageSec=" +
+                        (now - pick.dateMs) / 1000 +
+                        if (pick.candidate.isScreenshot)
+                            " screenshot" else " recentPhoto")
+                updateSuggestionsSoon()
+                return
+            }
+            if (!quietIfNoPick) noteClipEvent(
+                "screenshot chip: fresh photo unreadable")
         } catch (e: Exception) {
-            // No permission / no media provider: copied-photo
-            // paste is unaffected.
+            if (!quietIfNoPick) noteClipEvent(
+                "screenshot chip check failed: " +
+                    e.javaClass.simpleName)
         }
     }
 
@@ -3627,16 +3744,53 @@ class LinkaKeyboardService : InputMethodService() {
             setOnClickListener { feedback(); onClick() }
         }
 
-    /** True when [entry] is what the system clipboard currently holds. */
+    /**
+     * True when [entry] is what the system clipboard currently
+     * holds. A top photo entry carries Linka's local provider URI
+     * while the clip carries the source URI (v1.86: comparing them
+     * directly never matched, so Delete never suppressed/cleared
+     * and the entry resurrected) — map clip URIs through the
+     * deterministic local copy before comparing.
+     */
     private fun isCurrentClip(entry: ClipEntry): Boolean = try {
         val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
         if (clip == null || clip.itemCount == 0) false
-        else if (entry.imageUri != null) {
-            clip.getItemAt(0).uri?.toString() == entry.imageUri
-        } else {
-            clip.getItemAt(0).coerceToText(this)?.toString()?.trim() == entry.text
+        else {
+            val clipUris = (0 until clip.itemCount).flatMap { i ->
+                val item = clip.getItemAt(i)
+                val stream = try {
+                    @Suppress("DEPRECATION")
+                    item.intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                } catch (e: Exception) { null }
+                listOfNotNull(item.uri, stream, item.intent?.data)
+            }.distinctBy { it.toString() }
+            val clipLocalUris = if (entry.imageUri == null) emptyList()
+                else clipUris.mapNotNull { u ->
+                    ClipboardImages.copyIn(this, u)?.toString()
+                }
+            val clipText = try {
+                clip.getItemAt(0).coerceToText(this)?.toString()
+            } catch (e: Exception) { null }
+            PastePhotoLogic.deleteMatchesCurrentClip(
+                entry.text, entry.imageUri, clipText,
+                clipUris.map { it.toString() }, clipLocalUris)
         }
     } catch (e: Exception) { false }
+
+    /**
+     * Actually empty the system clipboard. Suppression alone
+     * expires after 60s and the still-current clip then
+     * resurrects in history (v1.86 top-item delete bug).
+     */
+    private fun clearSystemClipboard() {
+        try {
+            val cm = getSystemService(ClipboardManager::class.java)
+                ?: return
+            if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip()
+            else cm.setPrimaryClip(
+                android.content.ClipData.newPlainText("", ""))
+        } catch (e: Exception) { /* suppression still applies */ }
+    }
 
     /** Stops the current system clip being re-captured after a clear. */
     private fun suppressCurrentClip() {
@@ -3658,6 +3812,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             if (quickPasteText?.trim() ==
                 clipboardStore.suppressedText()) quickPasteText = null
+            clearSystemClipboard()
         } catch (e: Exception) { /* clipboard restricted; nothing to do */ }
     }
 
@@ -3752,12 +3907,17 @@ class LinkaKeyboardService : InputMethodService() {
                 showPanel(Panel.CLIPBOARD)
             })
             row.addView(iconButton(Icon.CLOSE, "Delete") {
-                // If this is still the system clipboard, suppress it so
-                // the panel rebuild does not re-capture and resurrect it.
-                if (isCurrentClip(entry)) {
-                    clipboardStore.suppress(entry.text, entry.imageUri)
-                    if (quickPasteText?.trim() == entry.text) quickPasteText = null
-                }
+                // Deleting the top/current entry (v1.86): suppress
+                // unconditionally (60s TTL + clip-timestamp guard
+                // makes it safe for old entries) and, when it is
+                // still the system clipboard, clear that too —
+                // otherwise capture resurrects it, immediately for
+                // photos (local-vs-source URI mismatch) or after
+                // the suppression TTL for text.
+                val wasCurrent = isCurrentClip(entry)
+                clipboardStore.suppress(entry.text, entry.imageUri)
+                if (quickPasteText?.trim() == entry.text) quickPasteText = null
+                if (wasCurrent) clearSystemClipboard()
                 clipboardStore.removeEntry(entry)
                 entry.imageUri?.let {
                     if (clipboardStore.all().none { e -> e.imageUri == it }) {

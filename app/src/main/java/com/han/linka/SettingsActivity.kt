@@ -1528,11 +1528,20 @@ class SettingsActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 addView(rowLabel("Photos"))
-                addView(body("For pasting copied photos and making " +
-                    "stickers from gallery images."))
+                addView(body(if (photosPartialOnly())
+                    "Selected photos only — new screenshots are " +
+                        "not visible. Allow all photos for the " +
+                        "screenshot Paste photo chip."
+                else "For the screenshot Paste photo chip, " +
+                    "pasting copied photos and making stickers " +
+                    "from gallery images."))
             })
             addView(TextView(this@SettingsActivity).apply {
-                text = if (photosOk) "Done" else "Grant ›"
+                text = when {
+                    photosOk -> "Done"
+                    photosPartialOnly() -> "Allow all ›"
+                    else -> "Grant ›"
+                }
                 textSize = 14f
                 setTextColor(primary)
                 setPadding(dp(12), dp(8), 0, dp(8))
@@ -1983,9 +1992,22 @@ class SettingsActivity : Activity() {
             Manifest.permission.READ_MEDIA_IMAGES)
         else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 
-    private fun photosGranted(): Boolean = photoPermissions().any {
-        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-    }
+    /** Full Photos access. Android 14+ "Select photos" (partial)
+     *  does NOT include new screenshots, so it must not read as
+     *  Done — the screenshot Paste photo chip cannot see them. */
+    private fun photosGranted(): Boolean =
+        checkSelfPermission(
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                Manifest.permission.READ_MEDIA_IMAGES
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+
+    private fun photosPartialOnly(): Boolean =
+        !photosGranted() &&
+            android.os.Build.VERSION.SDK_INT >= 34 &&
+            checkSelfPermission(
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED
 
     private fun requestPhotos() {
         val perms = photoPermissions()

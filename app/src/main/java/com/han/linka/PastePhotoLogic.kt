@@ -178,8 +178,140 @@ object PastePhotoLogic {
             return false
         // Something copied after the photo wins the strip.
         if (clipTimestampMs > mediaDateMs) return false
-        // Unknown-age text on the clipboard: don't override it.
-        if (hasTextClip && clipTimestampMs <= 0L) return false
+        // Unknown-age text on the clipboard must NOT block a fresh
+        // screenshot (v1.86): many OEMs report clip timestamp 0, and
+        // the text may be days old — this silently killed Han's
+        // screenshot chip while copied-photo paste worked.
         return shouldArm(mediaUri, consumedUri, consumedAtMs, mediaDateMs)
+    }
+
+    // ---------------------------------------------------------------
+    // Recent screenshot / photo picking over MediaStore rows (v1.86).
+    //
+    // v1.85 queried only the single newest row by DATE_ADDED and
+    // silently gave up on any mismatch, so the screenshot chip
+    // never appeared for Han while copied-photo paste worked.
+    // Failure shapes covered here, all simulated in tests:
+    //  - newest row is a still-pending screenshot (IS_PENDING) or
+    //    trashed: skip it, consider the next rows;
+    //  - newest row future-dated (bad EXIF / OEM clock): skip it;
+    //  - DATE_ADDED stored in milliseconds instead of seconds by
+    //    some OEMs/apps: normalise by magnitude;
+    //  - DATE_ADDED stale but DATE_MODIFIED / DATE_TAKEN fresh
+    //    (cropped screenshot, reused row): use the freshest
+    //    plausible timestamp;
+    //  - clipboard holds old text with timestamp 0: does not block;
+    //    a clip genuinely copied after the screenshot does.
+    // ---------------------------------------------------------------
+
+    /** One MediaStore image row, raw column values as stored. */
+    data class RecentCandidate(
+        val uri: String,
+        val dateAddedRaw: Long = 0,
+        val dateModifiedRaw: Long = 0,
+        val dateTakenRaw: Long = 0,
+        val pending: Boolean = false,
+        val trashed: Boolean = false,
+        val mimeType: String? = null,
+        val relativePath: String? = null,
+        val displayName: String? = null
+    ) {
+        val isScreenshot: Boolean
+            get() = (relativePath?.contains("screenshot", true) == true) ||
+                (displayName?.contains("screenshot", true) == true)
+    }
+
+    data class RecentPick(val candidate: RecentCandidate, val dateMs: Long)
+
+    /** Rows dated further than this into the future are bogus. */
+    const val FUTURE_SKEW_MS = 120_000L
+
+    /**
+     * Normalise a MediaStore/clip timestamp that may be seconds or
+     * milliseconds. Returns null for unset or implausibly future
+     * values; small clock skew is clamped to [nowMs].
+     */
+    fun normalizeEpochMs(raw: Long, nowMs: Long): Long? {
+        if (raw <= 0L) return null
+        // Seconds today are ~1.8e9, milliseconds ~1.8e12.
+        val ms = if (raw >= 100_000_000_000L) raw else raw * 1000L
+        if (ms > nowMs + FUTURE_SKEW_MS) return null
+        return minOf(ms, nowMs)
+    }
+
+    /** Freshest plausible timestamp for a row, or null. */
+    fun effectiveDateMs(c: RecentCandidate, nowMs: Long): Long? =
+        listOf(c.dateAddedRaw, c.dateModifiedRaw, c.dateTakenRaw)
+            .mapNotNull { normalizeEpochMs(it, nowMs) }
+            .maxOrNull()
+
+    /**
+     * Eligible recent photos, newest first (screenshot wins a
+     * same-second tie). Empty when nothing fresh, or when the
+     * clipboard clip was genuinely copied after the newest photo.
+     * An unknown-age clip (timestamp 0) never blocks.
+     */
+    fun eligibleRecentPhotos(
+        candidates: List<RecentCandidate>,
+        clipTimestampMs: Long,
+        nowMs: Long
+    ): List<RecentPick> {
+        val clipMs = normalizeEpochMs(clipTimestampMs, nowMs) ?: 0L
+        return candidates
+            .filter { !it.pending && !it.trashed }
+            .filter {
+                it.mimeType == null || it.mimeType.startsWith("image/")
+            }
+            .mapNotNull { c ->
+                effectiveDateMs(c, nowMs)?.let { RecentPick(c, it) }
+            }
+            .filter { nowMs - it.dateMs in 0 until RECENT_PHOTO_WINDOW_MS }
+            .filter { clipMs <= it.dateMs }
+            .sortedWith(
+                compareByDescending<RecentPick> { it.dateMs }
+                    .thenByDescending { it.candidate.isScreenshot })
+    }
+
+    // ---------------------------------------------------------------
+    // Clipboard delete of the top/current entry (v1.86).
+    //
+    // Han: "top clipboard item can't be deleted". Three stacked
+    // causes: (1) removeEntry matched the entry timestamp exactly,
+    // but captureClipboard refreshes the top entry's time on every
+    // keyboard open/recheck, so Delete matched nothing; (2) a top
+    // photo entry carries Linka's local provider URI while the
+    // system clip carries the source URI, so isCurrentClip never
+    // matched and no suppression was set; (3) suppression expires
+    // after 60s, so the still-current system clip resurrected on
+    // the next capture. Fix: identity ignores timestamp, current
+    // detection maps clip URIs through the local copy, and the
+    // service clears the system clipboard when the deleted entry
+    // is the current clip.
+    // ---------------------------------------------------------------
+
+    /** Entry identity for delete/pin: text + image, never time. */
+    fun sameClipEntry(
+        text1: String, imageUri1: String?,
+        text2: String, imageUri2: String?
+    ): Boolean = text1 == text2 && imageUri1 == imageUri2
+
+    /**
+     * Whether the entry being deleted is what the system clipboard
+     * currently holds. [clipLocalUris] are the clip's URIs mapped
+     * through Linka's private copy (deterministic), which is how a
+     * top photo entry (local URI) matches its source clip.
+     */
+    fun deleteMatchesCurrentClip(
+        entryText: String, entryImageUri: String?,
+        clipText: String?,
+        clipUris: List<String>,
+        clipLocalUris: List<String>
+    ): Boolean {
+        if (entryImageUri != null) {
+            return entryImageUri in clipUris ||
+                entryImageUri in clipLocalUris
+        }
+        val entry = entryText.trim()
+        return entry.isNotEmpty() && clipText?.trim() == entry
     }
 }

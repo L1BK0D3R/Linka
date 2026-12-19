@@ -58,18 +58,23 @@ class ClipboardStore(context: Context) {
     }
 
     /** Pin/unpin one exact entry (image entries all share empty text,
-     *  so text alone cannot identify them). */
+     *  so text alone cannot identify them). Identity ignores the
+     *  timestamp: captureClipboard refreshes the top entry's time
+     *  on every keyboard open/recheck, so matching it made pin
+     *  and delete of the top item silently do nothing (v1.86). */
     fun togglePinEntry(entry: ClipEntry) = save(all().map {
-        if (it.text == entry.text && it.imageUri == entry.imageUri &&
-            it.time == entry.time) it.copy(pinned = !it.pinned) else it
+        if (PastePhotoLogic.sameClipEntry(
+                it.text, it.imageUri, entry.text, entry.imageUri))
+            it.copy(pinned = !it.pinned) else it
     })
 
     fun remove(text: String) = save(all().filter { it.text != text })
 
-    /** Deletes one exact entry, pinned or not. */
+    /** Deletes one exact entry, pinned or not. Timestamp is not
+     *  part of identity (see togglePinEntry, v1.86). */
     fun removeEntry(entry: ClipEntry) = save(all().filterNot {
-        it.text == entry.text && it.imageUri == entry.imageUri &&
-            it.time == entry.time
+        PastePhotoLogic.sameClipEntry(
+            it.text, it.imageUri, entry.text, entry.imageUri)
     })
 
     fun clearUnpinned() = save(all().filter { it.pinned })

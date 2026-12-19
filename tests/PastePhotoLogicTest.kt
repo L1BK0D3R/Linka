@@ -197,6 +197,152 @@ fun main() {
         PastePhotoLogic.recentPhotoShouldArm(
             media, 200_000, 0, false, media, 120_000, 260_000))
 
+    // 25. Screenshot with an old text clip of unknown age on the
+    //     clipboard (OEM timestamp 0): screenshot must still arm.
+    //     This blocked Han's screenshot chip in v1.85.
+    check("screenshot arms despite unknown-age text clip",
+        PastePhotoLogic.recentPhotoShouldArm(
+            media, 100_000, clipTimestampMs = 0,
+            hasTextClip = true, consumedUri = null,
+            consumedAtMs = 0, nowMs = 160_000))
+
+    // --- Recent-photo picking over simulated MediaStore rows ---
+    val now = 1_800_000_000_000L
+    fun row(uri: String, addedSecAgo: Long, pending: Boolean = false,
+            trashed: Boolean = false, path: String? = null,
+            addedRaw: Long? = null, modifiedRaw: Long? = null,
+            takenRaw: Long = 0) = PastePhotoLogic.RecentCandidate(
+        uri = uri,
+        dateAddedRaw = addedRaw ?: (now / 1000 - addedSecAgo),
+        dateModifiedRaw = modifiedRaw ?: 0,
+        dateTakenRaw = takenRaw,
+        pending = pending, trashed = trashed,
+        mimeType = "image/png", relativePath = path,
+        displayName = uri.substringAfterLast('/'))
+
+    // 26. Plain screenshot row (DATE_ADDED seconds) picked.
+    var picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/1", 30, path = "Pictures/Screenshots")),
+        clipTimestampMs = 0, nowMs = now)
+    check("screenshot row picked",
+        picks.size == 1 && picks[0].candidate.uri == "content://media/1" &&
+            now - picks[0].dateMs in 29_000..31_000)
+
+    // 27. Newest row pending (screenshot still saving) must not
+    //     block the ready screenshot behind it.
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/pending", 5, pending = true),
+               row("content://media/ready", 40, path = "Pictures/Screenshots")),
+        0, now)
+    check("pending top row skipped, ready screenshot picked",
+        picks.map { it.candidate.uri } == listOf("content://media/ready"))
+
+    // 28. Future-dated top row (bad EXIF/DATE_ADDED) skipped.
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/future", -86_400),
+               row("content://media/shot", 20, path = "Pictures/Screenshots")),
+        0, now)
+    check("future-dated top row skipped",
+        picks.map { it.candidate.uri } == listOf("content://media/shot"))
+
+    // 29. DATE_ADDED stored in milliseconds by some OEM/app:
+    //     normalised, not treated as year-59000 future.
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/ms", 0, addedRaw = now - 45_000)),
+        0, now)
+    check("millisecond DATE_ADDED normalised",
+        picks.size == 1 && now - picks[0].dateMs == 45_000L)
+
+    // 30. DATE_ADDED stale but DATE_MODIFIED/DATE_TAKEN fresh
+    //     (screenshot edited/cropped, or added row reused).
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/edited", 86_400,
+                   modifiedRaw = now / 1000 - 15)),
+        0, now)
+    check("fresh DATE_MODIFIED arms",
+        picks.size == 1 && now - picks[0].dateMs in 14_000..16_000)
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/taken", 86_400,
+                   takenRaw = now - 25_000)),
+        0, now)
+    check("fresh DATE_TAKEN arms",
+        picks.size == 1 && now - picks[0].dateMs == 25_000L)
+
+    // 31. Trashed / old / non-image rows never arm.
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/trash", 10, trashed = true),
+               row("content://media/old", 3_600)),
+        0, now)
+    check("trashed and old rows skipped", picks.isEmpty())
+
+    // 32. Something copied after the screenshot wins; copied
+    //     before it (or unknown age) does not block.
+    val shot = listOf(row("content://media/shot2", 60,
+        path = "Pictures/Screenshots"))
+    check("clip copied after screenshot blocks",
+        PastePhotoLogic.eligibleRecentPhotos(
+            shot, clipTimestampMs = now - 10_000, nowMs = now).isEmpty())
+    check("clip copied before screenshot does not block",
+        PastePhotoLogic.eligibleRecentPhotos(
+            shot, clipTimestampMs = now - 300_000, nowMs = now).size == 1)
+    check("unknown-age clip does not block screenshot",
+        PastePhotoLogic.eligibleRecentPhotos(
+            shot, clipTimestampMs = 0, nowMs = now).size == 1)
+    check("second-based clip timestamp normalised",
+        PastePhotoLogic.eligibleRecentPhotos(
+            shot, clipTimestampMs = now / 1000 - 10, nowMs = now).isEmpty())
+
+    // 33. Newest eligible first; screenshot wins a same-second tie.
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/camera", 30, path = "DCIM/Camera"),
+               row("content://media/shot3", 30, path = "Pictures/Screenshots"),
+               row("content://media/older", 120)),
+        0, now)
+    check("newest first, screenshot wins tie",
+        picks.map { it.candidate.uri } == listOf(
+            "content://media/shot3", "content://media/camera",
+            "content://media/older"))
+
+    // 34. Slight clock skew (row dated a few seconds ahead) arms.
+    picks = PastePhotoLogic.eligibleRecentPhotos(
+        listOf(row("content://media/skew", -5)), 0, now)
+    check("small future skew clamped and arms",
+        picks.size == 1 && picks[0].dateMs == now)
+
+    // --- Clipboard delete (top/current entry) ---
+    // 35. Top photo entry carries Linka's local provider URI while
+    //     the system clip carries the source URI: still current.
+    check("top photo entry is current via local mapping",
+        PastePhotoLogic.deleteMatchesCurrentClip(
+            entryText = "", entryImageUri = "content://com.han.linka.clipboardimageprovider/clip-abc.png",
+            clipText = null,
+            clipUris = listOf(media),
+            clipLocalUris = listOf("content://com.han.linka.clipboardimageprovider/clip-abc.png")))
+    check("old photo entry is not current",
+        !PastePhotoLogic.deleteMatchesCurrentClip(
+            "", "content://com.han.linka.clipboardimageprovider/clip-old.png",
+            null, listOf(media),
+            listOf("content://com.han.linka.clipboardimageprovider/clip-abc.png")))
+
+    // 36. Top text entry matches current clip (trim-insensitive);
+    //     a different old entry does not clear the system clip.
+    check("top text entry is current",
+        PastePhotoLogic.deleteMatchesCurrentClip(
+            "hello", null, "  hello\n", emptyList(), emptyList()))
+    check("old text entry is not current",
+        !PastePhotoLogic.deleteMatchesCurrentClip(
+            "older", null, "hello", emptyList(), emptyList()))
+
+    // 37. Entry identity ignores the timestamp: captureClipboard
+    //     refreshes the top entry's time on every keyboard open /
+    //     recheck, so exact-time matching made Delete a no-op.
+    check("same entry despite refreshed timestamp",
+        PastePhotoLogic.sameClipEntry("hello", null, "hello", null) &&
+        PastePhotoLogic.sameClipEntry("", media, "", media) &&
+        !PastePhotoLogic.sameClipEntry("hello", null, "other", null) &&
+        !PastePhotoLogic.sameClipEntry("", media, "hello", null))
+
+
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
