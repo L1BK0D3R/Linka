@@ -9,6 +9,23 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.41)
+
+- **Autofill deep fix (v1.41)** — compared against the official
+  Android inline-autofill sample: presentation specs now use the
+  sample shape (min Size(0, height), full-width max, identical
+  specs), the touch-exploration attribute is removed (docs say
+  most IMEs should not set it), and chips are no longer age-cleared
+  in `onStartInputView` — a response arriving before/with the
+  input view could be wiped, leaving an empty strip. Settings →
+  Privacy now shows whether an autofill service is enabled, a
+  timestamped autofill log (login field → request → response →
+  chip inflated), and an "Open autofill settings" button. If the
+  log shows no "request created", the system/autofill service is
+  not offering inline suggestions (check Bitwarden is the autofill
+  service and Display = Inline); if it shows "response: 0", the
+  service returned no credential for that field/app.
+
 ## Features (v1.40)
 
 - **Autofill chips, Gboard-style (v1.40)** — inline autofill reworked

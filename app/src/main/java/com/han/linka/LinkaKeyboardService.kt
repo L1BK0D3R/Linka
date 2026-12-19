@@ -451,12 +451,18 @@ class LinkaKeyboardService : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
             Regex("password|passwd|username|user name|login|sign.in|e-?mail|otp|one.time")
                 .containsMatchIn(fieldText)
-        if (!restarting &&
-            System.currentTimeMillis() - inlineResponseAtMs > 3000) {
+        // Clear stale chips only when moving to a non-login field.
+        // Never age-clear here: the autofill response can arrive
+        // before onStartInputView for the same field, and wiping a
+        // >3s-old response left the strip empty (v1.40 bug). A new
+        // login field gets a fresh response (empty clears chips).
+        if (!restarting && !fieldLogin && inlineSuggestions.isNotEmpty()) {
             inlineSuggestions = emptyList()
             inlineViews = emptyList()
             inlineGeneration++
         }
+        if (fieldLogin) noteAutofillEvent(
+            "login field focused (restarting=" + restarting + ")")
         if (language != "pc" && (klass == InputType.TYPE_CLASS_NUMBER ||
             klass == InputType.TYPE_CLASS_PHONE ||
             klass == InputType.TYPE_CLASS_DATETIME)) {
@@ -504,8 +510,9 @@ class LinkaKeyboardService : InputMethodService() {
         // of killing inline suggestions entirely.
         val height = dp(40)
         val maxWidth = resources.displayMetrics.widthPixels
-        fun spec(maxW: Int, style: Bundle) = InlinePresentationSpec.Builder(
-            Size(dp(40), height), Size(maxW, height)
+        // Official sample shape: min Size(0, height), max full width.
+        fun spec(style: Bundle) = InlinePresentationSpec.Builder(
+            Size(0, height), Size(maxWidth, height)
         ).setStyle(style).build()
         val styles = try {
             if (!::prefs.isInitialized) prefs = Prefs(this)
@@ -543,9 +550,15 @@ class LinkaKeyboardService : InputMethodService() {
                 .addStyle(InlineSuggestionUi.newStyleBuilder().build())
                 .build()
         }
-        val specs = listOf(spec(dp(180), styles)) +
-            List(5) { spec(maxWidth, styles) }
-        noteAutofillEvent("request created (max 6)")
+        val specs = List(6) { spec(styles) }
+        val serviceOn = try {
+            getSystemService(AutofillManager::class.java)
+                ?.hasEnabledAutofillServices() == true
+        } catch (e: Exception) { false }
+        noteAutofillEvent(
+            "request created (max 6, autofill service " +
+                (if (serviceOn) "enabled" else "NOT enabled") +
+                ", uiExtras=" + uiExtras.keySet().joinToString(",") + ")")
         return InlineSuggestionsRequest.Builder(specs)
             .setMaxSuggestionCount(6)
             .build()
@@ -562,7 +575,8 @@ class LinkaKeyboardService : InputMethodService() {
         inlineGeneration++
         inlineResponseAtMs = System.currentTimeMillis()
         noteAutofillEvent(
-            "response: " + inlineSuggestions.size + " chip(s)")
+            "response: " + inlineSuggestions.size + " chip(s), pinned=" +
+                inlineSuggestions.count { it.info.isPinned })
         if (inlineSuggestions.isEmpty()) {
             // Returning false lets the system show its dropdown
             // autofill menu instead (Gboard fallback behaviour).
@@ -587,7 +601,9 @@ class LinkaKeyboardService : InputMethodService() {
         inlineSuggestions.forEachIndexed { index, suggestion ->
             try {
                 suggestion.inflate(
-                    this, Size(dp(320), dp(40)), mainExecutor
+                    this,
+                    Size(resources.displayMetrics.widthPixels, dp(40)),
+                    mainExecutor
                 ) { view ->
                     if (generation != inlineGeneration) return@inflate
                     view.layoutParams = LinearLayout.LayoutParams(
@@ -595,6 +611,9 @@ class LinkaKeyboardService : InputMethodService() {
                     ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
                     views[index] = view
                     inlineViews = views.filterNotNull()
+                    noteAutofillEvent(
+                        "chip inflated " + inlineViews.size + "/" +
+                            inlineSuggestions.size)
                     updateSuggestions()
                 }
             } catch (e: Exception) {
@@ -603,11 +622,24 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Diagnostic shown in Settings → Privacy (no credential data). */
+    /** Diagnostic shown in Settings → Privacy (no credential data).
+     *  Keeps the last 8 timestamped events so Han can send one
+     *  screenshot that shows exactly where the flow stops:
+     *  login field -> request created -> response N chips ->
+     *  chip inflated. */
     private fun noteAutofillEvent(event: String) {
         try {
-            getSharedPreferences("linka", MODE_PRIVATE).edit()
-                .putString("autofill_event", event).apply()
+            val prefs = getSharedPreferences("linka", MODE_PRIVATE)
+            val time = java.text.SimpleDateFormat(
+                "HH:mm:ss", java.util.Locale.US
+            ).format(java.util.Date())
+            val old = prefs.getString("autofill_log", "") ?: ""
+            val lines = (old.split("\n").filter { it.isNotBlank() } +
+                "$time $event").takeLast(8)
+            prefs.edit()
+                .putString("autofill_event", event)
+                .putString("autofill_log", lines.joinToString("\n"))
+                .apply()
         } catch (e: Exception) { /* diagnostics only */ }
     }
 

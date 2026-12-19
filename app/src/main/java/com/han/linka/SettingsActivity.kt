@@ -1200,12 +1200,32 @@ class SettingsActivity : Activity() {
                     "autofill service and set Bitwarden → Settings → " +
                     "Autofill → Display autofill suggestions = Inline " +
                     "for the chips to appear here.\n\n" +
-                    "Last autofill event: " +
-                    getSharedPreferences("linka", MODE_PRIVATE)
-                        .getString("autofill_event", "none yet")
+                    "Autofill service enabled: " +
+                    (try {
+                        getSystemService(
+                            android.view.autofill.AutofillManager::class.java
+                        )?.hasEnabledAutofillServices() == true
+                    } catch (e: Exception) { false }) +
+                    " (Android " + android.os.Build.VERSION.SDK_INT +
+                    ")\n\nAutofill log (newest last):\n" +
+                    (getSharedPreferences("linka", MODE_PRIVATE)
+                        .getString("autofill_log", null)
+                        ?: "none yet — focus a login field first")
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)
+            })
+            addView(secondaryButton("Open autofill settings") {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
+                            .setData(Uri.parse("package:$packageName"))
+                    )
+                } catch (e: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_SETTINGS))
+                    } catch (e2: Exception) { /* nothing else */ }
+                }
             })
         })
     }

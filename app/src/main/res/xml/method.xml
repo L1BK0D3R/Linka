@@ -2,8 +2,7 @@
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="com.han.linka.SettingsActivity"
     android:supportsSwitchingToNextInputMethod="true"
-    android:supportsInlineSuggestions="true"
-    android:supportsInlineSuggestionsWithTouchExploration="true">
+    android:supportsInlineSuggestions="true">
 
     <subtype
         android:imeSubtypeLocale="en_US"
