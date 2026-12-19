@@ -150,26 +150,51 @@ object Calculator {
     /**
      * If the text before the cursor ends with an arithmetic expression
      * (optionally followed by '='), returns it and its result.
-     * Supports + - * / × ÷ parentheses and decimals, Latin or Myanmar digits.
+     * Supports + - * / × ÷ ^ (power), parentheses, decimals, thousands
+     * commas (1,000+500) and percent, in Latin or Myanmar digits.
+     * Percent follows phone-calculator rules: after + or - it is a
+     * percentage of the left side (200+10% = 220, 50,000-10% = 45,000);
+     * after * or / it is a plain fraction (200*10% = 20). A bare "50%"
+     * shows no chip — an operator is required, so ordinary prose with a
+     * percentage does not take over the suggestion strip.
      */
     fun detect(beforeCursor: String): Hit? {
-        val tail = beforeCursor.takeLast(48)
-        val match = Regex("""([0-9၀-၉][0-9၀-၉\s.+\-*/×÷()]*[0-9၀-၉)])\s*=?\s*$""")
-            .find(tail) ?: return null
+        val tail = beforeCursor.takeLast(64)
+        val match = Regex(
+            """(\(*\s*[0-9၀-၉][0-9၀-၉\s.+\-*/×÷()%,^]*[0-9၀-၉)%])\s*=?\s*$"""
+        ).find(tail) ?: return null
         val expr = match.groupValues[1].trim()
-        if (!expr.any { it in "+-*/×÷" }) return null
-        val normalized = expr.map { myDigits[it] ?: it }.joinToString("")
-            .replace('×', '*').replace('÷', '/').replace(" ", "")
+        if (!expr.any { it in "+-*/×÷^" }) return null
+        val digitExpr = expr.map { myDigits[it] ?: it }.joinToString("")
+        // "room 3 4+5" is prose, not 34+5: spaces may surround an
+        // operator but never join two digits into one number.
+        if (Regex("""\d\s+\d""").containsMatchIn(digitExpr)) return null
+        // Commas are only thousands separators: every comma must sit in
+        // a valid 1,234 grouping, otherwise this is prose (a list like
+        // "1, 2+3"), not a number — stripping it would misread the sum.
+        if (',' in digitExpr) {
+            val ungrouped = digitExpr.replace(
+                Regex("""\d{1,3}(,\d{3})+(\.\d+)?"""), "")
+            if (',' in ungrouped) return null
+        }
+        val normalized = digitExpr
+            .replace('×', '*').replace('÷', '/')
+            .replace(" ", "").replace(",", "")
         val value = try {
             Parser(normalized).parseAll()
         } catch (e: Exception) {
             return null
         }
         if (value.isNaN() || value.isInfinite()) return null
-        val result = if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
-            value.toLong().toString()
-        } else {
-            ("%.6f".format(value)).trimEnd('0').trimEnd('.')
+        val result = when {
+            value == 0.0 -> "0"
+            value == value.toLong().toDouble() &&
+                kotlin.math.abs(value) < 1e15 -> value.toLong().toString()
+            // Tiny results would round to "0" at 6 decimals; use
+            // scientific notation instead of a wrong-looking zero.
+            kotlin.math.abs(value) < 0.000001 ->
+                "%.6g".format(value)
+            else -> ("%.6f".format(value)).trimEnd('0').trimEnd('.')
         }
         return Hit(expr, result)
     }
@@ -177,31 +202,65 @@ object Calculator {
     /** Tiny recursive-descent evaluator; no eval, no code execution. */
     private class Parser(private val s: String) {
         private var i = 0
+
+        /** A term's value; [percent] marks a lone "10%" term so + and -
+         *  can take it as a percentage of the running total. */
+        private data class Term(val value: Double, val percent: Boolean)
+
         fun parseAll(): Double {
             val v = expr()
             if (i != s.length) throw IllegalArgumentException("trailing")
             return v
         }
         private fun expr(): Double {
-            var v = term()
+            var v = term().value
             while (i < s.length && (s[i] == '+' || s[i] == '-')) {
                 val op = s[i++]
                 val rhs = term()
-                v = if (op == '+') v + rhs else v - rhs
+                val amount = if (rhs.percent) v * rhs.value else rhs.value
+                v = if (op == '+') v + amount else v - amount
             }
             return v
         }
-        private fun term(): Double {
-            var v = factor()
+        private fun term(): Term {
+            val first = unary()
+            var v = first.value
+            var lonePercent = first.percent
             while (i < s.length && (s[i] == '*' || s[i] == '/')) {
                 val op = s[i++]
-                val rhs = factor()
+                val rhs = unary().value
                 v = if (op == '*') v * rhs else v / rhs
+                lonePercent = false
             }
-            return v
+            return Term(v, lonePercent)
         }
-        private fun factor(): Double {
-            if (i < s.length && s[i] == '-') { i++; return -factor() }
+        private fun unary(): Term {
+            if (i < s.length && s[i] == '-') {
+                i++; val t = unary(); return Term(-t.value, t.percent)
+            }
+            if (i < s.length && s[i] == '+') { i++; return unary() }
+            return power()
+        }
+        /** Power is right-associative and binds tighter than unary
+         *  minus, so -2^2 = -4 and 2^-2 = 0.25. */
+        private fun power(): Term {
+            val base = postfix()
+            if (i < s.length && s[i] == '^') {
+                i++
+                return Term(Math.pow(base.value, unary().value), false)
+            }
+            return base
+        }
+        /** A primary with an optional trailing % (10% = 0.1). */
+        private fun postfix(): Term {
+            var v = primary()
+            var percent = false
+            if (i < s.length && s[i] == '%') {
+                i++; v /= 100.0; percent = true
+            }
+            return Term(v, percent)
+        }
+        private fun primary(): Double {
             if (i < s.length && s[i] == '(') {
                 i++
                 val v = expr()
