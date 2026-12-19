@@ -19,7 +19,13 @@ import java.util.zip.ZipOutputStream
  *   extension.json   manifest: id, name, version, author, description
  *   theme.json       optional colors (hex): background, keyBackground,
  *                    specialKeyBackground, keyText, mutedText, accent,
- *                    accentContainer, onAccentContainer, outline, dark
+ *                    accentContainer, onAccentContainer, outline, dark.
+ *                    Light/dark variants: { "light": {colors...},
+ *                    "dark": {colors...} } — the variant matching the
+ *                    current theme mode (System/Light/Dark/AMOLED)
+ *                    applies automatically. Top-level colors are
+ *                    shared by both variants; a flat theme (no
+ *                    light/dark keys) applies in both modes.
  *   layout.json      optional { "name": ..., "rows": [[key, ...], ...] }
  *                    where a key is "q" or
  *                    {"label":"q","output":"q","weight":1,
@@ -44,10 +50,11 @@ object ExtensionStore {
         val id: String, val name: String, val version: String,
         val author: String, val description: String,
         val hasTheme: Boolean, val hasLayout: Boolean,
+        val themeKind: String = "Theme",
         val dictionaryWords: Int, val enabled: Boolean
     ) {
         val kinds: String get() = listOfNotNull(
-            if (hasTheme) "Theme" else null,
+            if (hasTheme) themeKind else null,
             if (hasLayout) "Layout" else null,
             if (dictionaryWords > 0) "Dictionary ($dictionaryWords)" else null
         ).joinToString(" • ").ifEmpty { "Empty" }
@@ -95,6 +102,16 @@ object ExtensionStore {
                 author = m.optString("author"),
                 description = m.optString("description"),
                 hasTheme = root.has("theme"),
+                themeKind = root.optJSONObject("theme")?.let { t ->
+                    val l = t.optJSONObject("light") != null
+                    val d = t.optJSONObject("dark") != null
+                    when {
+                        l && d -> "Theme (light+dark)"
+                        l -> "Theme (light)"
+                        d -> "Theme (dark)"
+                        else -> "Theme"
+                    }
+                } ?: "Theme",
                 hasLayout = root.has("layout"),
                 dictionaryWords = root.optJSONArray("dictionary")?.length() ?: 0,
                 enabled = id in enabled
@@ -211,7 +228,7 @@ object ExtensionStore {
         "mutedText", "accent", "accentContainer", "onAccentContainer",
         "outline", "onAccent")
 
-    private fun cleanTheme(theme: JSONObject): JSONObject {
+    private fun cleanThemeColors(theme: JSONObject): JSONObject {
         val out = JSONObject()
         for (k in THEME_COLORS) {
             val v = theme.optString(k)
@@ -220,7 +237,28 @@ object ExtensionStore {
                 out.put(k, v)
             }
         }
-        if (theme.has("dark")) out.put("dark", theme.optBoolean("dark"))
+        return out
+    }
+
+    /**
+     * Flat theme: colors at top level (+ optional "dark" boolean).
+     * Variant theme: "light"/"dark" objects of colors; top-level
+     * colors are shared and each variant overrides them.
+     */
+    private fun cleanTheme(theme: JSONObject): JSONObject {
+        val out = cleanThemeColors(theme)
+        var variants = 0
+        for (mode in listOf("light", "dark")) {
+            val variant = theme.optJSONObject(mode) ?: continue
+            val cleaned = cleanThemeColors(variant)
+            require(cleaned.length() > 0) {
+                "theme.json \"$mode\" variant has no valid colors"
+            }
+            out.put(mode, cleaned)
+            variants++
+        }
+        if (variants == 0 && theme.has("dark"))
+            out.put("dark", theme.optBoolean("dark"))
         require(out.length() > 0) { "theme.json has no valid colors" }
         return out
     }
@@ -273,15 +311,37 @@ object ExtensionStore {
         }
     }
 
-    /** Theme color overrides from the first enabled theme extension. */
-    fun activeTheme(context: Context): Pair<Map<String, Int>, Boolean?>? {
+    /**
+     * Theme color overrides from the first enabled theme extension.
+     * [dark] is the current resolved mode: a theme with light/dark
+     * variants auto-switches to the matching one (shared top-level
+     * colors underneath); a single-variant or flat theme applies
+     * as-is in both modes.
+     */
+    fun activeTheme(
+        context: Context, dark: Boolean
+    ): Pair<Map<String, Int>, Boolean?>? {
         val theme = enabledRoots(context)
             .firstNotNullOfOrNull { it.optJSONObject("theme") } ?: return null
-        val colors = THEME_COLORS.mapNotNull { k ->
+        val variantName = if (dark) "dark" else "light"
+        val variant = theme.optJSONObject(variantName)
+            ?: theme.optJSONObject(if (dark) "light" else "dark")
+        val colors = HashMap<String, Int>()
+        for (k in THEME_COLORS) {
             val v = theme.optString(k)
-            if (v.isEmpty()) null else k to parseColor(v)
-        }.toMap()
-        return colors to if (theme.has("dark")) theme.optBoolean("dark") else null
+            if (v.isNotEmpty()) colors[k] = parseColor(v)
+        }
+        if (variant != null) for (k in THEME_COLORS) {
+            val v = variant.optString(k)
+            if (v.isNotEmpty()) colors[k] = parseColor(v)
+        }
+        val darkFlag = when {
+            variant != null && theme.has(variantName) -> dark
+            variant != null -> !dark // only the other variant exists
+            theme.has("dark") -> theme.optBoolean("dark")
+            else -> null
+        }
+        return colors to darkFlag
     }
 
     /**
@@ -368,18 +428,29 @@ object ExtensionStore {
     fun sampleZip(): ByteArray {
         val manifest = JSONObject()
             .put("id", "sample.teal-dvorak")
-            .put("name", "Sample: Teal + Dvorak")
+            .put("name", "Sample: Teal (light+dark) + Dvorak")
             .put("version", "1.0")
             .put("author", "Linka")
             .put("description",
                 "Trial extension — edit the JSON files and re-import.")
+        // Light + dark variants: auto-switches with the theme mode.
+        // Top-level colors (accent here) are shared by both.
         val theme = JSONObject()
-            .put("background", "#0B2027").put("keyBackground", "#173A45")
-            .put("specialKeyBackground", "#102E38")
-            .put("keyText", "#E6F4F1").put("mutedText", "#8FB8B2")
-            .put("accent", "#2DD4BF").put("accentContainer", "#134E4A")
-            .put("onAccentContainer", "#CCFBF1").put("outline", "#1E4A56")
-            .put("dark", true)
+            .put("accent", "#0D9488")
+            .put("light", JSONObject()
+                .put("background", "#E6F4F1").put("keyBackground", "#FFFFFF")
+                .put("specialKeyBackground", "#CFE8E2")
+                .put("keyText", "#0B2027").put("mutedText", "#5B7A74")
+                .put("accentContainer", "#99F6E4")
+                .put("onAccentContainer", "#134E4A")
+                .put("outline", "#B7D8D1"))
+            .put("dark", JSONObject()
+                .put("background", "#0B2027").put("keyBackground", "#173A45")
+                .put("specialKeyBackground", "#102E38")
+                .put("keyText", "#E6F4F1").put("mutedText", "#8FB8B2")
+                .put("accent", "#2DD4BF").put("accentContainer", "#134E4A")
+                .put("onAccentContainer", "#CCFBF1")
+                .put("outline", "#1E4A56"))
         fun key(label: String, type: String = "char", weight: Double = 1.0,
                 secondary: String? = null) = JSONObject()
             .put("label", label).put("type", type).put("weight", weight)

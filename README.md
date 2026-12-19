@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.59**
+- Package: `com.han.linka` · Current version: **1.60**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -141,20 +141,26 @@ saved text, shortcuts and learned words (JSON export, merge import).
 
 FlorisBoard-inspired, data-only (no code): **Settings → Extensions**
 imports a `.zip` or `.json` extension — `extension.json` manifest
-(id/name/version/author/description) plus optional `theme.json`
-(hex colours overriding the palette), `layout.json` (rows of keys;
+(id/name/version/author/description) plus optional `theme.json`,
+`layout.json` (rows of keys;
 replaces the English layout, Shift-aware, standard bottom row added
 if no Space key) and `dictionary.json` / `dictionary.txt` (words
 joining suggestions and autocorrect). Enable/disable or delete each
-extension in the list. **Export sample extension** writes a working
-teal-theme + Dvorak-layout + dictionary zip to unzip, edit and
-re-import.
+extension in the list. A single `.json` file also works: manifest
+fields at top level plus `theme` / `layout` / `dictionary` keys.
+`theme.json` colours (hex) override the palette field by field, and
+a theme can carry **light + dark variants** —
+`{ "light": {colours…}, "dark": {colours…} }` — which auto-switch
+with the System/Light/Dark/AMOLED theme mode; top-level colours are
+shared by both variants, and a flat theme applies in both modes.
+**Export sample extension** writes a working teal light+dark theme +
+Dvorak-layout + dictionary zip to unzip, edit and re-import.
 
 ### Updates
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.59 (build N)"). In-app: **entering the app automatically
+"Version 1.60 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version

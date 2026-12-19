@@ -333,7 +333,7 @@ data class Palette(
             val base = builtin(prefs, context)
             // Extension theme (trial): enabled theme extension colors
             // override the built-in palette field by field.
-            val ext = try { ExtensionStore.activeTheme(context) }
+            val ext = try { ExtensionStore.activeTheme(context, prefs.isDark(context)) }
                 catch (e: Exception) { null } ?: return base
             val (c, darkOverride) = ext
             return base.copy(
