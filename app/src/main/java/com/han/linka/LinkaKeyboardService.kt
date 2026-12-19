@@ -261,6 +261,13 @@ class LinkaKeyboardService : InputMethodService() {
     private var inlineInflatedFor = -1
     private var inlineShownLoggedFor = -1
     private var inlineResponseAtMs = 0L
+    // Last non-empty chip set, kept briefly so selecting a chip
+    // (system then sends an empty response / restarts input on the
+    // next login field) does not make the chips vanish for good.
+    private var cachedInlineSuggestions: List<InlineSuggestion> = emptyList()
+    private var cachedInlinePackage: String? = null
+    private var cachedInlineAtMs = 0L
+    private var keptCachedOnce = false
     private var aiSourceText = ""
     private var aiHadSelection = false
 
@@ -468,6 +475,20 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (fieldLogin) noteAutofillEvent(
             "login field focused (restarting=" + restarting + ")")
+        // Returning to a login field in the same app shortly after
+        // picking a chip: bring the chips back instead of waiting
+        // for a fresh response that may never come.
+        if (fieldLogin && inlineSuggestions.isEmpty() &&
+            cachedInlineSuggestions.isNotEmpty() &&
+            cachedInlinePackage == info?.packageName &&
+            System.currentTimeMillis() - cachedInlineAtMs < 120_000
+        ) {
+            inlineSuggestions = cachedInlineSuggestions
+            inlineViews = emptyList()
+            inlineGeneration++
+            inlineInflatedFor = -1
+            noteAutofillEvent("restored cached chips on login field")
+        }
         if (language != "pc" && (klass == InputType.TYPE_CLASS_NUMBER ||
             klass == InputType.TYPE_CLASS_PHONE ||
             klass == InputType.TYPE_CLASS_DATETIME)) {
@@ -552,7 +573,7 @@ class LinkaKeyboardService : InputMethodService() {
             if (!::prefs.isInitialized) prefs = Prefs(this)
             val pal = Palette.of(prefs, this)
             val chipStyle = ViewStyle.Builder()
-                .setBackgroundColor(pal.accentContainer)
+                .setBackgroundColor(pal.specialKeyBackground)
                 .setPadding(dp(12), 0, dp(12), 0)
                 .setLayoutMargin(dp(3), dp(4), dp(3), dp(4))
                 .build()
@@ -561,7 +582,7 @@ class LinkaKeyboardService : InputMethodService() {
                 .setChipStyle(chipStyle)
                 .setTitleStyle(
                     TextViewStyle.Builder()
-                        .setTextColor(pal.onAccentContainer)
+                        .setTextColor(pal.keyText)
                         .setTextSize(14f).build()
                 )
                 .setSubtitleStyle(
@@ -603,8 +624,34 @@ class LinkaKeyboardService : InputMethodService() {
     ): Boolean {
         if (Build.VERSION.SDK_INT < 30) return false
         // Pinned (e.g. the password-manager action chip) first.
-        inlineSuggestions = response.inlineSuggestions
+        val incoming = response.inlineSuggestions
             .sortedByDescending { it.info.isPinned }
+        if (incoming.isEmpty() && fieldLogin &&
+            cachedInlineSuggestions.isNotEmpty() && !keptCachedOnce &&
+            cachedInlinePackage == currentInputEditorInfo?.packageName &&
+            System.currentTimeMillis() - cachedInlineAtMs < 30_000
+        ) {
+            // Empty response right after a selection: keep the
+            // chips showing so they can be tapped again / on the
+            // next field, instead of disappearing after one use.
+            keptCachedOnce = true
+            inlineSuggestions = cachedInlineSuggestions
+            inlineViews = emptyList()
+            inlineGeneration++
+            inlineInflatedFor = -1
+            noteAutofillEvent("empty response, keeping cached chips")
+            ensureAutofillRow()
+            inflateInlineChips()
+            updateSuggestions()
+            return true
+        }
+        inlineSuggestions = incoming
+        if (incoming.isNotEmpty()) {
+            cachedInlineSuggestions = incoming
+            cachedInlinePackage = currentInputEditorInfo?.packageName
+            cachedInlineAtMs = System.currentTimeMillis()
+            keptCachedOnce = false
+        }
         inlineViews = emptyList()
         inlineGeneration++
         inlineResponseAtMs = System.currentTimeMillis()
@@ -663,6 +710,7 @@ class LinkaKeyboardService : InputMethodService() {
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.MATCH_PARENT)
@@ -977,6 +1025,7 @@ class LinkaKeyboardService : InputMethodService() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
             )
@@ -1011,6 +1060,12 @@ class LinkaKeyboardService : InputMethodService() {
         row.addView(scroll)
         row.addView(moreButton())
         container.addView(row)
+        // Hairline separating toolbar from keys/panels (Gboard).
+        container.addView(View(this).apply {
+            setBackgroundColor(palette.outline)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+        })
         if (toolbarExpanded) {
             container.addView(buildExpandedToolbar())
             container.addView(buildExpandedToolbar2())
@@ -1089,7 +1144,7 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = if (toolbarExpanded) "Fewer tools" else "More tools"
             background = if (active) rounded(palette.accentContainer, 12)
                 else keyBackground(palette.background, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
             setOnClickListener {
@@ -1225,7 +1280,7 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = desc
             background = if (active) rounded(palette.accentContainer, 12)
                 else keyBackground(palette.background, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             }
             setOnClickListener {
@@ -1469,7 +1524,9 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 if (key.type == KeyType.SPACE) letterSpacing = 0.04f
-                setTextColor(fgColor)
+                setTextColor(
+                    if (key.type == KeyType.SPACE && !pc)
+                        palette.mutedText else fgColor)
             }
         }
         // Myanmar layout: hints are shown, but Myanmar only — no
@@ -1480,7 +1537,7 @@ class LinkaKeyboardService : InputMethodService() {
             language == "my" && it.any { c -> c.code < 128 }
         }
         if (secondary == null || icon != null) {
-            view.background = keyBackground(baseColor, if (pc) 6 else 8)
+            view.background = keyBackground(baseColor, if (pc) 6 else 10)
             view.elevation = dp(1).toFloat()
             view.layoutParams = params
             attachKeyHandlers(view, key)
@@ -1495,7 +1552,7 @@ class LinkaKeyboardService : InputMethodService() {
         // of add order, which hid the hint behind the key face (and the
         // frame receiving touches meant the pressed state never showed).
         val frame = FrameLayout(this)
-        frame.background = keyBackground(baseColor, if (pc) 6 else 8)
+        frame.background = keyBackground(baseColor, if (pc) 6 else 10)
         frame.elevation = dp(1).toFloat()
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -2719,12 +2776,7 @@ class LinkaKeyboardService : InputMethodService() {
             ensureAutofillRow()
             inflateInlineChips()
             if (inlineViews.isEmpty()) {
-                bar.addView(TextView(this).apply {
-                    text = "🔐 Autofill…"
-                    textSize = 13f; setTextColor(palette.mutedText)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), 0, dp(8), 0)
-                })
+                bar.addView(autofillChip())
             }
             return
         }
@@ -2755,13 +2807,7 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         if (fieldLogin) {
-            bar.addView(chip("🔐 Autofill") { onAutofillChip() })
-            bar.addView(TextView(this).apply {
-                text = "Login field"
-                textSize = 13f; setTextColor(palette.mutedText)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(4), 0, dp(8), 0)
-            })
+            bar.addView(autofillChip())
             return
         }
         if (incognito()) {
@@ -2895,13 +2941,48 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
+    /** Neutral autofill pill matching the keys — no accent fill,
+     *  no emoji, no extra label text. Tapping re-shows cached
+     *  chips when we have them, else guides to the service. */
+    private fun autofillChip(): TextView = TextView(this).apply {
+        text = "Autofill"
+        textSize = 13.5f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(palette.keyText)
+        background = rounded(
+            palette.specialKeyBackground, 16, palette.outline)
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        setPadding(dp(16), 0, dp(16), 0)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)
+        ).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
+        setOnClickListener {
+            feedback()
+            if (cachedInlineSuggestions.isNotEmpty() &&
+                cachedInlinePackage ==
+                    currentInputEditorInfo?.packageName &&
+                System.currentTimeMillis() - cachedInlineAtMs < 120_000
+            ) {
+                inlineSuggestions = cachedInlineSuggestions
+                inlineViews = emptyList()
+                inlineGeneration++
+                inlineInflatedFor = -1
+                ensureAutofillRow()
+                inflateInlineChips()
+                updateSuggestions()
+            } else onAutofillChip()
+        }
+    }
+
     private fun chip(label: String, onClick: () -> Unit): TextView =
         TextView(this).apply {
             text = label
             textSize = 13.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(palette.onAccentContainer)
-            background = rounded(palette.accentContainer, 16)
+            setTextColor(palette.keyText)
+            background = rounded(
+                palette.specialKeyBackground, 16, palette.outline)
             gravity = Gravity.CENTER
             // Never let a long paste preview run off the strip: one line,
             // capped width, ellipsized (the full text still pastes).
