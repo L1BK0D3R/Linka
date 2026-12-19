@@ -1,12 +1,15 @@
 package com.han.linka
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.ImageDecoder
 import android.graphics.Typeface
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -33,11 +36,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
+import java.nio.ByteBuffer
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -95,6 +101,15 @@ class LinkaKeyboardService : InputMethodService() {
     private var shift = Shift.OFF
     private var lastShiftTap = 0L
     private var emojiCategory = 0
+    // GIF tab state (emojiCategory == -4). Items are cached per
+    // provider+query so panel rebuilds do not refetch.
+    private var gifItems: List<GifClient.GifItem> = emptyList()
+    private var gifQuery = ""
+    private var gifLoadedFor: String? = null
+    private var gifLoading = false
+    private var gifError = ""
+    private var gifSearchCapture = false
+    private val gifPreviewCache = LinkedHashMap<String, ByteArray>()
     private var numpadLayer = false
     private var moreSymbolsLayer = false
     private var numpadMyanmar = false
@@ -163,6 +178,11 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
             when {
+                gifSearchCapture -> {
+                    gifSearchCapture = false
+                    emojiCategory = -4
+                    showPanel(Panel.EMOJI)
+                }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
                 toolbarExpanded -> {
@@ -1309,7 +1329,10 @@ class LinkaKeyboardService : InputMethodService() {
                 showPanel(Panel.KEYBOARD)
             }
             KeyType.SPACE -> {
-                if (pcMode()) {
+                if (gifSearchCapture) {
+                    if (gifQuery.isNotEmpty() && !gifQuery.endsWith(" ")) gifQuery += " "
+                    updateSuggestionsSoon()
+                } else if (pcMode()) {
                     if (ctrlState > 0 || altState > 0) {
                         sendPcKeyEvent(KeyEvent.KEYCODE_SPACE)
                     } else commit(" ")
@@ -1318,6 +1341,10 @@ class LinkaKeyboardService : InputMethodService() {
                 } else handleSpace()
             }
             KeyType.ENTER -> {
+                if (gifSearchCapture) {
+                    submitGifSearch()
+                    return
+                }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
                     sendPcKeyEvent(KeyEvent.KEYCODE_ENTER)
                     consumePcLatch()
@@ -1540,6 +1567,12 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------ text input
     private fun commit(text: String) {
+        if (gifSearchCapture) {
+            // Typing goes to the GIF search query, not the host app.
+            gifQuery += text.trim()
+            updateSuggestionsSoon()
+            return
+        }
         currentInputConnection?.commitText(text, 1)
     }
 
@@ -1550,6 +1583,11 @@ class LinkaKeyboardService : InputMethodService() {
      * - English auto-capitalize at the start of a sentence.
      */
     private fun commitChar(output: String) {
+        if (gifSearchCapture) {
+            gifQuery += output
+            updateSuggestionsSoon()
+            return
+        }
         glideAlternatives = emptyList()
         autocorrectRevert = null
         val ic = currentInputConnection ?: return
@@ -1600,6 +1638,11 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun deleteOne() {
+        if (gifSearchCapture) {
+            if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
+            updateSuggestionsSoon()
+            return
+        }
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
@@ -1680,6 +1723,24 @@ class LinkaKeyboardService : InputMethodService() {
     private fun updateSuggestions() {
         val bar = suggestionBar ?: return
         bar.removeAllViews()
+        if (gifSearchCapture) {
+            bar.addView(TextView(this).apply {
+                text = "GIF: " + gifQuery.ifEmpty { "type to search…" }
+                textSize = 14f; setTextColor(palette.keyText)
+                gravity = Gravity.CENTER_VERTICAL
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.START
+                setPadding(dp(8), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+            })
+            bar.addView(chip("Search") { submitGifSearch() })
+            bar.addView(chip("Cancel") {
+                gifSearchCapture = false
+                emojiCategory = -4
+                showPanel(Panel.EMOJI)
+            })
+            return
+        }
         if (voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
             bar.addView(TextView(this).apply {
                 text = voicePartial.ifEmpty { voiceStatus }
@@ -2374,12 +2435,12 @@ class LinkaKeyboardService : InputMethodService() {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // Recent emoji + kaomoji tabs before the categories.
-        for ((index, icon) in listOf(-1 to "🕐", -2 to "(^^)", -3 to "★")) {
+        for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
             tabs.addView(TextView(this).apply {
                 text = icon
                 setTextColor(palette.keyText)
                 if (index == -1) emojiTypeface()?.let { typeface = it }
-                textSize = if (index == -2) 13f else if (index == -3) 22f else 20f
+                textSize = if (index == -4) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
                 background = rounded(
@@ -2424,6 +2485,10 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.KEYBOARD)
         })
         container.addView(tabRow)
+        if (emojiCategory == -4) {
+            container.addView(buildGifContent())
+            return container
+        }
 
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val emojis = when (emojiCategory) {
@@ -2480,6 +2545,321 @@ class LinkaKeyboardService : InputMethodService() {
             addView(grid)
         })
         return container
+    }
+
+
+    // -------------------------------------------------------------------- GIF
+    /**
+     * GIF tab inside the emoji panel: trending + search via Tenor/GIPHY
+     * with the user's own free API key (Settings → GIF). Tap inserts the
+     * GIF with commitContent when the editor accepts image/gif; otherwise
+     * it is copied to the clipboard (paste where supported) and a
+     * long-press shares it.
+     */
+    private fun buildGifContent(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        // Search bar: tapping switches to the keyboard in capture mode,
+        // where typing edits the query instead of the host app.
+        container.addView(TextView(this).apply {
+            text = if (gifQuery.isBlank()) "🔍  Search GIFs"
+                else "🔍  $gifQuery   ✕"
+            textSize = 14f
+            setTextColor(if (gifQuery.isBlank()) palette.mutedText else palette.keyText)
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), 0, dp(12), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            setOnClickListener {
+                feedback()
+                if (gifQuery.isNotBlank()) {
+                    gifQuery = ""
+                    gifLoadedFor = null
+                    showPanel(Panel.EMOJI)
+                } else {
+                    gifSearchCapture = true
+                    showPanel(Panel.KEYBOARD)
+                    updateSuggestionsSoon()
+                }
+            }
+        })
+        // Quick category chips (tap = search that term).
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (term in listOf("", "funny", "love", "happy", "sad", "wow",
+            "thanks", "good morning", "cat", "dance")) {
+            chips.addView(chip(if (term.isEmpty()) "Trending" else term) {
+                gifQuery = term
+                gifLoadedFor = null
+                showPanel(Panel.EMOJI)
+            })
+        }
+        container.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
+        })
+
+        if (prefs.gifApiKey.isBlank()) {
+            container.addView(TextView(this).apply {
+                text = "GIF search needs your own free Tenor or GIPHY " +
+                    "API key — there is no no-key option. Add it in " +
+                    "Settings → GIF."
+                textSize = 14f
+                setTextColor(palette.mutedText)
+                setPadding(dp(14), dp(16), dp(14), dp(8))
+            })
+            container.addView(chip("Open Settings") { openSettings() })
+            return container
+        }
+
+        val cacheKey = prefs.gifProvider + "|" + gifQuery.trim().lowercase()
+        if (gifLoadedFor != cacheKey && !gifLoading) loadGifs(cacheKey)
+        when {
+            gifLoading && gifItems.isEmpty() ->
+                container.addView(gifStatus("Loading GIFs…"))
+            gifError.isNotEmpty() && gifItems.isEmpty() -> {
+                container.addView(gifStatus(gifError))
+                container.addView(chip("Retry") {
+                    gifError = ""
+                    gifLoadedFor = null
+                    showPanel(Panel.EMOJI)
+                })
+            }
+            gifItems.isEmpty() ->
+                container.addView(gifStatus("No GIFs found."))
+            else -> {
+                val grid = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                var i = 0
+                while (i < gifItems.size) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                    }
+                    for (j in 0 until 3) {
+                        val item = gifItems.getOrNull(i + j)
+                        row.addView(ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            background = rounded(palette.keyBackground, 10)
+                            contentDescription = item?.title ?: ""
+                            layoutParams = LinearLayout.LayoutParams(0, dp(92), 1f)
+                                .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                            if (item != null) {
+                                loadGifPreview(this, item)
+                                setOnClickListener {
+                                    feedback()
+                                    insertGif(item)
+                                }
+                                setOnLongClickListener {
+                                    feedback()
+                                    shareGif(item)
+                                    true
+                                }
+                            }
+                        })
+                    }
+                    grid.addView(row)
+                    i += 3
+                }
+                container.addView(ScrollView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                    addView(grid)
+                })
+            }
+        }
+        container.addView(TextView(this).apply {
+            text = GifClient.attribution(prefs.gifProvider) +
+                " · tap to insert · long-press to share"
+            textSize = 11f
+            setTextColor(palette.mutedText)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(3))
+        })
+        return container
+    }
+
+    private fun gifStatus(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        setTextColor(palette.mutedText)
+        setPadding(dp(14), dp(16), dp(14), dp(8))
+    }
+
+    private fun submitGifSearch() {
+        gifSearchCapture = false
+        gifQuery = gifQuery.trim()
+        gifLoadedFor = null
+        emojiCategory = -4
+        showPanel(Panel.EMOJI)
+    }
+
+    private fun loadGifs(cacheKey: String) {
+        gifLoading = true
+        gifError = ""
+        val provider = prefs.gifProvider
+        val key = prefs.gifApiKey
+        val query = gifQuery
+        Thread {
+            try {
+                val items = GifClient.fetch(provider, key, query)
+                handler.post {
+                    gifLoading = false
+                    gifItems = items
+                    gifLoadedFor = cacheKey
+                    if (panel == Panel.EMOJI && emojiCategory == -4) {
+                        showPanel(Panel.EMOJI)
+                    }
+                }
+            } catch (e: Exception) {
+                handler.post {
+                    gifLoading = false
+                    gifItems = emptyList()
+                    gifError = e.message ?: "GIF load failed."
+                    gifLoadedFor = cacheKey
+                    if (panel == Panel.EMOJI && emojiCategory == -4) {
+                        showPanel(Panel.EMOJI)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    /** Animated preview (API 28+), static first frame below that. */
+    private fun loadGifPreview(view: ImageView, item: GifClient.GifItem) {
+        val cached = synchronized(gifPreviewCache) { gifPreviewCache[item.previewUrl] }
+        if (cached != null) {
+            setGifDrawable(view, cached)
+            return
+        }
+        Thread {
+            try {
+                val bytes = GifClient.downloadBytes(item.previewUrl)
+                synchronized(gifPreviewCache) {
+                    gifPreviewCache[item.previewUrl] = bytes
+                    while (gifPreviewCache.size > 30) {
+                        gifPreviewCache.remove(gifPreviewCache.keys.first())
+                    }
+                }
+                handler.post { setGifDrawable(view, bytes) }
+            } catch (e: Exception) {
+                // Preview is best-effort; the cell stays blank.
+            }
+        }.start()
+    }
+
+    private fun setGifDrawable(view: ImageView, bytes: ByteArray) {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val drawable = ImageDecoder.decodeDrawable(
+                    ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                view.setImageDrawable(drawable)
+                (drawable as? AnimatedImageDrawable)?.start()
+            } else {
+                view.setImageBitmap(
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            }
+        } catch (e: Exception) {
+            // Corrupt preview: leave the placeholder background.
+        }
+    }
+
+    private fun gifFile(item: GifClient.GifItem): File {
+        val safeId = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return File(File(cacheDir, "gifs"), "$safeId.gif")
+    }
+
+    private fun gifUri(file: File): Uri = Uri.Builder()
+        .scheme("content")
+        .authority("$packageName.gifprovider")
+        .appendPath(file.name)
+        .build()
+
+    /**
+     * Downloads the full GIF, then commitContent(image/gif) when the
+     * editor advertises image support; otherwise copies the GIF URI to
+     * the clipboard so it can be pasted where supported.
+     */
+    private fun insertGif(item: GifClient.GifItem) {
+        Toast.makeText(this, "Downloading GIF…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val file = GifClient.download(item.fullUrl, gifFile(item))
+                handler.post {
+                    val uri = gifUri(file)
+                    val ic = currentInputConnection
+                    val mimeTypes = currentInputEditorInfo?.contentMimeTypes
+                        ?: emptyArray()
+                    val supported = mimeTypes.any {
+                        it == "image/gif" || it == "image/*" || it == "*/*"
+                    }
+                    val inserted = supported && ic != null && ic.commitContent(
+                        InputContentInfo(
+                            uri,
+                            ClipDescription(item.title, arrayOf("image/gif")),
+                            null
+                        ),
+                        if (Build.VERSION.SDK_INT >= 25)
+                            android.view.inputmethod.InputConnection
+                                .INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+                        else 0,
+                        null
+                    )
+                    if (inserted) {
+                        showPanel(Panel.KEYBOARD)
+                    } else {
+                        val cm = getSystemService(ClipboardManager::class.java)
+                        cm?.setPrimaryClip(
+                            ClipData.newUri(contentResolver, item.title, uri))
+                        Toast.makeText(
+                            this,
+                            "This app does not accept GIFs here — copied, " +
+                                "paste where supported",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                handler.post {
+                    Toast.makeText(
+                        this, e.message ?: "GIF download failed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun shareGif(item: GifClient.GifItem) {
+        Toast.makeText(this, "Downloading GIF…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val file = GifClient.download(item.fullUrl, gifFile(item))
+                handler.post {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/gif"
+                        putExtra(Intent.EXTRA_STREAM, gifUri(file))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(Intent.createChooser(intent, "Share GIF")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            } catch (e: Exception) {
+                handler.post {
+                    Toast.makeText(
+                        this, e.message ?: "GIF download failed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }.start()
     }
 
     // --------------------------------------------------------------------- AI

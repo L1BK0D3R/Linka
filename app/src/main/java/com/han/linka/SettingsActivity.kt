@@ -246,6 +246,8 @@ class SettingsActivity : Activity() {
             "shortcuts expand abbreviation omw", shortcutsCard())
         addSection("AI (Gemini)", Icon.SPARKLE,
             "ai gemini api key model rewrite grammar translate tone", aiCard())
+        addSection("GIF", Icon.EMOJI,
+            "gif tenor giphy api key search trending sticker animation", gifCard())
         addSection("Privacy", Icon.PIN,
             "privacy data clipboard learned local", privacyCard())
 
@@ -830,13 +832,66 @@ class SettingsActivity : Activity() {
         })
     }
 
+    private fun gifCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(body("GIF search needs your own free API key — Tenor " +
+                "and GIPHY have no no-key option. Stored on this device only.\n" +
+                "Tenor: developers.google.com/tenor\n" +
+                "GIPHY: developers.giphy.com"))
+            addView(fieldLabel("Provider").apply {
+                layoutParams = matchWrap(top = 12)
+            })
+            addView(segmented(
+                listOf("tenor" to "Tenor", "giphy" to "GIPHY"),
+                prefs.gifProvider
+            ) { value ->
+                prefs.gifProvider = value
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 6) })
+            addView(fieldLabel("API key").apply {
+                layoutParams = matchWrap(top = 14)
+            })
+            val gifKeyField = inputField(
+                if (prefs.gifProvider == "giphy") "GIPHY API key"
+                else "Tenor API key"
+            ).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setText(prefs.gifApiKey)
+            }
+            addView(gifKeyField.apply { layoutParams = matchWrap(top = 6) })
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                layoutParams = matchWrap(top = 14)
+                addView(Button(this@SettingsActivity).apply {
+                    text = "Save"
+                    textSize = 15f
+                    isAllCaps = false
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    background = rounded(prefs.accent, 10)
+                    minHeight = dp(46)
+                    setPadding(dp(28), 0, dp(28), 0)
+                    setOnClickListener {
+                        prefs.gifApiKey = gifKeyField.text.toString()
+                        toast("GIF settings saved")
+                    }
+                })
+            })
+        })
+    }
+
     private fun privacyCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(14), dp(16), dp(16))
             addView(TextView(this@SettingsActivity).apply {
                 text = "Typing, learned words and clipboard stay on " +
-                    "this device. Network is used only for AI (your key) " +
-                    "and update checks."
+                    "this device. Network is used only for AI and GIF " +
+                    "search (your keys), the voice model download, and " +
+                    "update checks."
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)

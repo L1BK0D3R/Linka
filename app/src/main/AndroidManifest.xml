@@ -3,7 +3,8 @@
 
     <!-- Key-press haptics (normal permission, no prompt). -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Only for the AI panel, with the user's own Gemini key (normal). -->
+    <!-- AI panel (user's Gemini key), GIF tab (user's Tenor/GIPHY key),
+         voice model download and update checks (normal permission). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only for the 🎤 voice button; requested at runtime from Settings
          with a rationale, and the keyboard works fully without it. -->
@@ -35,6 +36,13 @@
         <provider
             android:name=".ApkProvider"
             android:authorities="com.han.linka.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Serves a downloaded GIF to the editor app (commitContent). -->
+        <provider
+            android:name=".GifProvider"
+            android:authorities="com.han.linka.gifprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
 

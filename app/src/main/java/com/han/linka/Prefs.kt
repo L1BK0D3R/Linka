@@ -117,6 +117,20 @@ class Prefs(context: Context) {
         get() = sp.getString("github_token", "") ?: ""
         set(v) = sp.edit().putString("github_token", v.trim()).apply()
 
+    /** GIF provider: "tenor" or "giphy" (both need the user's free key). */
+    var gifProvider: String
+        get() = sp.getString("gif_provider", "tenor") ?: "tenor"
+        set(v) = sp.edit().putString("gif_provider", v).apply()
+
+    /**
+     * Tenor/GIPHY API key, entered by the user in Settings → GIF and kept
+     * only in private SharedPreferences, like the Gemini key. There is no
+     * legitimate no-key GIF API, so this is required for the GIF tab.
+     */
+    var gifApiKey: String
+        get() = sp.getString("gif_api_key", "") ?: ""
+        set(v) = sp.edit().putString("gif_api_key", v.trim()).apply()
+
     /** Epoch ms of the last update check (auto-check throttle). */
     var lastUpdateCheck: Long
         get() = sp.getLong("last_update_check", 0L)
