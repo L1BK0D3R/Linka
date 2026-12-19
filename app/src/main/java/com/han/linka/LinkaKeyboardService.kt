@@ -691,11 +691,11 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(fgColor)
             }
         }
-        // Myanmar layout: no English-alphabet secondary hints — digits,
-        // symbols, and Myanmar alternates only.
+        // Myanmar layout: no English/ASCII secondary hints at all —
+        // letters, digits, and symbols alike. (Layouts.myanmar carries
+        // no secondaries; this guards any other key shown in Myanmar.)
         val secondary = key.secondary?.takeUnless {
-            language == "my" && it.isNotEmpty() &&
-                it.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
+            language == "my" && it.any { c -> c.code < 128 }
         }
         if (secondary == null || icon != null) {
             view.background = keyBackground(baseColor, if (pc) 6 else 8)
@@ -1018,11 +1018,13 @@ class LinkaKeyboardService : InputMethodService() {
         out.addAll(cased)
         out.addAll(key.hold)
         out.remove(key.output)
-        // Myanmar layout: long-press offers digits/symbols/Myanmar
-        // alternates only — never English-alphabet characters.
+        // Myanmar layout: long-press offers Myanmar alternates/compounds
+        // only — drop anything that is not purely Myanmar-block text
+        // (English letters, ASCII digits/symbols like ! [ ] , . / ?,
+        // and ÷ × from the shared alternates map).
         if (language == "my") {
             out.removeAll { s ->
-                s.isNotEmpty() && s.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
+                s.isEmpty() || !s.all { c -> c.code in 0x1000..0x109F }
             }
         }
         return out.toList()
