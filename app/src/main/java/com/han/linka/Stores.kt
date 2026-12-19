@@ -84,14 +84,18 @@ class ClipboardStore(context: Context) {
     // arrives via the clipboard listener and clears the suppression).
     fun suppressedText(): String? = sp.getString(KEY_SUPPRESSED_TEXT, null)
     fun suppressedImage(): String? = sp.getString(KEY_SUPPRESSED_IMG, null)
+    /** When suppression was set; 0 for legacy entries (expired). */
+    fun suppressedAt(): Long = sp.getLong(KEY_SUPPRESSED_AT, 0L)
     fun suppress(text: String?, imageUri: String?) {
         sp.edit()
             .putString(KEY_SUPPRESSED_TEXT, text?.trim()?.ifEmpty { null })
             .putString(KEY_SUPPRESSED_IMG, imageUri)
+            .putLong(KEY_SUPPRESSED_AT, System.currentTimeMillis())
             .apply()
     }
     fun clearSuppression() {
-        sp.edit().remove(KEY_SUPPRESSED_TEXT).remove(KEY_SUPPRESSED_IMG).apply()
+        sp.edit().remove(KEY_SUPPRESSED_TEXT).remove(KEY_SUPPRESSED_IMG)
+            .remove(KEY_SUPPRESSED_AT).apply()
     }
 
     private fun save(entries: List<ClipEntry>) {
@@ -106,6 +110,7 @@ class ClipboardStore(context: Context) {
         private const val KEY = "clips"
         private const val KEY_SUPPRESSED_TEXT = "suppressed_text"
         private const val KEY_SUPPRESSED_IMG = "suppressed_img"
+        private const val KEY_SUPPRESSED_AT = "suppressed_at"
         private const val MAX_ENTRIES = 50
     }
 }

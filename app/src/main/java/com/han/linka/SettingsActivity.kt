@@ -1543,7 +1543,9 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(10), dp(16), dp(14))
             addView(body("Internet (AI panel only) and vibration " +
-                "need no prompt."))
+                "need no prompt.\nLast clipboard check: " +
+                (getSharedPreferences("linka", MODE_PRIVATE)
+                    .getString("clip_event", null) ?: "—")))
         })
     }
 

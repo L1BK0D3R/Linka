@@ -246,6 +246,7 @@ class LinkaKeyboardService : InputMethodService() {
     // on every keyboard open while it is still the system clip.
     // A genuine re-copy (clipboard listener) clears this.
     private var consumedPasteImageUri: String? = null
+    private var consumedPasteImageAt = 0L
     private val clipThumbCache = HashMap<String, android.graphics.Bitmap?>()
     private var undoInsert: String? = null
     private var selecting = false
@@ -511,6 +512,7 @@ class LinkaKeyboardService : InputMethodService() {
             numpadLayer = true
         }
         if (!incognito()) captureClipboard()
+        scheduleClipboardRecheck()
         refresh()
     }
 
@@ -520,6 +522,7 @@ class LinkaKeyboardService : InputMethodService() {
         // onStartInputView, so a photo copied while the keyboard
         // was hidden was never re-checked and no chip appeared.
         if (!incognito()) captureClipboard()
+        scheduleClipboardRecheck()
         updateSuggestionsSoon()
     }
 
@@ -1446,12 +1449,15 @@ class LinkaKeyboardService : InputMethodService() {
             currentInputConnection?.getSelectedText(0).isNullOrEmpty() &&
             currentWord().isNotEmpty()
 
-    /** Paste-photo chip is up and needs strip room (tools yield). */
+    /** Paste-photo chip is up and needs strip room (tools yield).
+     *  Not gated on the Quick Paste text preference (v1.85): Han
+     *  asked for this chip explicitly, and that toggle silently
+     *  killed it. */
     private fun pastePhotoChipActive(): Boolean =
-        quickPasteImageUri != null && prefs.quickPaste &&
-            panel == Panel.KEYBOARD && !pcMode() && !fieldLogin &&
-            !incognito() &&
-            System.currentTimeMillis() - quickPasteImageAt < 300_000
+        PastePhotoLogic.chipVisible(
+            quickPasteImageUri, quickPasteImageAt,
+            System.currentTimeMillis(),
+            panel == Panel.KEYBOARD, pcMode(), fieldLogin, incognito())
 
     private fun updateToolbarToolsForTyping() {
         // With up to 8 pinned tools the suggestion strip shrinks to
@@ -3112,8 +3118,9 @@ class LinkaKeyboardService : InputMethodService() {
         // Paste-photo chip: a photo was just copied — one tap pastes
         // it here via commitContent, no need to open Clipboard.
         val quickImage = quickPasteImageUri
-        if (quickImage != null && prefs.quickPaste &&
-            System.currentTimeMillis() - quickPasteImageAt < 300_000
+        if (quickImage != null &&
+            System.currentTimeMillis() - quickPasteImageAt <
+                PastePhotoLogic.CHIP_WINDOW_MS
         ) {
             bar.addView(pastePhotoChip(quickImage))
         }
@@ -3321,12 +3328,45 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // -------------------------------------------------------------- clipboard
+    private val captureClipboardRunnable = Runnable {
+        if (!incognito()) captureClipboard()
+    }
+
+    /** Clipboard reads can return null in the first moments after
+     *  the IME window shows (focus/OEM timing) and the change
+     *  listener often does not fire while the keyboard is hidden,
+     *  so re-check shortly after showing (v1.85). */
+    private fun scheduleClipboardRecheck() {
+        handler.removeCallbacks(captureClipboardRunnable)
+        handler.postDelayed(captureClipboardRunnable, 350)
+        handler.postDelayed(captureClipboardRunnable, 1200)
+    }
+
+    /** Last clipboard check, shown in Settings → Permissions so a
+     *  missing chip is diagnosable from a screenshot. */
+    private fun noteClipEvent(event: String) {
+        try {
+            val time = java.text.SimpleDateFormat(
+                "HH:mm:ss", java.util.Locale.US
+            ).format(java.util.Date())
+            getSharedPreferences("linka", MODE_PRIVATE).edit()
+                .putString("clip_event", "$time $event").apply()
+        } catch (e: Exception) { /* diagnostics only */ }
+    }
+
     private fun captureClipboard(fromListener: Boolean = false) {
         if (incognito()) return
         try {
             val cm = getSystemService(ClipboardManager::class.java) ?: return
-            val clip = cm.primaryClip ?: return
-            if (clip.itemCount == 0) return
+            val clip = cm.primaryClip
+            if (clip == null || clip.itemCount == 0) {
+                // No readable clip (empty, or access not yet granted
+                // in the first moments after showing): a fresh
+                // screenshot/photo can still arm the chip.
+                noteClipEvent("clip=null/empty listener=$fromListener")
+                armRecentPhotoIfFresh(clipTimestampMs = 0, hasTextClip = false)
+                return
+            }
             if (fromListener) clipboardStore.clearSuppression()
             // Respect the sensitive-content flag (password managers set it).
             if (Build.VERSION.SDK_INT >= 33) {
@@ -3334,96 +3374,201 @@ class LinkaKeyboardService : InputMethodService() {
                     ?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
                 if (sensitive) return
             }
-            // Copied photo (Gboard-style paste): find the image item
-            // (not always item 0) and copy the bytes into Linka's own
-            // storage — the source app's URI grant does not survive
-            // storing the URI, which left blank thumbnails and
-            // editors unable to read the photo on commitContent.
-            // Candidate URIs: item.uri, plus an intent EXTRA_STREAM
+            val clipTimestampMs = try { clip.description.timestamp }
+                catch (e: Exception) { 0L }
+            val mimeTypes = (0 until clip.description.mimeTypeCount)
+                .map { clip.description.getMimeType(it) }
+            // Candidate URIs: item.uri, intent EXTRA_STREAM / data
             // (some gallery/share apps copy the photo that way).
-            val candidates = (0 until clip.itemCount).flatMap { i ->
+            // Text/HTML payloads are passed to the logic too: some
+            // apps copy a photo as text "content://…" or <img src>.
+            val uriCandidates = (0 until clip.itemCount).flatMap { i ->
                 val item = clip.getItemAt(i)
                 val stream = try {
                     @Suppress("DEPRECATION")
                     item.intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 } catch (e: Exception) { null }
-                listOfNotNull(item.uri, stream)
-            }
-            val hint = (0 until clip.description.mimeTypeCount)
-                .map { clip.description.getMimeType(it) }
-                .firstOrNull { it.startsWith("image/") }
-            var imageUri: Uri? = null
-            var localImage: Uri? = null
-            for (u in candidates) {
-                val type = try { contentResolver.getType(u) }
-                    catch (e: Exception) { null }
-                val path = (u.authority.orEmpty() + "/" +
-                    u.path.orEmpty()).lowercase()
-                // Explicit image, or a media-images / image-file URI.
-                // Many apps copy with only text/uri-list (or */*) in
-                // the description and getType() can fail without a
-                // grant, so mime alone missed real photos.
-                val explicit = clip.description.hasMimeType("image/*") ||
-                    type?.startsWith("image/") == true ||
-                    "/images/" in path || "/image/" in path ||
-                    listOf(".jpg", ".jpeg", ".png", ".webp", ".gif",
-                        ".heic", ".heif", ".avif", ".bmp")
-                        .any { path.endsWith(it) }
-                val speculative = clip.description
-                    .hasMimeType("text/uri-list") ||
-                    clip.description.hasMimeType("*/*")
-                if (!explicit && !speculative) continue
-                // copyIn validates the bytes really decode as an
-                // image, so a speculative URI-list hit is safe.
-                val copied = ClipboardImages.copyIn(this, u, hint)
-                if (copied != null || explicit) {
-                    imageUri = u
-                    localImage = copied ?: u
-                    break
+                listOfNotNull(item.uri, stream, item.intent?.data)
+            }.distinctBy { it.toString() }
+            val rawText = try {
+                (0 until clip.itemCount).firstNotNullOfOrNull {
+                    clip.getItemAt(it).text?.toString()
                 }
-            }
-            if (imageUri != null && localImage != null) {
-                if (imageUri.toString() == clipboardStore.suppressedImage()) return
-                val local = localImage
-                if (local.toString() == clipboardStore.suppressedImage()) return
-                clipboardStore.clearSuppression()
-                clipboardStore.addImage(local.toString())
-                // Arm on every capture of the current clip, not only
-                // when it first reaches the top of history: the
-                // listener often captures at copy time (keyboard
-                // hidden, chip timer running), and the old wasTop
-                // gate then refused to re-show it on keyboard open.
-                if (fromListener) consumedPasteImageUri = null
-                if (prefs.quickPaste &&
-                    local.toString() != consumedPasteImageUri) {
-                    quickPasteImageUri = local.toString()
-                    quickPasteImageAt = System.currentTimeMillis()
-                    quickPasteText = null
-                    updateSuggestionsSoon()
+            } catch (e: Exception) { null }
+            val rawHtml = try {
+                (0 until clip.itemCount).firstNotNullOfOrNull {
+                    clip.getItemAt(it).htmlText
                 }
+            } catch (e: Exception) { null }
+            val decision = PastePhotoLogic.classify(
+                mimeTypes,
+                uriCandidates.map { u ->
+                    PastePhotoLogic.Candidate(
+                        u.toString(),
+                        try { contentResolver.getType(u) }
+                        catch (e: Exception) { null })
+                },
+                rawText, rawHtml)
+            if (decision is PastePhotoLogic.Decision.Image) {
+                val hint = mimeTypes.firstOrNull {
+                    it.startsWith("image/") && it != "image/*"
+                }
+                var imageUri: Uri? = null
+                var localImage: Uri? = null
+                for (candidate in decision.ordered) {
+                    val u = try { Uri.parse(candidate.uri) }
+                        catch (e: Exception) { continue }
+                    // copyIn validates the bytes really decode as
+                    // an image, so speculative candidates are safe.
+                    val copied = ClipboardImages.copyIn(this, u, hint)
+                    if (copied != null ||
+                        candidate.uri in decision.explicit) {
+                        imageUri = u
+                        localImage = copied ?: u
+                        break
+                    }
+                }
+                if (imageUri != null && localImage != null) {
+                    val now = System.currentTimeMillis()
+                    val suppressed = clipboardStore.suppressedImage()
+                    val suppressedAt = clipboardStore.suppressedAt()
+                    if (PastePhotoLogic.suppressionActive(
+                            suppressed, imageUri.toString(),
+                            suppressedAt, clipTimestampMs, now) ||
+                        PastePhotoLogic.suppressionActive(
+                            suppressed, localImage.toString(),
+                            suppressedAt, clipTimestampMs, now)) {
+                        noteClipEvent("photo suppressed mimes=$mimeTypes")
+                        return
+                    }
+                    clipboardStore.clearSuppression()
+                    clipboardStore.addImage(localImage.toString())
+                    // Arm on every capture of the current clip, not
+                    // only when it first reaches the top of history.
+                    // A dismissed/pasted photo re-arms when the clip
+                    // timestamp shows a genuine re-copy, without
+                    // depending on the listener having fired.
+                    if (fromListener) {
+                        consumedPasteImageUri = null
+                        consumedPasteImageAt = 0L
+                    }
+                    val arm = PastePhotoLogic.shouldArm(
+                        localImage.toString(), consumedPasteImageUri,
+                        consumedPasteImageAt, clipTimestampMs)
+                    noteClipEvent(
+                        "photo clip mimes=$mimeTypes arm=$arm " +
+                            "listener=$fromListener")
+                    if (arm) {
+                        quickPasteImageUri = localImage.toString()
+                        quickPasteImageAt = now
+                        quickPasteText = null
+                        updateSuggestionsSoon()
+                    }
+                    return
+                }
+                // URI candidates existed but none decoded as an
+                // image: fall through to text handling below.
+                noteClipEvent(
+                    "uri clip not image mimes=$mimeTypes " +
+                        "candidates=${decision.ordered.size}")
+            }
+            val text = clip.getItemAt(0).coerceToText(this)?.toString()
+            if (text.isNullOrBlank()) {
+                noteClipEvent("clip no text/photo mimes=$mimeTypes")
+                armRecentPhotoIfFresh(clipTimestampMs, hasTextClip = false)
                 return
             }
-            val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
             // A password generated here must never enter clipboard history.
             if (generatedPassword.isNotEmpty() && text == generatedPassword) return
             // Skip the clip the user just deleted/cleared; it is still the
             // system clipboard, so without this it reappears immediately.
-            if (text.trim() == clipboardStore.suppressedText()) return
+            // Suppression expires (see PastePhotoLogic) so it can
+            // never permanently block a genuine re-copy.
+            val now = System.currentTimeMillis()
+            if (text.trim() == clipboardStore.suppressedText() &&
+                now - clipboardStore.suppressedAt() in
+                    0 until PastePhotoLogic.SUPPRESSION_TTL_MS &&
+                clipTimestampMs <= clipboardStore.suppressedAt()) return
             clipboardStore.clearSuppression()
-            // A text copy replaced the photo on the clipboard.
+            // A text copy replaced the photo on the clipboard —
+            // unless a screenshot/photo is newer than that text.
             if (quickPasteImageUri != null) {
                 quickPasteImageUri = null
                 updateSuggestionsSoon()
             }
             val isNew = clipboardStore.all().firstOrNull()?.text != text.trim()
             clipboardStore.add(text)
+            noteClipEvent("text clip mimes=$mimeTypes new=$isNew")
             if (isNew && prefs.quickPaste && text.isNotBlank()) {
                 quickPasteText = text
-                quickPasteAt = System.currentTimeMillis()
+                quickPasteAt = now
                 updateSuggestionsSoon()
             }
+            armRecentPhotoIfFresh(clipTimestampMs, hasTextClip = true)
         } catch (e: Exception) {
-            // Clipboard access is restricted when the IME is not active; ignore.
+            noteClipEvent("clip check failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Gboard-style: a screenshot or just-saved photo arms the
+     * Paste photo chip even though nothing was copied. Needs the
+     * Photos permission (Settings → Permissions); without it this
+     * is a no-op and copied-photo paste still works.
+     */
+    private fun armRecentPhotoIfFresh(
+        clipTimestampMs: Long, hasTextClip: Boolean
+    ) {
+        try {
+            if (panel != Panel.KEYBOARD || pcMode() || fieldLogin) return
+            val granted = listOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ).any {
+                checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }
+            if (!granted) return
+            val uri = android.provider.MediaStore.Images.Media
+                .EXTERNAL_CONTENT_URI
+            val projection = arrayOf(
+                android.provider.MediaStore.Images.Media._ID,
+                android.provider.MediaStore.Images.Media.DATE_ADDED,
+                android.provider.MediaStore.Images.Media.MIME_TYPE
+            )
+            contentResolver.query(
+                uri, projection, null, null,
+                android.provider.MediaStore.Images.Media.DATE_ADDED +
+                    " DESC"
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return
+                val id = cursor.getLong(0)
+                val dateMs = cursor.getLong(1) * 1000L
+                val mediaUri = android.content.ContentUris
+                    .withAppendedId(uri, id)
+                val now = System.currentTimeMillis()
+                if (now - dateMs !in
+                    0 until PastePhotoLogic.RECENT_PHOTO_WINDOW_MS) return
+                if (clipTimestampMs > dateMs) return
+                // Consumed check uses the local copy URI (what the
+                // chip carries).
+                val localGuess = ClipboardImages.copyIn(
+                    this, mediaUri, cursor.getString(2))
+                val chipUri = (localGuess ?: mediaUri).toString()
+                val arm = PastePhotoLogic.recentPhotoShouldArm(
+                    chipUri, dateMs, clipTimestampMs, hasTextClip,
+                    consumedPasteImageUri, consumedPasteImageAt, now)
+                if (arm && quickPasteImageUri != chipUri) {
+                    quickPasteImageUri = chipUri
+                    quickPasteImageAt = now
+                    quickPasteText = null
+                    noteClipEvent("recent photo chip armed")
+                    updateSuggestionsSoon()
+                }
+            }
+        } catch (e: Exception) {
+            // No permission / no media provider: copied-photo
+            // paste is unaffected.
         }
     }
 
@@ -3506,6 +3651,7 @@ class LinkaKeyboardService : InputMethodService() {
                 clipboardStore.suppress(null, uri.toString())
                 quickPasteImageUri = null
                 consumedPasteImageUri = uri.toString()
+                consumedPasteImageAt = System.currentTimeMillis()
             } else {
                 val text = clip.getItemAt(0).coerceToText(this)?.toString()
                 if (!text.isNullOrBlank()) clipboardStore.suppress(text, null)
@@ -3621,6 +3767,7 @@ class LinkaKeyboardService : InputMethodService() {
                     if (quickPasteImageUri == it) {
                         quickPasteImageUri = null
                         consumedPasteImageUri = it
+                        consumedPasteImageAt = System.currentTimeMillis()
                     }
                 }
                 showPanel(Panel.CLIPBOARD)
@@ -3755,6 +3902,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setOnClickListener {
                     feedback()
                     consumedPasteImageUri = uriString
+                    consumedPasteImageAt = System.currentTimeMillis()
                     quickPasteImageUri = null
                     updateSuggestions()
                 }
@@ -3764,6 +3912,7 @@ class LinkaKeyboardService : InputMethodService() {
                 feedback()
                 if (insertClipboardImage(uriString)) {
                     consumedPasteImageUri = uriString
+                    consumedPasteImageAt = System.currentTimeMillis()
                     quickPasteImageUri = null
                     updateSuggestionsSoon()
                 }

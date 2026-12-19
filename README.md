@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.84**
+- Package: `com.han.linka` · Current version: **1.85**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -51,9 +51,12 @@ inline password autofill, translate, and optional Gemini AI actions.
 ### Toolbar & panels
 
 Clipboard history (50, pin/delete/clear, sensitive clips not stored,
-**copied-photo paste** — a copied photo shows a Paste photo chip in
-the strip and a thumbnail in Clipboard; tap to paste it into the app
-(commitContent, clipboard fallback where rich content is refused),
+**copied-photo paste** — a copied photo (or a fresh screenshot /
+just-saved photo, with the Photos permission) shows a Paste photo
+chip in the strip and a thumbnail in Clipboard; tap to paste it
+into the app (commitContent, clipboard fallback where rich
+content is refused; decision logic in PastePhotoLogic.kt, tested
+by tests/PastePhotoLogicTest.kt),
 **floating Backspace** — tap/hold to delete without
 leaving the panel) · text editing (Gboard-style D-pad cross with centre Select,
 jump to start/end, Select all/Cut/Copy/Paste/Delete stack,
