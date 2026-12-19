@@ -691,7 +691,12 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(fgColor)
             }
         }
-        val secondary = key.secondary
+        // Myanmar layout: no English-alphabet secondary hints — digits,
+        // symbols, and Myanmar alternates only.
+        val secondary = key.secondary?.takeUnless {
+            language == "my" && it.isNotEmpty() &&
+                it.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
+        }
         if (secondary == null || icon != null) {
             view.background = keyBackground(baseColor, if (pc) 6 else 8)
             view.elevation = dp(1).toFloat()
@@ -756,9 +761,14 @@ class LinkaKeyboardService : InputMethodService() {
         val longPressRunnable = Runnable {
             longPressed = true
             if (pcMode() && key.type in listOf(
-                    KeyType.CHAR, KeyType.FUNCTION, KeyType.ENTER, KeyType.BACKSPACE)) {
-                // PC keys repeat while held (arrows, letters, Del row…),
-                // like a real keyboard. Modifiers/Caps/Fn/globe don't.
+                    KeyType.FUNCTION, KeyType.ENTER, KeyType.BACKSPACE)) {
+                // PC function keys repeat while held (arrows, Tab, Del,
+                // Enter, Backspace…), like a real keyboard. Character
+                // keys do NOT repeat: holding them opens the alternates /
+                // shifted-symbol bar below, same as EN/မြန်မာ. (This branch
+                // used to swallow CHAR too, so PC long-press never showed
+                // alternates — it just repeated the character.)
+                // Modifiers/Caps/Fn/globe don't repeat either.
                 feedback()
                 pcRepeatAction(key)
                 startPcRepeat(key)
@@ -771,7 +781,10 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 KeyType.ENTER -> commit("\n")
                 KeyType.CHAR -> {
-                    if (key.label == "," || key.label == "၊") {
+                    // Hold , for emoji is a phone-layout gesture; on the
+                    // PC board , is a dual-legend key (secondary <), so it
+                    // gets the alternates bar like every other PC character.
+                    if (!pcMode() && (key.label == "," || key.label == "၊")) {
                         hideOverlay(); showPanel(Panel.EMOJI)
                     } else {
                         val alts = alternatesFor(key)
@@ -780,6 +793,11 @@ class LinkaKeyboardService : InputMethodService() {
                             val shown = showAlternatesOverlay(view, alts)
                             altViews = shown.first; altValues = alts; altIndex = 0
                             highlightAlt(altViews, 0)
+                        } else if (pcMode()) {
+                            // No alternates to show: fall back to PC repeat.
+                            feedback()
+                            pcRepeatAction(key)
+                            startPcRepeat(key)
                         }
                     }
                 }
@@ -883,8 +901,17 @@ class LinkaKeyboardService : InputMethodService() {
                             if (chosen != null) {
                                 feedback()
                                 quickPasteText = null; undoInsert = null
-                                commitChar(chosen)
-                                afterCharCommitted()
+                                if (pcMode()) {
+                                    // Plain commit + consume the sticky
+                                    // Ctrl/Alt/Shift latch once, like a PC
+                                    // character tap; no autocorrect/reorder.
+                                    commit(chosen)
+                                    consumePcLatch()
+                                    updateSuggestionsSoon()
+                                } else {
+                                    commitChar(chosen)
+                                    afterCharCommitted()
+                                }
                             }
                         }
                         gliding -> finishGlide(glidePath.toString())
@@ -952,6 +979,33 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun alternatesFor(key: KeyDef): List<String> {
+        if (pcMode() && key.type == KeyType.CHAR) {
+            // PC long-press: shifted legend (the faint secondary hint)
+            // first, so release-without-slide inserts it; letters also
+            // offer the opposite case, then accented variants. The
+            // Gboard phone hints baked into Layouts.alternates for a few
+            // letters (q→1, p→0, v→[, b→], m→=, x→}) are dropped here —
+            // those characters have their own keys on the PC board.
+            val out = LinkedHashSet<String>()
+            key.secondary?.let { out.add(it) }
+            val single = key.output.singleOrNull()
+            if (single != null && single.isLetter()) {
+                out.add(
+                    if (single.isUpperCase()) single.lowercase()
+                    else single.uppercase()
+                )
+            }
+            val accents = Layouts.alternates[key.output.lowercase()]
+                .orEmpty()
+                .filterNot { it.length == 1 && it[0] in "0123456789[]{}=" }
+            out.addAll(
+                if (single?.isUpperCase() == true) accents.map { it.uppercase() }
+                else accents
+            )
+            out.addAll(key.hold)
+            out.remove(key.output)
+            return out.toList()
+        }
         val base = key.output.lowercase()
         val alts = Layouts.alternates[base] ?: emptyList()
         val cased = if (key.output.firstOrNull()?.isUpperCase() == true) {
@@ -964,6 +1018,13 @@ class LinkaKeyboardService : InputMethodService() {
         out.addAll(cased)
         out.addAll(key.hold)
         out.remove(key.output)
+        // Myanmar layout: long-press offers digits/symbols/Myanmar
+        // alternates only — never English-alphabet characters.
+        if (language == "my") {
+            out.removeAll { s ->
+                s.isNotEmpty() && s.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
+            }
+        }
         return out.toList()
     }
 
@@ -2328,6 +2389,43 @@ class LinkaKeyboardService : InputMethodService() {
         }
         container.addView(actionRow)
 
+        // Rewrite tone: one horizontally scrollable chip row, so the many
+        // tones never crowd the panel. Selected chip is accent-filled.
+        container.addView(TextView(this).apply {
+            text = "Tone for Rewrite · ${AiClient.toneById(prefs.aiTone).label}"
+            textSize = 11f
+            setTextColor(palette.mutedText)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(10), dp(6), dp(10), dp(2))
+        })
+        val toneRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (tone in AiClient.tones) {
+            val selected = tone.id == prefs.aiTone
+            toneRow.addView(TextView(this).apply {
+                text = tone.label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(14), 0, dp(14), 0)
+                setTextColor(if (selected) palette.onAccent else palette.keyText)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = if (selected) rounded(palette.accent, 18)
+                    else rounded(palette.keyBackground, 18, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
+                ).apply { setMargins(dp(3), dp(2), dp(3), dp(4)) }
+                setOnClickListener {
+                    feedback()
+                    prefs.aiTone = tone.id
+                    showPanel(Panel.AI)
+                }
+            })
+        }
+        container.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(4), 0, dp(4), 0)
+            addView(toneRow)
+        })
+
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val statusText = when {
             prefs.geminiApiKey.isBlank() ->
@@ -2400,7 +2498,7 @@ class LinkaKeyboardService : InputMethodService() {
         showPanel(Panel.AI)
         val apiKey = prefs.geminiApiKey
         val model = prefs.geminiModel
-        val prompt = AiClient.promptFor(action, aiSourceText)
+        val prompt = AiClient.promptFor(action, aiSourceText, prefs.aiTone)
         Thread {
             val result = AiClient.generate(apiKey, model, prompt)
             handler.post {

@@ -347,7 +347,7 @@ object Layouts {
         "4" to listOf("၄"), "5" to listOf("၅"), "6" to listOf("၆"),
         "7" to listOf("၇"), "8" to listOf("၈"), "9" to listOf("၉"),
         "00" to listOf("000"),
-        "ကျပ်" to listOf("$", "€", "£", "¥", "฿", "QAR", "MMK")
+        "ကျပ်" to listOf("$", "€", "£", "¥", "฿")
     )
 }
 

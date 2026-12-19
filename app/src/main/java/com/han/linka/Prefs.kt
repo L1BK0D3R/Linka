@@ -100,6 +100,11 @@ class Prefs(context: Context) {
         get() = sp.getString("theme_preset", "default") ?: "default"
         set(v) = sp.edit().putString("theme_preset", v).apply()
 
+    /** Selected AI Rewrite tone id (see AiClient.tones). */
+    var aiTone: String
+        get() = sp.getString("ai_tone", "natural") ?: "natural"
+        set(v) = sp.edit().putString("ai_tone", v).apply()
+
     /** Computer (PC) layout included in the globe-key cycle EN/မြန်မာ/PC. */
     var pcLayoutEnabled: Boolean
         get() = sp.getBoolean("pc_layout", true); set(v) = sp.edit().putBoolean("pc_layout", v).apply()

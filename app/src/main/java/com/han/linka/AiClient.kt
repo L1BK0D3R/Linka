@@ -74,9 +74,52 @@ object AiClient {
         }
     }
 
-    /** Prompt builders for the AI panel actions. */
-    fun promptFor(action: String, text: String): String = when (action) {
-        "rewrite" -> "Rewrite the following text more clearly and naturally. " +
+    /** One Rewrite tone: chip label + the style instruction for the prompt. */
+    data class Tone(val id: String, val label: String, val instruction: String)
+
+    /** Rewrite tones shown as scrollable chips in the AI panel. */
+    val tones: List<Tone> = listOf(
+        Tone("natural", "Natural", "clearly and naturally, like a fluent native speaker"),
+        Tone("formal", "Formal", "in a formal, respectful tone"),
+        Tone("casual", "Casual", "in a relaxed, casual, everyday tone"),
+        Tone("friendly", "Friendly", "in a warm, friendly tone"),
+        Tone("professional", "Professional", "in a polished professional tone suitable for work"),
+        Tone("polite", "Polite", "in a very polite, courteous tone"),
+        Tone("funny", "Funny", "in a funny, light-hearted tone with gentle humour"),
+        Tone("romantic", "Romantic", "in a sweet, romantic tone"),
+        Tone("cute", "Cute", "in a cute, playful, affectionate tone"),
+        Tone("angry", "Angry", "in a firm, angry tone that clearly shows frustration, " +
+            "but with no profanity, threats, or insults"),
+        Tone("confident", "Confident", "in a confident, assertive tone"),
+        Tone("persuasive", "Persuasive", "in a persuasive, convincing tone"),
+        Tone("apology", "Apology", "as a sincere apology, taking responsibility"),
+        Tone("business", "Business", "in a concise business tone suitable for email or a report"),
+        Tone("simple", "Simple", "in very simple, easy-to-understand words"),
+        Tone("short", "Short", "as short as possible while keeping the full meaning"),
+        Tone("detailed", "Detailed", "in more detail, expanding the points clearly " +
+            "without inventing new facts"),
+        Tone("poetic", "Poetic", "in a poetic, expressive, literary style"),
+        Tone("excited", "Excited", "in an excited, energetic tone"),
+        Tone("sad", "Sad", "in a sad, emotional tone"),
+        Tone("my_formal", "မြန်မာ ရုံးသုံး",
+            "in formal written Burmese (ရုံးသုံးစာရေးဟန်, using ပါသည်/ဖြစ်ပါသည် style), " +
+                "in Myanmar Unicode, even if the original is casual or English"),
+        Tone("my_literary", "မြန်မာ စာပေဟန်",
+            "in elegant literary Burmese (စာပေဟန်), in Myanmar Unicode, " +
+                "even if the original is casual or English"),
+        Tone("my_casual", "မြန်မာ စကားပြော",
+            "in natural spoken Burmese (စကားပြောဟန်), in Myanmar Unicode, " +
+                "even if the original is English")
+    )
+
+    fun toneById(id: String): Tone = tones.firstOrNull { it.id == id } ?: tones[0]
+
+    /** Prompt builders for the AI panel actions. [toneId] applies to Rewrite. */
+    fun promptFor(action: String, text: String, toneId: String = "natural"): String =
+        when (action) {
+        "rewrite" -> "Rewrite the following text ${toneById(toneId).instruction}. " +
+            "Keep the same language as the original unless the style above says " +
+            "otherwise, and preserve the meaning, names, and numbers. " +
             "Reply with only the rewritten text, no explanation:\n\n$text"
         "grammar" -> "Fix spelling and grammar in the following text. " +
             "Reply with only the corrected text, no explanation:\n\n$text"
