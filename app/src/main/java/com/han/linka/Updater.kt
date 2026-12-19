@@ -41,6 +41,7 @@ object Updater {
     private const val REPO = "L1BK0D3R/Linka"
     private const val LATEST_URL =
         "https://api.github.com/repos/$REPO/releases/latest"
+    private const val MAX_APK_BYTES = 256L * 1024 * 1024
 
     data class Release(
         val tag: String,
@@ -226,42 +227,73 @@ object Updater {
         context: Context, release: Release, token: String,
         onProgress: (Int) -> Unit
     ): File {
+        // The asset name/size come from the release JSON: never let a
+        // crafted name escape the updates dir, and never stream an
+        // unbounded body into cache (a wrong/compromised asset could
+        // fill the phone). Linka's APK is tens of MB; 256 MB is ample.
+        if (release.assetSize > MAX_APK_BYTES) {
+            throw UpdateException(
+                "Update asset is unexpectedly large " +
+                    "(${release.assetSize / (1024 * 1024)} MB) — refusing")
+        }
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         // Keep only the newest download.
         dir.listFiles()?.forEach { it.delete() }
-        val out = File(dir, release.assetName.ifBlank { "Linka.apk" })
+        val safeName = File(release.assetName).name
+            .takeIf { it.endsWith(".apk", ignoreCase = true) }
+            ?: "Linka.apk"
+        val out = File(dir, safeName)
         val conn = open(release.assetApiUrl, token, "application/octet-stream")
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            conn.disconnect()
-            throw UpdateException(
-                "Download failed: GitHub returned HTTP $code" +
-                    if (token.isBlank()) " (private repo needs a token)" else ""
-            )
-        }
-        val total = if (release.assetSize > 0) release.assetSize
-            else conn.contentLengthLong
-        conn.inputStream.use { input ->
-            out.outputStream().use { output ->
-                val buf = ByteArray(64 * 1024)
-                var done = 0L
-                var lastPct = -1
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    output.write(buf, 0, n)
-                    done += n
-                    if (total > 0) {
-                        val pct = (done * 100 / total).toInt().coerceIn(0, 100)
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            onProgress(pct)
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw UpdateException(
+                    "Download failed: GitHub returned HTTP $code" +
+                        if (token.isBlank()) " (private repo needs a token)"
+                        else ""
+                )
+            }
+            val total = if (release.assetSize > 0) release.assetSize
+                else conn.contentLengthLong
+            val cap = if (total > 0) total else MAX_APK_BYTES
+            var done = 0L
+            conn.inputStream.use { input ->
+                out.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    var lastPct = -1
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        done += n
+                        if (done > cap) {
+                            throw UpdateException(
+                                "Download exceeded the expected size — " +
+                                    "aborted")
+                        }
+                        output.write(buf, 0, n)
+                        if (total > 0) {
+                            val pct = (done * 100 / total).toInt()
+                                .coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
                         }
                     }
                 }
             }
+            if (total > 0 && done != total) {
+                throw UpdateException(
+                    "Download incomplete ($done of $total bytes) — " +
+                        "try again")
+            }
+        } catch (e: Exception) {
+            // Never leave a partial APK behind for the installer.
+            out.delete()
+            throw e
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
         verify(context, out)
         return out
     }
