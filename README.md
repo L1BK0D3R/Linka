@@ -29,13 +29,18 @@ Gemini AI actions.
   punctuation auto-spacing ("hello ." → "hello.", "hello.World" →
   "hello. World"), visible auto-Shift after a sentence, and
   long-press Shift for Caps Lock.
+- **Settings Layout 1, pastel blue (v1.37)** — Settings home is a
+  keyboard preview + search + one row per section (pastel icon chip,
+  name, current-value summary, chevron); tapping a row opens that
+  section as a sub-page, back returns home. Soft pastel blue in light
+  mode, deep-blue variant in dark mode.
 - **Preview / backup / emoji search / stickers / translate (v1.35)** —
   Settings → Appearance shows a live keyboard preview (theme, accent,
   key height, label size, borders, number row update it instantly).
   Settings → Backup exports saved text, shortcuts and learned words
   (incl. next-word pairs) to a JSON file and imports/merges a backup.
   The emoji panel has a 🔍 search tab (Unicode names + aliases like
-  love/cat/fire). Settings → Stickers turns a photo into a square
+  love/cat/fire). Settings → GIF & Stickers turns a photo into a square
   rounded-corner sticker (white border, transparent corners; no ML
   background removal); the keyboard Sticker panel (⋯ → Sticker) sends
   it via commitContent `image/png` or copies it. The Translate panel
@@ -77,7 +82,7 @@ Gemini AI actions.
   older (Android 13+; older versions use the system font). Emoji
   inserted into other apps still render with those apps'/the system's
   font. A **GIF** tab offers trending + search via GIPHY (built-in key,
-  so it works out of the box; Settings → GIF can override with your own
+  so it works out of the box; Settings → GIF & Stickers can override with your own
   free key). Tap a GIF to insert it
   (commitContent `image/gif` where the editor accepts it, otherwise it
   is copied to the clipboard); long-press shares it. Back closes an open panel (emoji/clipboard/saved/AI/edit/read)

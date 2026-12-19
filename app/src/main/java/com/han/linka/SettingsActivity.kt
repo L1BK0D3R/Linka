@@ -36,9 +36,11 @@ import android.net.Uri
 
 /**
  * Keyboard setup + settings. Programmatic framework Views (dependency-free).
- * Grouped-card layout: near-black background, section labels above cards,
- * hairline dividers between rows, accent segmented control / switches /
- * sliders. Light theme uses the same layout with a light palette.
+ * Layout 1 sub-page navigation (Han's pick): home shows a keyboard
+ * preview, search, and one row per section (pastel icon chip + name +
+ * current-value summary + chevron); tapping a row opens that section's
+ * controls as a sub-page, back returns home. Soft pastel blue palette
+ * in light mode, readable dark-blue variant in dark mode.
  */
 class SettingsActivity : Activity() {
 
@@ -57,10 +59,9 @@ class SettingsActivity : Activity() {
     private var muted = 0
     private var divider = 0
     private var scrollView: ScrollView? = null
-    private var savedScrollY = 0
-    // Only Appearance starts open; the rest are one tap away, so the
-    // first screen is setup + theme, not every control at once.
-    private val expandedSections = mutableSetOf("Appearance")
+    // Sub-page navigation: null = home list, else the open section label.
+    // Kept across buildUi() rebuilds (resume, theme change, saves).
+    private var currentPage: String? = null
     private var previewView: KeyboardPreviewView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -149,24 +150,96 @@ class SettingsActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ UI
+    private data class Page(
+        val label: String, val icon: Icon, val summary: String,
+        val keywords: String, val chip: Int, val build: () -> List<View>
+    )
+
+    private fun pages(): List<Page> {
+        val chipBlue = if (dark) 0xFF1E3A56.toInt() else 0xFFD9EAFB.toInt()
+        val chipLav = if (dark) 0xFF2C2A4A.toInt() else 0xFFE4E1F7.toInt()
+        val chipMint = if (dark) 0xFF173B36.toInt() else 0xFFD9F0E9.toInt()
+        val setupSummary = when {
+            isKeyboardEnabled() && isKeyboardSelected() ->
+                "Enabled • မြန်မာ & English"
+            isKeyboardEnabled() -> "Enabled • switch to use it"
+            else -> "Not enabled yet"
+        }
+        val themeName = prefs.themeMode.replaceFirstChar { it.uppercase() }
+        val accentName = Prefs.ACCENTS.firstOrNull { it.second == prefs.accent }
+            ?.first ?: "Custom"
+        val typingBits = listOfNotNull(
+            if (prefs.autoCorrect) "Auto-correct" else null,
+            if (prefs.glideTyping) "glide typing" else null,
+            if (prefs.suggestions) "suggestions" else null
+        ).joinToString(", ").ifEmpty { "All off" }
+        return listOf(
+            Page("Setup", Icon.GEAR, setupSummary,
+                "setup enable switch keyboard try typing language", chipBlue
+            ) { listOf(setupCard()) },
+            Page("Appearance", Icon.EMOJI, "$themeName • $accentName accent",
+                "theme light dark accent color key height label size number row borders pc layout function preview",
+                chipLav) { listOf(appearanceCard()) },
+            Page("Typing", Icon.KEYBOARD, typingBits,
+                "auto correct suggestions vibration sound volume glide preview capitalize double space paste long press learned",
+                chipMint) { listOf(typingCard()) },
+            Page("Voice", Icon.MIC,
+                if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
+                else "Voice input • model not downloaded",
+                "voice offline myanmar speech model download mic dictate english",
+                chipBlue) { listOf(voiceCard()) },
+            Page("AI (Gemini)", Icon.SPARKLE,
+                if (prefs.geminiApiKey.isBlank()) "Add your free API key"
+                else prefs.geminiModel,
+                "ai gemini api key model rewrite grammar translate tone",
+                chipLav) { listOf(aiCard()) },
+            Page("GIF & Stickers", Icon.EMOJI,
+                "GIF search • ${StickerStore.all(this).size} sticker(s)",
+                "gif giphy api key search trending sticker photo image create crop",
+                chipMint) { listOf(gifCard(), stickersCard()) },
+            Page("Saved & Shortcuts", Icon.BOOKMARK,
+                "${SavedTextStore(this).all().size} saved • " +
+                    "${ShortcutStore(this).all().size} shortcuts",
+                "saved text replies address links bookmark shortcuts expand abbreviation omw",
+                chipBlue) { listOf(savedTextCard(), shortcutsCard()) },
+            Page("Permissions", Icon.CHECK,
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED) "Microphone granted"
+                else "Microphone not granted",
+                "microphone mic permission internet vibration", chipLav
+            ) { listOf(permissionsCard()) },
+            Page("App update", Icon.UNDO, Updater.installedDisplay(this),
+                "update version github release download install token", chipMint
+            ) { listOf(updateCard()) },
+            Page("Backup", Icon.CLIPBOARD, "Export / import your data",
+                "backup export import restore saved shortcuts learned words file",
+                chipBlue) { listOf(backupCard()) },
+            Page("Privacy", Icon.PIN, "On-device processing",
+                "privacy data clipboard learned local", chipMint
+            ) { listOf(privacyCard()) }
+        )
+    }
+
     private fun buildUi() {
         dark = prefs.isDark(this)
-        bg = if (dark) 0xFF0E1116.toInt() else 0xFFF2F4F7.toInt()
-        card = if (dark) 0xFF1A1F27.toInt() else Color.WHITE
-        field = if (dark) 0xFF12161D.toInt() else 0xFFEEF1F5.toInt()
-        fg = if (dark) 0xFFF4F4F6.toInt() else 0xFF17181C.toInt()
-        muted = if (dark) 0xFFA7ABB8.toInt() else 0xFF5F6672.toInt()
-        divider = if (dark) 0xFF2A3038.toInt() else 0xFFE2E6EC.toInt()
+        // Soft pastel blue (light) / deep blue (dark).
+        bg = if (dark) 0xFF0D1622.toInt() else 0xFFEDF2FC.toInt()
+        card = if (dark) 0xFF182638.toInt() else Color.WHITE
+        field = if (dark) 0xFF111E30.toInt() else 0xFFE2ECFA.toInt()
+        fg = if (dark) 0xFFEDF3FC.toInt() else 0xFF12233D.toInt()
+        muted = if (dark) 0xFFA9BCD4.toInt() else 0xFF5A6B84.toInt()
+        divider = if (dark) 0xFF263850.toInt() else 0xFFD8E4F5.toInt()
 
+        val page = pages().firstOrNull { it.label == currentPage }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
-        // Top bar
+        // Top bar: home finishes, sub-page returns home.
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(10), dp(16), dp(10))
+            setPadding(dp(8), dp(12), dp(16), dp(8))
             addView(TextView(this@SettingsActivity).apply {
                 text = "←"
                 textSize = 22f
@@ -174,132 +247,31 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER
                 contentDescription = "Back"
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-                setOnClickListener { finish() }
+                setOnClickListener {
+                    if (currentPage != null) { currentPage = null; buildUi() }
+                    else finish()
+                }
             })
-            addView(LinearLayout(this@SettingsActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@SettingsActivity).apply {
-                    text = "Keyboard Settings"
-                    textSize = 21f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(fg)
-                })
+            addView(TextView(this@SettingsActivity).apply {
+                text = page?.label ?: "Keyboard Settings"
+                textSize = 21f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
             })
         })
-        root.addView(dividerView())
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(36))
+            setPadding(dp(16), dp(8), dp(16), dp(36))
         }
-        // Search filters whole sections by title + keywords, so a long
-        // settings list stays quick to scan. Typing never rebuilds the
-        // screen (no focus/scroll loss); it only toggles visibility.
-        // label -> (header, card, search haystack, chevron)
-        val sections = mutableListOf<SectionEntry>()
-        fun addSection(label: String, icon: Icon, keywords: String, card: View) {
-            val chevron = TextView(this@SettingsActivity).apply {
-                textSize = 16f
-                setTextColor(muted)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        if (page == null) buildHome(content) else {
+            for ((i, view) in page.build().withIndex()) {
+                content.addView(view.apply {
+                    layoutParams = matchWrap(top = if (i == 0) 6 else 14)
+                })
             }
-            val header = sectionLabel(label, icon, chevron)
-            fun applyExpanded() {
-                val open = label in expandedSections
-                card.visibility = if (open) View.VISIBLE else View.GONE
-                chevron.text = if (open) "⌄" else "›"
-            }
-            header.isClickable = true
-            header.contentDescription = label
-            header.setOnClickListener {
-                if (label in expandedSections) expandedSections.remove(label)
-                else expandedSections.add(label)
-                applyExpanded()
-            }
-            applyExpanded()
-            sections.add(SectionEntry(label, header, card,
-                (label + " " + keywords).lowercase(), chevron))
-            content.addView(header)
-            content.addView(card)
         }
-        val noResults = body("No settings match your search.").apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(28), 0, 0)
-            visibility = View.GONE
-        }
-        val searchField = EditText(this).apply {
-            hint = "Search settings…"
-            textSize = 15f
-            setTextColor(fg)
-            setHintTextColor(muted)
-            background = bordered(field, 14)
-            setPadding(dp(16), dp(13), dp(16), dp(13))
-            isSingleLine = true
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
-                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
-                    val q = c?.toString()?.trim()?.lowercase().orEmpty()
-                    var anyVisible = false
-                    for (entry in sections) {
-                        val match = q.isEmpty() || q.split(" ")
-                            .all { it.isEmpty() || entry.haystack.contains(it) }
-                        entry.header.visibility =
-                            if (match) View.VISIBLE else View.GONE
-                        // Searching opens matching sections; clearing the
-                        // search restores the collapsed/expanded state.
-                        val open = q.isNotEmpty() ||
-                            entry.label in expandedSections ||
-                            entry.label.isEmpty()
-                        entry.card.visibility =
-                            if (match && open) View.VISIBLE else View.GONE
-                        entry.chevron?.text =
-                            if (open) "⌄" else "›"
-                        if (match) anyVisible = true
-                    }
-                    noResults.visibility =
-                        if (anyVisible) View.GONE else View.VISIBLE
-                }
-                override fun afterTextChanged(e: Editable?) {}
-            })
-        }
-        content.addView(searchField)
-        content.addView(noResults)
-        // Setup has no section label (it is the first thing to do).
-        val setup = setupCard()
-        sections.add(SectionEntry("", View(this), setup,
-            "setup enable switch keyboard try typing", null))
-        content.addView(setup.apply {
-            layoutParams = matchWrap(top = 14)
-        })
-        addSection("App update", Icon.UNDO,
-            "update version github release download install token", updateCard())
-        addSection("Appearance", Icon.EMOJI,
-            "theme light dark accent color key height label size number row borders pc layout function",
-            appearanceCard())
-        addSection("Typing", Icon.KEYBOARD,
-            "auto correct suggestions vibration sound volume glide preview capitalize double space paste long press learned",
-            typingCard())
-        addSection("Permissions", Icon.CHECK,
-            "microphone mic permission internet vibration", permissionsCard())
-        addSection("Voice", Icon.MIC,
-            "voice offline myanmar speech model download mic dictate", voiceCard())
-        addSection("Saved text", Icon.BOOKMARK,
-            "saved text replies address links bookmark", savedTextCard())
-        addSection("Text shortcuts", Icon.EDIT,
-            "shortcuts expand abbreviation omw", shortcutsCard())
-        addSection("AI (Gemini)", Icon.SPARKLE,
-            "ai gemini api key model rewrite grammar translate tone", aiCard())
-        addSection("GIF", Icon.EMOJI,
-            "gif giphy api key search trending sticker animation", gifCard())
-        addSection("Stickers", Icon.EMOJI,
-            "sticker photo image create crop", stickersCard())
-        addSection("Backup", Icon.UNDO,
-            "backup export import restore saved shortcuts learned words file", backupCard())
-        addSection("Privacy", Icon.PIN,
-            "privacy data clipboard learned local", privacyCard())
 
-        savedScrollY = scrollView?.scrollY ?: savedScrollY
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
             isFillViewport = true
@@ -308,11 +280,123 @@ class SettingsActivity : Activity() {
         scrollView = scroll
         root.addView(scroll)
         setContentView(root)
-        // Restore position after rebuilds (theme/accent/resume) and
-        // fade the content in gently instead of a hard swap.
-        if (savedScrollY > 0) scroll.post { scroll.scrollTo(0, savedScrollY) }
         content.alpha = 0f
         content.animate().alpha(1f).setDuration(180).start()
+    }
+
+    /** Home: keyboard preview hero, search pill, section rows. */
+    private fun buildHome(content: LinearLayout) {
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bordered(card, 24)
+            clipToOutline = true
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            val preview = KeyboardPreviewView(this@SettingsActivity, prefs)
+            previewView = preview
+            addView(preview.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(190))
+            })
+        })
+
+        val rows = mutableListOf<Pair<Page, View>>()
+        val noResults = body("No settings match your search.").apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(28), 0, 0)
+            visibility = View.GONE
+        }
+        // Search filters section rows by title + keywords; typing never
+        // rebuilds the screen, it only toggles row visibility.
+        content.addView(EditText(this).apply {
+            hint = "Search settings"
+            textSize = 15.5f
+            setTextColor(fg)
+            setHintTextColor(muted)
+            background = bordered(card, 28)
+            setPadding(dp(20), dp(15), dp(20), dp(15))
+            isSingleLine = true
+            layoutParams = matchWrap(top = 14)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
+                    val q = c?.toString()?.trim()?.lowercase().orEmpty()
+                    var anyVisible = false
+                    for ((entry, row) in rows) {
+                        val haystack = (entry.label + " " + entry.summary +
+                            " " + entry.keywords).lowercase()
+                        val match = q.isEmpty() || q.split(" ")
+                            .all { it.isEmpty() || haystack.contains(it) }
+                        row.visibility = if (match) View.VISIBLE else View.GONE
+                        if (match) anyVisible = true
+                    }
+                    noResults.visibility =
+                        if (anyVisible) View.GONE else View.VISIBLE
+                }
+                override fun afterTextChanged(e: Editable?) {}
+            })
+        })
+        content.addView(noResults)
+        for (entry in pages()) {
+            val row = sectionRow(entry)
+            rows.add(entry to row)
+            content.addView(row.apply { layoutParams = matchWrap(top = 10) })
+        }
+    }
+
+    private fun sectionRow(page: Page): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = bordered(card, 20)
+        clipToOutline = true
+        setPadding(dp(14), dp(14), dp(10), dp(14))
+        isClickable = true
+        contentDescription = page.label
+        setOnClickListener { currentPage = page.label; buildUi() }
+        addView(FrameLayout(this@SettingsActivity).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(page.chip)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            addView(IconView(this@SettingsActivity, page.icon,
+                if (dark) 0xFF9CC8F2.toInt() else 0xFF2F6FAE.toInt(), 20f).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24),
+                    Gravity.CENTER)
+            })
+        })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@SettingsActivity).apply {
+                text = page.label
+                textSize = 17f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = page.summary
+                textSize = 13.5f
+                setTextColor(muted)
+                setPadding(0, dp(2), 0, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+        })
+        addView(TextView(this@SettingsActivity).apply {
+            text = "›"
+            textSize = 22f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(44))
+        })
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (currentPage != null) { currentPage = null; buildUi() }
+        else super.onBackPressed()
     }
 
     private fun setupCard(): View = cardView {
@@ -1140,32 +1224,6 @@ class SettingsActivity : Activity() {
     }
 
     // ------------------------------------------------------------- helpers
-    private data class SectionEntry(
-        val label: String, val header: View, val card: View,
-        val haystack: String, val chevron: TextView?
-    )
-
-    private fun sectionLabel(title: String, icon: Icon, chevron: TextView): View =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(18), 0, dp(6))
-            addView(IconView(this@SettingsActivity, icon, prefs.accent, 17f).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-            })
-            addView(TextView(this@SettingsActivity).apply {
-                text = title.uppercase()
-                textSize = 12.5f
-                letterSpacing = 0.1f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(muted)
-                setPadding(dp(7), 0, 0, 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(chevron)
-        }
-
     private fun cardView(fill: LinearLayout.() -> Unit): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
