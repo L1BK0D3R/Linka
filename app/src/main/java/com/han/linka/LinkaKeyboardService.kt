@@ -1090,6 +1090,7 @@ class LinkaKeyboardService : InputMethodService() {
         for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
             .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
             val button = toolbarButton(tool.icon, tool.label, tool.panel, tool.action)
+            button.tag = tool.id
             toolViews.add(button)
             row.addView(button)
         }
@@ -1106,6 +1107,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         row.addView(scroll)
         val more = moreButton()
+        more.tag = "more"
         toolViews.add(more)
         row.addView(more)
         toolbarToolViews = toolViews
@@ -1395,10 +1397,20 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Shows/hides the main-row tool buttons (not the strip). */
+    /**
+     * Shows/hides the main-row tool buttons (not the strip).
+     * While typing, Edit and ⋯ stay visible (Han): with the cursor
+     * mid-word the text-editing panel must remain one tap away, and
+     * ⋯ keeps overflow tools (incl. Edit when unpinned) reachable.
+     * Suggestions shrink to the remaining strip width.
+     */
     private fun applyToolbarToolsVisibility() {
-        val visibility = if (toolbarToolsHidden) View.GONE else View.VISIBLE
-        for (view in toolbarToolViews) view.visibility = visibility
+        for (view in toolbarToolViews) {
+            view.visibility = if (!toolbarToolsHidden ||
+                view.tag == "edit" || view.tag == "more") {
+                View.VISIBLE
+            } else View.GONE
+        }
     }
 
     /**
@@ -1413,6 +1425,9 @@ class LinkaKeyboardService : InputMethodService() {
             !voiceActive && prefs.suggestions &&
             !emojiSearchMode && langPickerSide == null &&
             !gifSearchCapture && !emojiSearchCapture && !translateCapture &&
+            // A selection means the user is editing, not composing:
+            // keep every tool visible (Edit/Copy/Cut one tap away).
+            currentInputConnection?.getSelectedText(0).isNullOrEmpty() &&
             currentWord().isNotEmpty()
 
     private fun updateToolbarToolsForTyping() {
@@ -3238,11 +3253,14 @@ class LinkaKeyboardService : InputMethodService() {
                 setPadding(dp(8), 0, dp(8), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     if (toolbarToolsHidden) {
-                        // Suggestions own the strip: three equal slots
-                        // across the exact inner width (root 5+5 +
-                        // row 6+6 padding + 2 dividers), so the strip
-                        // neither overflows nor changes size.
-                        (resources.displayMetrics.widthPixels - dp(24)) / 3
+                        // Suggestions own the strip except the kept
+                        // Edit + ⋯ buttons: three equal slots across
+                        // the remaining inner width (root 5+5 + row
+                        // 6+6 padding + 2 dividers + kept buttons),
+                        // so the strip neither overflows nor resizes.
+                        val kept = (if ("edit" in prefs.toolbarTools) 1 else 0) + 1
+                        (resources.displayMetrics.widthPixels - dp(24) -
+                            kept * dp(toolbarButtonDp + 2)) / 3
                     } else dp(96), dp(toolbarStripHeightDp()))
                 if (suggestion != null) {
                     attachPressEffect(this)
