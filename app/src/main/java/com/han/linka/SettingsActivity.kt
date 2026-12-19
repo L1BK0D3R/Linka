@@ -251,7 +251,6 @@ class SettingsActivity : Activity() {
             ?.first ?: "Custom"
         val typingBits = listOfNotNull(
             if (prefs.autoCorrect) "Auto-correct" else null,
-            if (prefs.glideTyping) "glide typing" else null,
             if (prefs.suggestions) "suggestions" else null
         ).joinToString(", ").ifEmpty { "All off" }
         return listOf(
@@ -261,7 +260,7 @@ class SettingsActivity : Activity() {
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
                 "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
-                "auto correct suggestions vibration intensity sound volume glide preview capitalize double space paste long press learned") { listOf(typingCard()) },
+                "auto correct suggestions vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
             Page("Voice", Icon.MIC,
                 if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
                 else "Voice input • model not downloaded",
@@ -1332,9 +1331,6 @@ class SettingsActivity : Activity() {
                 ClickSound.play(this@SettingsActivity, prefs.soundVolume)
             })
         })
-        addView(dividerView())
-        addView(switchRow("Glide typing", "Swipe across English letters",
-            prefs.glideTyping) { prefs.glideTyping = it })
         addView(dividerView())
         addView(switchRow("Key preview popup", null, prefs.keyPreview) {
             prefs.keyPreview = it

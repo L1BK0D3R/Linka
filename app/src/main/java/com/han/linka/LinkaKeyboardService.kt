@@ -127,7 +127,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var incognitoSession = false
     private var fieldIncognito = false
     private var fieldNoCorrect = false
-    private var glideAlternatives: List<String> = emptyList()
     private var voicePartial = ""
     private var voiceStatus = ""
     private var voiceLevel = 0f
@@ -420,7 +419,7 @@ class LinkaKeyboardService : InputMethodService() {
         root = view
         applyRootPadding(view)
         buildInto(view)
-        // Overlay for key preview / long-press alternates / glide trail.
+        // Overlay for key preview / long-press alternates.
         // It lives INSIDE the IME window and is not focusable or clickable,
         // so it can never steal input focus (the old focusable PopupWindow
         // did exactly that and the keyboard vanished on long-press).
@@ -457,7 +456,6 @@ class LinkaKeyboardService : InputMethodService() {
         numpadLayer = false
         selecting = false
         shift = Shift.OFF
-        glideAlternatives = emptyList()
         // Field-aware behaviour (Gboard): password / no-learning fields are
         // incognito; number/phone fields open the pad; email/URL skip
         // autocorrect.
@@ -1741,7 +1739,6 @@ class LinkaKeyboardService : InputMethodService() {
      * Unified key touch handling (Gboard/MBoard behaviour):
      * - press shows a key preview bubble (in-IME overlay, never a window)
      * - hold opens alternates above the key; slide to choose, release inserts
-     * - glide across English letters decodes a word
      * - backspace deletes on press, repeats on hold, swipe-left deletes word
      * - Space: hold+drag moves cursor, quick flick switches language
      */
@@ -1751,13 +1748,9 @@ class LinkaKeyboardService : InputMethodService() {
         var spaceDragSteps = 0
         var spaceDragStepsY = 0
         var backspaceSwipeChunks = 0
-        var glidePath = StringBuilder()
-        var gliding = false
-        var glideView: View? = null
         var altViews: List<TextView> = emptyList()
         var altValues: List<String> = emptyList()
         var altIndex = 0
-        var trail: GlideTrailView? = null
 
         val longPressRunnable = Runnable {
             longPressed = true
@@ -1819,12 +1812,9 @@ class LinkaKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x; downY = event.y
                     downAt = System.currentTimeMillis()
-                    longPressed = false; gliding = false
+                    longPressed = false
                     spaceDragSteps = 0; spaceDragStepsY = 0; backspaceSwipeChunks = 0
                     swipeConsumed = false
-                    glidePath = StringBuilder()
-                    if (key.type == KeyType.CHAR && key.output.length == 1 &&
-                        key.output[0].isLetter()) glidePath.append(key.output.lowercase())
                     view.isPressed = true
                     // Haptic/sound + preview fire on touch-down, like
                     // SwiftKey/Gboard — waiting for release felt laggy.
@@ -1948,38 +1938,6 @@ class LinkaKeyboardService : InputMethodService() {
                                 swipeConsumed = true
                             }
                         }
-                    } else if (prefs.glideTyping && language == "en" &&
-                        key.type == KeyType.CHAR && !longPressed &&
-                        (kotlin.math.abs(dx) > dp(28) || kotlin.math.abs(dy) > dp(28))) {
-                        // Glide typing: track letters under the finger.
-                        if (!gliding) {
-                            gliding = true
-                            handler.removeCallbacks(longPressRunnable)
-                            hideOverlay()
-                            trail = GlideTrailView(this, palette.accent)
-                            overlay?.addView(trail, FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT))
-                        }
-                        val loc = IntArray(2); view.getLocationOnScreen(loc)
-                        val tx = loc[0] + event.x; val ty = loc[1] + event.y
-                        val overLoc = IntArray(2); overlay?.getLocationOnScreen(overLoc)
-                        trail?.addPoint(tx - overLoc[0], ty - overLoc[1])
-                        for ((kv, k) in keyViews) {
-                            if (k.type != KeyType.CHAR || k.output.length != 1 ||
-                                !k.output[0].isLetter()) continue
-                            val l = IntArray(2); kv.getLocationOnScreen(l)
-                            if (tx >= l[0] && tx < l[0] + kv.width &&
-                                ty >= l[1] && ty < l[1] + kv.height) {
-                                val letter = k.output.lowercase()
-                                if (!glidePath.endsWith(letter)) glidePath.append(letter)
-                                if (glideView !== kv) {
-                                    glideView = kv
-                                    pressEffect(kv)
-                                }
-                                break
-                            }
-                        }
                     }
                     true
                 }
@@ -2012,7 +1970,6 @@ class LinkaKeyboardService : InputMethodService() {
                                 }
                             }
                         }
-                        gliding -> finishGlide(glidePath.toString())
                         longPressed -> {
                             // PC hold-repeat already fired; consume the
                             // latched modifiers/shift once, on release.
@@ -2099,27 +2056,12 @@ class LinkaKeyboardService : InputMethodService() {
                     if (key.type == KeyType.BACKSPACE) stopBackspaceRepeat()
                     stopPcRepeat()
                     altViews = emptyList(); altValues = emptyList()
-                    trail = null
                     hideOverlay()
                     true
                 }
                 else -> true
             }
         }
-    }
-
-    private fun finishGlide(path: String) {
-        val candidates = Dictionary.glideCandidates(
-            path, if (incognito()) emptyList() else recentWords.all())
-        if (candidates.isEmpty()) return
-        val word = candidates[0]
-        val text = if (shift != Shift.OFF) word.replaceFirstChar { it.uppercaseChar() }
-            else word
-        commit("$text ")
-        if (!incognito()) recentWords.learn(word)
-        glideAlternatives = candidates.drop(1)
-        if (shift == Shift.ONCE) { shift = Shift.OFF; rebuildKeyboard() }
-        updateSuggestionsSoon()
     }
 
     private fun alternatesFor(key: KeyDef): List<String> {
@@ -2756,7 +2698,6 @@ class LinkaKeyboardService : InputMethodService() {
             onCaptureChanged()
             return
         }
-        glideAlternatives = emptyList()
         autocorrectRevert = null
         autocorrectExempt = null
         val ic = currentInputConnection ?: return
@@ -3140,23 +3081,6 @@ class LinkaKeyboardService : InputMethodService() {
                 autocorrectRevert = null
                 updateSuggestions()
             })
-        }
-        if (glideAlternatives.isNotEmpty()) {
-            for (alt in glideAlternatives) {
-                bar.addView(chip(alt) {
-                    // Replace the glide word (before the trailing space).
-                    val ic = currentInputConnection
-                    val tail = ic?.getTextBeforeCursor(64, 0)?.toString() ?: ""
-                    val m = Regex("[A-Za-z']+ $").find(tail)
-                    if (m != null) {
-                        ic?.deleteSurroundingText(m.value.length, 0)
-                        commit("$alt ")
-                    }
-                    glideAlternatives = emptyList()
-                    updateSuggestionsSoon()
-                })
-            }
-            return
         }
         if (!prefs.suggestions) return
         // Undo / Quick Paste / calculator chips come first.
@@ -6370,7 +6294,7 @@ class LinkaKeyboardService : InputMethodService() {
             .setDuration(45L)
             .withEndAction {
                 // Dip and come back on its own, so every caller
-                // (glide letters, held-key repeats, toolbar/chip
+                // (held-key repeats, toolbar/chip
                 // taps that rebuild the view) restores cleanly.
                 anchor.animate().scaleX(1f).scaleY(1f)
                     .setDuration(130L).start()
@@ -6464,28 +6388,6 @@ class LinkaKeyboardService : InputMethodService() {
         (Color.green(color) * factor).toInt().coerceIn(0, 255),
         (Color.blue(color) * factor).toInt().coerceIn(0, 255)
     )
-
-    /** Glide-typing finger trail drawn on the overlay. */
-    private class GlideTrailView(context: Context, private val color: Int) : View(context) {
-        private val points = mutableListOf<Pair<Float, Float>>()
-        private val paint = android.graphics.Paint().apply {
-            this.color = color
-            strokeWidth = 10f
-            style = android.graphics.Paint.Style.STROKE
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-            isAntiAlias = true
-            alpha = 170
-        }
-        fun addPoint(x: Float, y: Float) { points.add(x to y); invalidate() }
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            if (points.size < 2) return
-            val path = android.graphics.Path()
-            path.moveTo(points[0].first, points[0].second)
-            for ((x, y) in points.drop(1)) path.lineTo(x, y)
-            canvas.drawPath(path, paint)
-        }
-    }
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()

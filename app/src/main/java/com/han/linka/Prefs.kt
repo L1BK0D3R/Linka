@@ -89,8 +89,6 @@ class Prefs(context: Context) {
 
 
     // ---- Gboard/MBoard typing options ----
-    var glideTyping: Boolean
-        get() = sp.getBoolean("glide", true); set(v) = sp.edit().putBoolean("glide", v).apply()
     var keyPreview: Boolean
         get() = sp.getBoolean("key_preview", true); set(v) = sp.edit().putBoolean("key_preview", v).apply()
     var autoCorrect: Boolean

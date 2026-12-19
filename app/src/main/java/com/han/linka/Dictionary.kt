@@ -137,26 +137,6 @@ object Dictionary {
         return if (near.size == 1) matchCase(word, near[0]) else null
     }
 
-    /**
-     * Glide typing decode: [path] is the sequence of letters the finger
-     * crossed. Candidates share first/last letter and appear as a
-     * subsequence of the path; ranked by length closeness.
-     */
-    fun glideCandidates(path: String, recent: List<String>, limit: Int = 6): List<String> {
-        val p = path.lowercase().filter { it.isLetter() }
-        if (p.length < 2) return emptyList()
-        fun subseq(word: String): Boolean {
-            var i = 0
-            for (c in p) { if (i < word.length && word[i] == c) i++ }
-            return i == word.length
-        }
-        val pool = (recent + words).distinct()
-        return pool.filter { w ->
-            w.length >= 2 && w.first() == p.first() && w.last() == p.last() && subseq(w)
-        }.sortedWith(compareBy({ kotlin.math.abs(it.length - p.length) }, { -it.length }))
-            .take(limit)
-    }
-
     /** Spelling corrections (edit distance 1-2) for a mistyped word. */
     fun corrections(word: String, limit: Int = 3): List<String> {
         val lower = word.lowercase()
