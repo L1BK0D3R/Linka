@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /** Export/import of user data: saved text, shortcuts, learned words. */
 object Backup {
@@ -365,6 +366,167 @@ class StickerProvider : ContentProvider() {
         ParcelFileDescriptor.open(fileFor(uri), ParcelFileDescriptor.MODE_READ_ONLY)
 
     override fun getType(uri: Uri): String = "image/png"
+
+    override fun query(
+        uri: Uri, projection: Array<out String>?, selection: String?,
+        selectionArgs: Array<out String>?, sortOrder: String?
+    ): Cursor {
+        val file = fileFor(uri)
+        val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val cursor = MatrixCursor(cols)
+        cursor.addRow(cols.map { col ->
+            when (col) {
+                OpenableColumns.DISPLAY_NAME -> file.name
+                OpenableColumns.SIZE -> file.length()
+                else -> null
+            }
+        })
+        return cursor
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<out String>?): Int = 0
+}
+
+/**
+ * Copied photos, copied into Linka's own private storage.
+ *
+ * A clipboard image URI belongs to the app that copied it: the read
+ * grant does not survive storing the URI string, so thumbnails came
+ * up blank and commitContent handed the editor a URI it could not
+ * read. Copying the bytes in (once, deduped by source URI) and
+ * serving them from our own provider makes paste reliable.
+ */
+object ClipboardImages {
+    const val AUTHORITY_SUFFIX = ".clipboardimageprovider"
+    private const val MAX_BYTES = 25L * 1024 * 1024
+    private const val KEEP_FILES = 60
+
+    fun dir(context: Context): File =
+        File(context.filesDir, "clipboard_images").apply { mkdirs() }
+
+    fun isOwn(context: Context, uri: Uri): Boolean =
+        uri.authority == context.packageName + AUTHORITY_SUFFIX
+
+    fun uriFor(context: Context, file: File): Uri = Uri.Builder()
+        .scheme("content")
+        .authority(context.packageName + AUTHORITY_SUFFIX)
+        .appendPath(file.name)
+        .build()
+
+    fun mimeForFile(file: File): String = when (file.extension.lowercase()) {
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "heic" -> "image/heic"
+        "heif" -> "image/heif"
+        "avif" -> "image/avif"
+        "bmp" -> "image/bmp"
+        else -> "image/jpeg"
+    }
+
+    private fun extForMime(mime: String): String = when (mime.lowercase()) {
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "image/heic" -> "heic"
+        "image/heif" -> "heif"
+        "image/avif" -> "avif"
+        "image/bmp", "image/x-ms-bmp" -> "bmp"
+        else -> "jpg"
+    }
+
+    /**
+     * Copies [source] into private storage and returns our provider
+     * URI, or null when it cannot be read / is not an image / is too
+     * large. Re-copying the same source URI returns the same file.
+     */
+    fun copyIn(context: Context, source: Uri, mimeHint: String? = null): Uri? {
+        if (isOwn(context, source)) return source
+        return try {
+            val resolver = context.contentResolver
+            val mime = resolver.getType(source)?.lowercase()
+                ?: mimeHint?.lowercase()?.takeIf { it.startsWith("image/") && it != "image/*" }
+                ?: "image/jpeg"
+            if (!mime.startsWith("image/")) return null
+            val hash = MessageDigest.getInstance("SHA-256")
+                .digest(source.toString().toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }.take(24)
+            val file = File(dir(context), "clip-$hash.${extForMime(mime)}")
+            if (file.isFile && file.length() > 0) return uriFor(context, file)
+            val tmp = File(dir(context), file.name + ".tmp")
+            var total = 0L
+            val input = resolver.openInputStream(source) ?: return null
+            input.use { ins ->
+                FileOutputStream(tmp).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_BYTES) {
+                            tmp.delete()
+                            return null
+                        }
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            if (total == 0L) { tmp.delete(); return null }
+            // Must actually decode as an image (bounds only, cheap).
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tmp.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                tmp.delete(); return null
+            }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+            prune(context, keep = file)
+            uriFor(context, file)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun prune(context: Context, keep: File) {
+        try {
+            val files = dir(context).listFiles()
+                ?.filter { it.isFile && !it.name.endsWith(".tmp") }
+                ?.sortedByDescending { it.lastModified() } ?: return
+            files.drop(KEEP_FILES).forEach { if (it != keep) it.delete() }
+        } catch (e: Exception) { /* pruning is best-effort */ }
+    }
+
+    /** Deletes our private copy behind [uri]; no-op for foreign URIs. */
+    fun delete(context: Context, uri: Uri) {
+        if (!isOwn(context, uri)) return
+        try {
+            val safe = File(uri.lastPathSegment ?: return).name
+            File(dir(context), safe).delete()
+        } catch (e: Exception) { /* best-effort */ }
+    }
+}
+
+/** Serves copied photos to editor apps (commitContent). */
+class ClipboardImageProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    private fun fileFor(uri: Uri): File {
+        val ctx = context ?: throw SecurityException("No context")
+        val safe = File(uri.lastPathSegment ?: throw SecurityException("No file")).name
+        val file = File(ClipboardImages.dir(ctx), safe)
+        if (!file.isFile) throw SecurityException("File not found")
+        return file
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(fileFor(uri), ParcelFileDescriptor.MODE_READ_ONLY)
+
+    override fun getType(uri: Uri): String =
+        ClipboardImages.mimeForFile(fileFor(uri))
 
     override fun query(
         uri: Uri, projection: Array<out String>?, selection: String?,

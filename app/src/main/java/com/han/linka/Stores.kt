@@ -43,9 +43,14 @@ class ClipboardStore(context: Context) {
         save(next.take(MAX_ENTRIES))
     }
 
+    /** Adds/moves an image entry to the top, keeping its pin state. */
     fun addImage(uri: String) {
-        if (all().any { it.imageUri == uri }) return
-        save((listOf(ClipEntry("", false, System.currentTimeMillis(), uri)) + all()).take(MAX_ENTRIES))
+        val existing = all()
+        val wasPinned = existing.firstOrNull { it.imageUri == uri }?.pinned ?: false
+        val next = ArrayList<ClipEntry>()
+        next.add(ClipEntry("", wasPinned, System.currentTimeMillis(), uri))
+        next.addAll(existing.filter { it.imageUri != uri })
+        save(next.take(MAX_ENTRIES))
     }
 
     fun togglePin(text: String) {

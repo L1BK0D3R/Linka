@@ -239,6 +239,10 @@ class LinkaKeyboardService : InputMethodService() {
     private var numpadMyanmar = false
     private var quickPasteText: String? = null
     private var quickPasteAt = 0L
+    // Freshly copied photo: "Paste photo" chip in the strip (v1.82).
+    private var quickPasteImageUri: String? = null
+    private var quickPasteImageAt = 0L
+    private val clipThumbCache = HashMap<String, android.graphics.Bitmap?>()
     private var undoInsert: String? = null
     private var selecting = false
     private var tts: TextToSpeech? = null
@@ -3082,6 +3086,14 @@ class LinkaKeyboardService : InputMethodService() {
                 updateSuggestions()
             })
         }
+        // Paste-photo chip: a photo was just copied — one tap pastes
+        // it here via commitContent, no need to open Clipboard.
+        val quickImage = quickPasteImageUri
+        if (quickImage != null && prefs.quickPaste &&
+            System.currentTimeMillis() - quickPasteImageAt < 300_000
+        ) {
+            bar.addView(pastePhotoChip(quickImage))
+        }
         if (!prefs.suggestions) return
         // Undo / Quick Paste / calculator chips come first.
         undoInsert?.let { inserted ->
@@ -3299,12 +3311,35 @@ class LinkaKeyboardService : InputMethodService() {
                     ?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
                 if (sensitive) return
             }
-            // Image clipboard (Gboard): keep the URI, insert via commitContent.
-            val uri = clip.getItemAt(0).uri
-            if (uri != null && clip.description.hasMimeType("image/*")) {
-                if (uri.toString() == clipboardStore.suppressedImage()) return
+            // Copied photo (Gboard-style paste): find the image item
+            // (not always item 0) and copy the bytes into Linka's own
+            // storage — the source app's URI grant does not survive
+            // storing the URI, which left blank thumbnails and
+            // editors unable to read the photo on commitContent.
+            val imageUri = (0 until clip.itemCount).firstNotNullOfOrNull { i ->
+                val u = clip.getItemAt(i).uri ?: return@firstNotNullOfOrNull null
+                val type = try { contentResolver.getType(u) } catch (e: Exception) { null }
+                if (clip.description.hasMimeType("image/*") ||
+                    type?.startsWith("image/") == true) u else null
+            }
+            if (imageUri != null) {
+                if (imageUri.toString() == clipboardStore.suppressedImage()) return
+                val hint = (0 until clip.description.mimeTypeCount)
+                    .map { clip.description.getMimeType(it) }
+                    .firstOrNull { it.startsWith("image/") }
+                val local = ClipboardImages.copyIn(this, imageUri, hint)
+                    ?: imageUri
+                if (local.toString() == clipboardStore.suppressedImage()) return
                 clipboardStore.clearSuppression()
-                clipboardStore.addImage(uri.toString())
+                val wasTop = clipboardStore.all().firstOrNull()?.imageUri ==
+                    local.toString()
+                clipboardStore.addImage(local.toString())
+                if (!wasTop && prefs.quickPaste) {
+                    quickPasteImageUri = local.toString()
+                    quickPasteImageAt = System.currentTimeMillis()
+                    quickPasteText = null
+                    updateSuggestionsSoon()
+                }
                 return
             }
             val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
@@ -3431,7 +3466,7 @@ class LinkaKeyboardService : InputMethodService() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (entries.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "Copied text will appear here. Tap an entry to paste it."
+                text = "Copied text and photos will appear here. Tap an entry to paste it."
                 textSize = 14f
                 setTextColor(palette.mutedText)
                 setPadding(dp(12), dp(16), dp(12), dp(16))
@@ -3449,14 +3484,21 @@ class LinkaKeyboardService : InputMethodService() {
             }
             if (entry.imageUri != null) {
                 row.addView(android.widget.ImageView(this).apply {
-                    setImageURI(Uri.parse(entry.imageUri))
+                    // Sampled thumbnail: setImageURI decoded the full
+                    // photo (slow / OOM-prone) and blanked on URIs
+                    // whose grant had expired.
+                    val thumb = clipboardThumb(entry.imageUri, dp(56))
+                    if (thumb != null) setImageBitmap(thumb)
+                    else setImageURI(Uri.parse(entry.imageUri))
                     scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    background = rounded(palette.specialKeyBackground, 8)
+                    clipToOutline = true
                     layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
                     attachPressEffect(this)
                     setOnClickListener { feedback(); insertClipboardImage(entry.imageUri) }
                 })
                 row.addView(TextView(this).apply {
-                    text = "Image — tap to insert"
+                    text = "Photo — tap to paste"
                     textSize = 14f
                     setTextColor(palette.keyText)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -3501,6 +3543,13 @@ class LinkaKeyboardService : InputMethodService() {
                     if (quickPasteText?.trim() == entry.text) quickPasteText = null
                 }
                 clipboardStore.removeEntry(entry)
+                entry.imageUri?.let {
+                    if (clipboardStore.all().none { e -> e.imageUri == it }) {
+                        ClipboardImages.delete(this, Uri.parse(it))
+                        clipThumbCache.remove(it)
+                    }
+                    if (quickPasteImageUri == it) quickPasteImageUri = null
+                }
                 showPanel(Panel.CLIPBOARD)
             })
             list.addView(row)
@@ -3573,27 +3622,113 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun insertClipboardImage(uriString: String) {
-        val ic = currentInputConnection ?: return
-        val info = currentInputEditorInfo
-        val mimeTypes = info?.contentMimeTypes ?: emptyArray()
-        val supported = mimeTypes.any { it.startsWith("image/") || it == "*/*" }
-        if (!supported) {
-            Toast.makeText(this, "This app does not accept images here", Toast.LENGTH_SHORT).show()
-            return
+    /** Sampled thumbnail for a clipboard photo (cached, max ~112px). */
+    private fun clipboardThumb(uriString: String, sizePx: Int): android.graphics.Bitmap? {
+        clipThumbCache[uriString]?.let { return it }
+        val bmp = try {
+            val uri = Uri.parse(uriString)
+            val bounds = android.graphics.BitmapFactory.Options()
+                .apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+            }
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= sizePx &&
+                bounds.outHeight / (sample * 2) >= sizePx) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options()
+                .apply { inSampleSize = sample }
+            contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, opts)
+            }
+        } catch (e: Exception) { null }
+        if (clipThumbCache.size > 24) clipThumbCache.clear()
+        clipThumbCache[uriString] = bmp
+        return bmp
+    }
+
+    /** Strip chip: thumbnail + "Paste photo", tap pastes the copy. */
+    private fun pastePhotoChip(uriString: String): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(palette.specialKeyBackground, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(toolbarStripHeightDp() - 10)
+            ).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
+            setPadding(dp(4), dp(3), dp(12), dp(3))
+            addView(android.widget.ImageView(this@LinkaKeyboardService).apply {
+                val thumb = clipboardThumb(uriString, dp(28))
+                if (thumb != null) setImageBitmap(thumb)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = rounded(palette.keyBackground, 8)
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(28), dp(toolbarStripHeightDp() - 16))
+            })
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = "Paste photo"
+                textSize = 13.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.keyText)
+                setPadding(dp(8), 0, 0, 0)
+            })
+            attachPressEffect(this)
+            setOnClickListener {
+                feedback()
+                if (insertClipboardImage(uriString)) {
+                    quickPasteImageUri = null
+                    updateSuggestionsSoon()
+                }
+            }
         }
-        val content = InputContentInfo(
-            Uri.parse(uriString),
-            ClipDescription("image", arrayOf("image/*")),
-            null
-        )
-        val flags = if (Build.VERSION.SDK_INT >= 25)
-            android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
-            else 0
-        if (ic.commitContent(content, flags, null)) {
-            showPanel(Panel.KEYBOARD)
-        } else {
-            Toast.makeText(this, "Could not insert image", Toast.LENGTH_SHORT).show()
+
+    /**
+     * Pastes a copied photo into the editor via commitContent.
+     * Returns true when the editor accepted it. Editors that do not
+     * accept rich content get the photo on the system clipboard
+     * instead, so a long-press Paste still works there.
+     */
+    private fun insertClipboardImage(uriString: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        // Old history entries hold foreign URIs; copy in first so the
+        // editor receives a URI we can actually grant read access to.
+        val uri = ClipboardImages.copyIn(this, Uri.parse(uriString))
+            ?: Uri.parse(uriString)
+        val mime = try { contentResolver.getType(uri) } catch (e: Exception) { null }
+            ?: "image/jpeg"
+        val mimeTypes = currentInputEditorInfo?.contentMimeTypes ?: emptyArray()
+        val supported = mimeTypes.any {
+            it == "*/*" || it == "image/*" || it.equals(mime, ignoreCase = true)
+        }
+        if (supported) {
+            try {
+                currentInputEditorInfo?.packageName?.let { pkg ->
+                    grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } catch (e: Exception) { /* flag below still grants */ }
+            val content = InputContentInfo(
+                uri, ClipDescription("Photo", arrayOf(mime)), null)
+            val flags = if (Build.VERSION.SDK_INT >= 25)
+                android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+                else 0
+            if (ic.commitContent(content, flags, null)) {
+                if (panel != Panel.KEYBOARD) showPanel(Panel.KEYBOARD)
+                return true
+            }
+        }
+        // Fallback: put the photo itself on the system clipboard.
+        return try {
+            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                ClipData.newUri(contentResolver, "Photo", uri))
+            Toast.makeText(this,
+                "Photo copied — long-press the field and tap Paste",
+                Toast.LENGTH_LONG).show()
+            if (panel != Panel.KEYBOARD) showPanel(Panel.KEYBOARD)
+            true
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not paste photo", Toast.LENGTH_SHORT).show()
+            false
         }
     }
 
