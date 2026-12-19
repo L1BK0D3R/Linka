@@ -35,6 +35,12 @@ import android.widget.Toast
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    // In-app update state (kept across buildUi() rebuilds on resume).
+    private var updateStatus: String? = null
+    private var updateRelease: Updater.Release? = null
+    private var updateBusy = false
+    private var downloadedApk: java.io.File? = null
+    private var updateStatusView: TextView? = null
     private var dark = false
     private var bg = 0
     private var card = 0
@@ -48,6 +54,12 @@ class SettingsActivity : Activity() {
         prefs = Prefs(this)
         buildUi()
         maybeRequestMic()
+        // Quiet auto-check at most every 6 hours; result shows in the
+        // App update card. Failures (e.g. private repo, no token) stay
+        // in the card only, no toast.
+        if (System.currentTimeMillis() - prefs.lastUpdateCheck > 6 * 3600_000L) {
+            checkForUpdate(manual = false)
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -127,6 +139,8 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(36))
         }
         content.addView(setupCard())
+        content.addView(sectionLabel("App update"))
+        content.addView(updateCard())
         content.addView(sectionLabel("Appearance"))
         content.addView(appearanceCard())
         content.addView(sectionLabel("Typing"))
@@ -226,6 +240,145 @@ class SettingsActivity : Activity() {
                 setTextColor(prefs.accent)
             })
         }
+
+    private fun updateCard(): View = cardView {
+        val (versionName, versionCode) = Updater.installedVersion(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(rowLabel("Version $versionName"))
+            addView(body(
+                "Updates come from GitHub Releases (L1BK0D3R/Linka). " +
+                    "The repo is private, so checking needs a GitHub " +
+                    "token below — fine-grained, Contents read-only, " +
+                    "this repo only — or make the repo public. " +
+                    "The token stays on this device."
+            ))
+            val status = body(updateStatus ?: "Not checked yet.")
+                .apply { setPadding(0, dp(8), 0, 0) }
+            updateStatusView = status
+            addView(status)
+
+            val release = updateRelease
+            val apk = downloadedApk
+            when {
+                updateBusy -> addView(primaryButton("Working…") {}
+                    .apply { layoutParams = matchWrap(top = 10); isEnabled = false })
+                apk != null && apk.isFile -> {
+                    addView(primaryButton(
+                        if (Updater.canInstall(this@SettingsActivity))
+                            "Install update" else "Allow install, then update"
+                    ) {
+                        if (Updater.canInstall(this@SettingsActivity)) {
+                            Updater.install(this@SettingsActivity, apk)
+                        } else {
+                            toast("Allow installs from this app, then tap Install again")
+                            Updater.requestInstallPermission(this@SettingsActivity)
+                        }
+                    }.apply { layoutParams = matchWrap(top = 10) })
+                }
+                release != null && release.newerThanInstalled -> {
+                    addView(primaryButton(
+                        "Download & install ${release.tag}" +
+                            if (release.assetSize > 0)
+                                " (${release.assetSize / 1024 / 1024} MB)" else ""
+                    ) { downloadUpdate(release) }
+                        .apply { layoutParams = matchWrap(top = 10) })
+                }
+                else -> addView(primaryButton("Check for update") {
+                    checkForUpdate(manual = true)
+                }.apply { layoutParams = matchWrap(top = 10) })
+            }
+            if (release != null && release.newerThanInstalled && apk == null) {
+                addView(secondaryButton("Check again") {
+                    checkForUpdate(manual = true)
+                }.apply { layoutParams = matchWrap(top = 8) })
+            }
+
+            addView(fieldLabel("GitHub token (private repo only)")
+                .apply { setPadding(0, dp(16), 0, dp(6)) })
+            val tokenField = inputField("github_pat_…").apply {
+                setText(prefs.githubToken)
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            addView(tokenField)
+            addView(secondaryButton("Save token") {
+                prefs.githubToken = tokenField.text.toString()
+                toast(if (prefs.githubToken.isBlank()) "Token cleared"
+                      else "Token saved on this device")
+                checkForUpdate(manual = true)
+            }.apply { layoutParams = matchWrap(top = 8) })
+        })
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (updateBusy) return
+        updateBusy = true
+        if (manual) {
+            updateStatus = "Checking GitHub Releases…"
+            buildUi()
+        }
+        Thread {
+            try {
+                val release = Updater.checkLatest(this, prefs.githubToken)
+                prefs.lastUpdateCheck = System.currentTimeMillis()
+                runOnUiThread {
+                    updateBusy = false
+                    updateRelease = release
+                    updateStatus = if (release.newerThanInstalled)
+                        "Update available: ${release.name} (${release.tag})"
+                    else
+                        "You are up to date (latest release ${release.tag})."
+                    if (manual && release.newerThanInstalled)
+                        toast("Update available: ${release.tag}")
+                    buildUi()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    updateBusy = false
+                    updateStatus = e.message ?: "Update check failed"
+                    buildUi()
+                }
+            }
+        }.start()
+    }
+
+    private fun downloadUpdate(release: Updater.Release) {
+        if (updateBusy) return
+        updateBusy = true
+        updateStatus = "Downloading ${release.tag}… 0%"
+        buildUi()
+        Thread {
+            try {
+                val apk = Updater.download(this, release, prefs.githubToken) { pct ->
+                    runOnUiThread {
+                        updateStatus = "Downloading ${release.tag}… $pct%"
+                        updateStatusView?.text = updateStatus
+                    }
+                }
+                runOnUiThread {
+                    updateBusy = false
+                    downloadedApk = apk
+                    updateStatus = "Downloaded and verified ${release.tag}. " +
+                        "Tap Install update."
+                    buildUi()
+                    if (Updater.canInstall(this)) {
+                        Updater.install(this, apk)
+                    } else {
+                        toast("Allow installs from this app, then tap Install")
+                        Updater.requestInstallPermission(this)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    updateBusy = false
+                    updateStatus = e.message ?: "Download failed"
+                    buildUi()
+                }
+            }
+        }.start()
+    }
 
     private fun appearanceCard(): View = cardView {
         // Theme segmented control
@@ -600,7 +753,7 @@ class SettingsActivity : Activity() {
                 text = "Your typing stays on your device. Keystrokes, " +
                     "learned words, and clipboard history are processed " +
                     "locally and are never sent to external servers unless " +
-                    "AI features are explicitly triggered. Clipboard " +
+                    "AI features are explicitly triggered. Update check contacts GitHub only when you open Settings or tap Check. Clipboard " +
                     "entries flagged sensitive by other apps are not stored."
                 textSize = 14.5f
                 setLineSpacing(0f, 1.25f)

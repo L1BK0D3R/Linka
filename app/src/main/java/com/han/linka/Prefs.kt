@@ -107,6 +107,21 @@ class Prefs(context: Context) {
     var pcFunctionRow: Boolean
         get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
 
+    /**
+     * Optional GitHub token for in-app update from the private repo's
+     * Releases (fine-grained, Contents read-only, this repo only).
+     * Stored only in private SharedPreferences, like the Gemini key;
+     * never embedded in the APK. Not needed if the repo is public.
+     */
+    var githubToken: String
+        get() = sp.getString("github_token", "") ?: ""
+        set(v) = sp.edit().putString("github_token", v.trim()).apply()
+
+    /** Epoch ms of the last update check (auto-check throttle). */
+    var lastUpdateCheck: Long
+        get() = sp.getLong("last_update_check", 0L)
+        set(v) = sp.edit().putLong("last_update_check", v).apply()
+
     /** Last used language/layout: "en", "my", or "pc" (computer). */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"

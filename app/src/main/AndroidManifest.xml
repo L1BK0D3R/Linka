@@ -9,6 +9,9 @@
          with a rationale, and the keyboard works fully without it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- No POST_NOTIFICATIONS: Linka shows no notifications. -->
+    <!-- In-app update: install the APK downloaded from GitHub Releases.
+         Android still asks the user to allow installs from this app. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -27,6 +30,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Serves the downloaded update APK to the system installer. -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="com.han.linka.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".LinkaKeyboardService"

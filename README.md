@@ -133,6 +133,16 @@ Download **Linka.apk** directly from the repo's Releases page and install —
 no unzip needed. (The Actions artifact is still there, but artifacts always
 download as a .zip.)
 
+### In-app update
+
+Settings -> **App update** checks GitHub Releases, downloads the APK,
+verifies package/version/signing certificate, and opens the system
+installer. The repo is **private**, so GitHub returns 404 without auth:
+paste a fine-grained token (Contents read-only, this repo only) in the
+App update card — it stays in private storage on the device and is never
+embedded in the APK — or make the repo public, then no token is needed.
+Android also asks once to allow installs from this app.
+
 ### Signing (why updates install over the old version)
 
 All builds sign with one dedicated keystore committed as base64 text in
