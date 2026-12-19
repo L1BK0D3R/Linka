@@ -253,6 +253,7 @@ class LinkaKeyboardService : InputMethodService() {
     // re-inflating on every strip rebuild.
     private var inlineViews: List<View> = emptyList()
     private var inlineInflatedFor = -1
+    private var inlineShownLoggedFor = -1
     private var inlineResponseAtMs = 0L
     private var aiSourceText = ""
     private var aiHadSelection = false
@@ -630,15 +631,28 @@ class LinkaKeyboardService : InputMethodService() {
         val generation = inlineGeneration
         val views = arrayOfNulls<View>(inlineSuggestions.size)
         inlineSuggestions.forEachIndexed { index, suggestion ->
+            // The inflated chip is a SurfaceControlViewHost surface:
+            // it has NO intrinsic size, so WRAP_CONTENT width
+            // measures 0px and the chip is added but invisible
+            // (log showed "chip inflated 2/2", strip stayed empty).
+            // Inflate and lay out at an exact width instead —
+            // pinned icon chip narrow, credential chips wide
+            // enough for title+subtitle, strip scrolls for more.
+            val chipWidth = if (suggestion.info.isPinned) dp(72)
+                else minOf(dp(280),
+                    (resources.displayMetrics.widthPixels * 0.62f).toInt())
             try {
                 suggestion.inflate(
                     this,
-                    Size(resources.displayMetrics.widthPixels, dp(40)),
+                    Size(chipWidth, dp(40)),
                     mainExecutor
                 ) { view ->
                     if (generation != inlineGeneration) return@inflate
+                    view.visibility = View.VISIBLE
+                    view.minimumWidth = chipWidth
+                    view.minimumHeight = dp(40)
                     view.layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
+                        chipWidth, dp(40)
                     ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
                     views[index] = view
                     inlineViews = views.filterNotNull()
@@ -2630,10 +2644,35 @@ class LinkaKeyboardService : InputMethodService() {
         // contents stay opaque to the keyboard.
         if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
             inflateInlineChips()
+            bar.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT)
             for (view in inlineViews) {
                 (view.parent as? ViewGroup)?.removeView(view)
+                view.visibility = View.VISIBLE
+                val lp = view.layoutParams
+                if (lp == null || lp.width <= 0 || lp.height <= 0) {
+                    view.layoutParams = LinearLayout.LayoutParams(
+                        dp(240), dp(40)
+                    ).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                }
                 bar.addView(view)
             }
+            if (inlineViews.isNotEmpty() &&
+                inlineShownLoggedFor != inlineGeneration) {
+                val gen = inlineGeneration
+                val first = inlineViews.first()
+                first.post {
+                    if (inlineShownLoggedFor != gen) {
+                        inlineShownLoggedFor = gen
+                        noteAutofillEvent(
+                            "chip shown " + first.width + "x" +
+                                first.height + "px attached=" +
+                                first.isAttachedToWindow)
+                    }
+                }
+            }
+            bar.requestLayout()
             if (inlineViews.isEmpty()) {
                 bar.addView(TextView(this).apply {
                     text = "🔐 Autofill…"

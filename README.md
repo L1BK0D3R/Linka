@@ -9,6 +9,19 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.43)
+
+- **Autofill chips actually render (v1.43)** — Han's log proved the
+  flow worked end to end ("response: 2 chip(s)", "chip inflated
+  2/2") yet the strip stayed empty. Root cause: the inflated inline
+  chip is a SurfaceControlViewHost surface with no intrinsic size,
+  and it was laid out with `WRAP_CONTENT` width, so it measured 0px
+  wide — added to the strip but invisible. Chips are now inflated
+  and laid out at an exact width (pinned icon chip 72dp, credential
+  chips up to 280dp / 62% of screen, strip scrolls), forced
+  VISIBLE with minimum size, and the autofill log now records the
+  measured "chip shown WxHpx attached=…" once per response.
+
 ## Features (v1.42)
 
 - **Backspace reverts autocorrect (v1.42)** — pressing Backspace
