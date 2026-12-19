@@ -9,6 +9,14 @@
     <!-- Only for the 🎤 voice button; requested at runtime from Settings
          with a rationale, and the keyboard works fully without it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Photos: paste copied photos / make stickers from gallery images.
+         Requested at runtime from Settings → Permissions; keyboard works
+         fully without it. Android 13+ uses READ_MEDIA_IMAGES (14+ may
+         grant selected-photos-only), older versions storage. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <!-- No POST_NOTIFICATIONS: Linka shows no notifications. -->
     <!-- In-app update: install the APK downloaded from GitHub Releases.
          Android still asks the user to allow installs from this app. -->

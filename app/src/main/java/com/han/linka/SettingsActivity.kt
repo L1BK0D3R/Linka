@@ -171,6 +171,12 @@ class SettingsActivity : Activity() {
                   else "Microphone permission denied — voice input stays off")
             buildUi()
         }
+        if (requestCode == REQ_PHOTOS) {
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            toast(if (granted) "Photos permission granted"
+                  else "Photos permission denied — photo paste still works from clipboard")
+            buildUi()
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -282,10 +288,13 @@ class SettingsActivity : Activity() {
                     "${ShortcutStore(this).all().size} shortcuts",
                 "saved text replies address links bookmark shortcuts expand abbreviation omw") { listOf(savedTextCard(), shortcutsCard()) },
             Page("Permissions", Icon.LOCK,
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED) "Microphone granted"
-                else "Microphone not granted",
-                "microphone mic permission internet vibration"
+                listOf(
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED) "Microphone ✓"
+                    else "Microphone ✗",
+                    if (photosGranted()) "Photos ✓" else "Photos ✗"
+                ).joinToString(" • "),
+                "microphone mic photos photo gallery storage permission internet vibration"
             ) { listOf(permissionsCard()) },
             Page("App update", Icon.REFRESH, Updater.installedDisplay(this),
                 "update version github release download install token"
@@ -1509,6 +1518,28 @@ class SettingsActivity : Activity() {
             })
         })
         addView(dividerView())
+        val photosOk = photosGranted()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(rowLabel("Photos"))
+                addView(body("For pasting copied photos and making " +
+                    "stickers from gallery images."))
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = if (photosOk) "Done" else "Grant ›"
+                textSize = 14f
+                setTextColor(primary)
+                setPadding(dp(12), dp(8), 0, dp(8))
+                if (!photosOk) setOnClickListener { requestPhotos() }
+            })
+        })
+        addView(dividerView())
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(10), dp(16), dp(14))
             addView(body("Internet (AI panel only) and vibration " +
@@ -1942,6 +1973,56 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun photoPermissions(): Array<String> =
+        if (android.os.Build.VERSION.SDK_INT >= 34) arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        else if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    private fun photosGranted(): Boolean = photoPermissions().any {
+        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestPhotos() {
+        val perms = photoPermissions()
+        val askedBefore = getSharedPreferences("linka", MODE_PRIVATE)
+            .getBoolean("photos_asked", false)
+        if (askedBefore && !photosGranted() &&
+            perms.none { shouldShowRequestPermissionRationale(it) }
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("Photos permission")
+                .setMessage("Photos is blocked for this app. Open Android " +
+                    "app settings and allow Photos, then come back.")
+                .setPositiveButton("Open app settings") { _, _ ->
+                    startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+            return
+        }
+        getSharedPreferences("linka", MODE_PRIVATE).edit()
+            .putBoolean("photos_asked", true).apply()
+        if (perms.any { shouldShowRequestPermissionRationale(it) }) {
+            AlertDialog.Builder(this)
+                .setTitle("Photos permission")
+                .setMessage("Photos access is used only for pasting copied " +
+                    "photos and making stickers from gallery images. " +
+                    "Nothing is uploaded.")
+                .setPositiveButton("Continue") { _, _ ->
+                    requestPermissions(perms, REQ_PHOTOS)
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        } else {
+            requestPermissions(perms, REQ_PHOTOS)
+        }
+    }
+
     // ------------------------------------------------------------- helpers
     /** M3 card: surface-container fill, extra-large (28dp) shape,
      *  hairline outline-variant stroke, no shadow. */
@@ -2189,6 +2270,7 @@ class SettingsActivity : Activity() {
         private const val REQ_STICKER = 4
         private const val REQ_EXT_IMPORT = 5
         private const val REQ_EXT_SAMPLE = 6
+        private const val REQ_PHOTOS = 7
     }
 }
 
