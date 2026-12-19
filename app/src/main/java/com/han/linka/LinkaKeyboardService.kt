@@ -114,6 +114,8 @@ class LinkaKeyboardService : InputMethodService() {
     private lateinit var recentWords: RecentWords
     private lateinit var savedStore: SavedTextStore
     private lateinit var palette: Palette
+    /** Words from enabled dictionary extensions (refreshed on show). */
+    private var extWords: List<String> = emptyList()
 
     private var root: LinearLayout? = null
     private var overlay: FrameLayout? = null
@@ -846,6 +848,8 @@ class LinkaKeyboardService : InputMethodService() {
     /** Rebuilds toolbar + current panel (theme/prefs may have changed). */
     private fun refresh() {
         val view = root ?: return
+        extWords = try { ExtensionStore.dictionaryWords(this) }
+            catch (e: Exception) { emptyList() }
         palette = Palette.of(prefs, this)
         view.setBackgroundColor(palette.background)
         applyRootPadding(view)
@@ -1421,7 +1425,9 @@ class LinkaKeyboardService : InputMethodService() {
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols()
         language == "my" -> Layouts.myanmar(shift != Shift.OFF, prefs.numberRow)
-        else -> Layouts.english(shift != Shift.OFF, prefs.numberRow)
+        else -> (try { ExtensionStore.activeLayout(this, shift != Shift.OFF) }
+            catch (e: Exception) { null })
+            ?: Layouts.english(shift != Shift.OFF, prefs.numberRow)
     }
 
     private fun buildKeyboard(heightDp: Int = panelHeightDp()): View {
@@ -2382,7 +2388,7 @@ class LinkaKeyboardService : InputMethodService() {
         val exempt = autocorrectExempt == word && word.isNotEmpty()
         if (exempt) autocorrectExempt = null
         if (!exempt && prefs.autoCorrect && language == "en" && !fieldNoCorrect && word.isNotEmpty()) {
-            val fixed = Dictionary.autoCorrect(word, recentWords.all())
+            val fixed = Dictionary.autoCorrect(word, recentWords.all(), extWords)
             if (fixed != null && fixed != word) {
                 ic.deleteSurroundingText(word.length, 0)
                 commit(fixed)
@@ -3019,7 +3025,7 @@ class LinkaKeyboardService : InputMethodService() {
                 else Dictionary.nextWord(prev, bigrams.nextFor(prev))
             }
             language == "my" -> Dictionary.suggestMyanmar(prefix, recentWords.all())
-            else -> Dictionary.suggest(prefix, recentWords.all())
+            else -> Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
         }
         if (suggestions.isEmpty() && bar.childCount == 0) return
         // Gboard strip: three fixed slots, best suggestion BOLD in the
@@ -3028,7 +3034,7 @@ class LinkaKeyboardService : InputMethodService() {
         // any slot to insert it (SwiftKey-style accept).
         val correction = if (prefs.autoCorrect && language == "en" &&
             !fieldNoCorrect && prefix.isNotEmpty()) {
-            Dictionary.autoCorrect(prefix, recentWords.all())
+            Dictionary.autoCorrect(prefix, recentWords.all(), extWords)
         } else null
         val center = correction ?: suggestions.firstOrNull()
         val sides = suggestions.filter { it != center }
@@ -3503,72 +3509,143 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------ text editing
     private fun buildEditPanel(): View {
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("Text editing", Icon.EDIT, null) {})
-        fun editRow(vararg buttons: Pair<String, () -> Unit>): View {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((label, action) in buttons) {
-                row.addView(TextView(this).apply {
-                    text = label
-                    textSize = 15f
-                    gravity = Gravity.CENTER
-                    setTextColor(palette.keyText)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    background = keyBackground(palette.keyBackground, 12)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                        .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
-                    attachPressEffect(this)
-                    setOnClickListener { feedback(); action() }
-                })
-            }
-            return row
+        // Professional grouped layout (Han polish): fills the panel
+        // height exactly (weighted rows, no clipping), cursor cluster
+        // first, then clipboard / navigation / history groups with
+        // clear primary + active states. No duplicate "Keys" button —
+        // the header close already returns to the keyboard.
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT)
+            setPadding(dp(8), 0, dp(8), dp(8))
         }
-        container.addView(editRow(
-            "«" to { moveWord(-1) },
-            "‹" to { moveCursor(-1) },
-            (if (selecting) "Select ✓" else "Select") to {
+        container.addView(panelHeader("Text editing", Icon.EDIT, null) {})
+
+        fun editButton(
+            label: String, weight: Float = 1f, textSizeSp: Float = 14f,
+            primary: Boolean = false, active: Boolean = false,
+            repeat: Boolean = false, description: String = label,
+            action: () -> Unit
+        ): View = TextView(this).apply {
+            text = label
+            textSize = textSizeSp
+            gravity = Gravity.CENTER
+            contentDescription = description
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(when {
+                primary -> palette.onAccent
+                active -> palette.onAccentContainer
+                else -> palette.keyText
+            })
+            background = keyBackground(when {
+                primary -> palette.accent
+                active -> palette.accentContainer
+                else -> palette.keyBackground
+            }, 12)
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, weight)
+                .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            if (repeat) {
+                // Hold to repeat (cursor arrows): act on touch-down,
+                // then repeat after a short delay until release.
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                lateinit var tick: Runnable
+                tick = Runnable { action(); handler.postDelayed(tick, 55) }
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            pressEffect(v); feedback(); action()
+                            handler.postDelayed(tick, 380); true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            handler.removeCallbacks(tick); true
+                        }
+                        else -> true
+                    }
+                }
+            } else {
+                attachPressEffect(this)
+                setOnClickListener { feedback(); action() }
+            }
+        }
+
+        fun editRow(weight: Float, vararg buttons: View): View =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, weight)
+                buttons.forEach { addView(it) }
+            }
+
+        // Cursor cluster: word / char steps around the Select toggle.
+        container.addView(editRow(1.15f,
+            editButton("«", textSizeSp = 20f, repeat = true,
+                description = "Previous word") { moveWord(-1) },
+            editButton("‹", textSizeSp = 22f, repeat = true,
+                description = "Cursor left") { moveCursor(-1) },
+            editButton(if (selecting) "Select ✓" else "Select",
+                weight = 1.7f, active = selecting,
+                description = "Toggle text selection") {
                 selecting = !selecting
                 showPanel(Panel.EDIT)
             },
-            "›" to { moveCursor(1) },
-            "»" to { moveWord(1) }
+            editButton("›", textSizeSp = 22f, repeat = true,
+                description = "Cursor right") { moveCursor(1) },
+            editButton("»", textSizeSp = 20f, repeat = true,
+                description = "Next word") { moveWord(1) }
         ))
-        container.addView(editRow(
-            "Select all" to {
-                currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
+        // Clipboard group; Paste is the primary action.
+        container.addView(editRow(1f,
+            editButton("Select all") {
+                currentInputConnection
+                    ?.performContextMenuAction(android.R.id.selectAll)
             },
-            "Copy" to {
-                currentInputConnection?.performContextMenuAction(android.R.id.copy)
+            editButton("Copy") {
+                currentInputConnection
+                    ?.performContextMenuAction(android.R.id.copy)
             },
-            "Cut" to {
-                currentInputConnection?.performContextMenuAction(android.R.id.cut)
+            editButton("Cut") {
+                currentInputConnection
+                    ?.performContextMenuAction(android.R.id.cut)
                 selecting = false
             },
-            "Paste" to {
-                currentInputConnection?.performContextMenuAction(android.R.id.paste)
+            editButton("Paste", primary = true) {
+                currentInputConnection
+                    ?.performContextMenuAction(android.R.id.paste)
                 selecting = false
             }
         ))
-        container.addView(editRow(
-            "Select word" to { selectCurrentWord() },
-            "Home" to { sendKey(KeyEvent.KEYCODE_MOVE_HOME) },
-            "End" to { sendKey(KeyEvent.KEYCODE_MOVE_END) },
-            "PgUp" to { sendKey(KeyEvent.KEYCODE_PAGE_UP) },
-            "PgDn" to { sendKey(KeyEvent.KEYCODE_PAGE_DOWN) }
+        // Navigation group.
+        container.addView(editRow(1f,
+            editButton("Word", description = "Select current word") {
+                selectCurrentWord()
+            },
+            editButton("Home") { sendKey(KeyEvent.KEYCODE_MOVE_HOME) },
+            editButton("End") { sendKey(KeyEvent.KEYCODE_MOVE_END) },
+            editButton("PgUp", description = "Page up") {
+                sendKey(KeyEvent.KEYCODE_PAGE_UP)
+            },
+            editButton("PgDn", description = "Page down") {
+                sendKey(KeyEvent.KEYCODE_PAGE_DOWN)
+            }
         ))
-        container.addView(editRow(
-            "Undo" to { sendCtrlKey(KeyEvent.KEYCODE_Z) },
-            "Redo" to { sendCtrlKey(KeyEvent.KEYCODE_Y) },
-            "Delete" to { deleteOne() },
-            "Keys" to { showPanel(Panel.KEYBOARD) }
+        // History group + quiet tip filling the remaining space.
+        container.addView(editRow(1f,
+            editButton("Undo") { sendCtrlKey(KeyEvent.KEYCODE_Z) },
+            editButton("Redo") { sendCtrlKey(KeyEvent.KEYCODE_Y) },
+            editButton("Delete", repeat = true) { deleteOne() },
+            TextView(this).apply {
+                text = "Hold Space + drag\nto move the cursor"
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setTextColor(palette.mutedText)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 2f)
+                    .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            }
         ))
-        container.addView(TextView(this).apply {
-            text = "Tip: hold Space and drag to move the cursor. " +
-                "Select + arrows highlights text."
-            textSize = 13f
-            setTextColor(palette.mutedText)
-            setPadding(dp(10), dp(8), dp(10), dp(4))
-        })
         return container
     }
 

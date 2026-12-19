@@ -40,12 +40,21 @@ object Dictionary {
      * Up to [limit] completions for [prefix]. Recent words win; matching is
      * case-insensitive and the typed capitalization is preserved.
      */
-    fun suggest(prefix: String, recent: List<String>, limit: Int = 6): List<String> {
+    fun suggest(prefix: String, recent: List<String>, limit: Int = 6,
+                extra: List<String> = emptyList()): List<String> {
         if (prefix.isEmpty()) return recent.take(limit)
         val lower = prefix.lowercase()
         val out = LinkedHashSet<String>()
         for (w in recent) {
             if (w.lowercase().startsWith(lower) && !w.equals(prefix, ignoreCase = true)) {
+                out.add(matchCase(prefix, w))
+            }
+            if (out.size >= limit) return out.toList()
+        }
+        // Extension dictionary words rank above the built-in list.
+        for (w in extra) {
+            if (w.lowercase().startsWith(lower) &&
+                !w.equals(prefix, ignoreCase = true)) {
                 out.add(matchCase(prefix, w))
             }
             if (out.size >= limit) return out.toList()
@@ -117,9 +126,11 @@ object Dictionary {
     )
 
     /** Conservative autocorrect: known typos + edit-distance-1 only. */
-    fun autoCorrect(word: String, recent: List<String>): String? {
+    fun autoCorrect(word: String, recent: List<String>,
+                    extra: List<String> = emptyList()): String? {
         val lower = word.lowercase()
-        if (lower in words || recent.any { it.equals(word, true) }) return null
+        if (lower in words || recent.any { it.equals(word, true) } ||
+            extra.any { it.equals(word, true) }) return null
         typoFixes[lower]?.let { return matchCase(word, it) }
         if (lower.length < 4) return null
         val near = words.filter { editDistance(lower, it) == 1 }

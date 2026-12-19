@@ -330,6 +330,30 @@ data class Palette(
 ) {
     companion object {
         fun of(prefs: Prefs, context: Context): Palette {
+            val base = builtin(prefs, context)
+            // Extension theme (trial): enabled theme extension colors
+            // override the built-in palette field by field.
+            val ext = try { ExtensionStore.activeTheme(context) }
+                catch (e: Exception) { null } ?: return base
+            val (c, darkOverride) = ext
+            return base.copy(
+                background = c["background"] ?: base.background,
+                keyBackground = c["keyBackground"] ?: base.keyBackground,
+                specialKeyBackground = c["specialKeyBackground"]
+                    ?: base.specialKeyBackground,
+                keyText = c["keyText"] ?: base.keyText,
+                mutedText = c["mutedText"] ?: base.mutedText,
+                accent = c["accent"] ?: base.accent,
+                accentContainer = c["accentContainer"] ?: base.accentContainer,
+                onAccentContainer = c["onAccentContainer"]
+                    ?: base.onAccentContainer,
+                outline = c["outline"] ?: base.outline,
+                dark = darkOverride ?: base.dark,
+                onAccent = c["onAccent"] ?: base.onAccent
+            )
+        }
+
+        private fun builtin(prefs: Prefs, context: Context): Palette {
             // AMOLED: pure-black background, charcoal keys, accent kept
             // (idea from GboardSamsung's AMOLED theme).
             if (prefs.themeMode == "amoled") return Palette(

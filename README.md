@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.58**
+- Package: `com.han.linka` · Current version: **1.59**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -123,7 +123,7 @@ provider"). Settings → Privacy has an autofill log for diagnosis.
 Layout-1 design in **soft pastel blue** (deep-blue dark variant):
 keyboard preview hero, search, and one row per section (Setup,
 Appearance, Typing, Voice, AI, GIF & Stickers, Saved & Shortcuts,
-Permissions, App update, Backup, Privacy) with a live value summary;
+Permissions, App update, Backup, Extensions, Privacy) with a live value summary;
 tapping opens that section as a sub-page, and Back returns to the
 same scroll position. Live keyboard preview, System/Light/Dark/AMOLED (pure
 black) +
@@ -137,11 +137,24 @@ voiced per key family), vibration
 with **intensity** slider, and **backup/restore** of
 saved text, shortcuts and learned words (JSON export, merge import).
 
+### Extensions (trial)
+
+FlorisBoard-inspired, data-only (no code): **Settings → Extensions**
+imports a `.zip` or `.json` extension — `extension.json` manifest
+(id/name/version/author/description) plus optional `theme.json`
+(hex colours overriding the palette), `layout.json` (rows of keys;
+replaces the English layout, Shift-aware, standard bottom row added
+if no Space key) and `dictionary.json` / `dictionary.txt` (words
+joining suggestions and autocorrect). Enable/disable or delete each
+extension in the list. **Export sample extension** writes a working
+teal-theme + Dvorak-layout + dictionary zip to unzip, edit and
+re-import.
+
 ### Updates
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.58 (build N)"). In-app: **entering the app automatically
+"Version 1.59 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
@@ -218,6 +231,7 @@ app/src/main/
     Stores.kt, Prefs.kt          Clipboard/saved/learned, settings/themes
     Features.kt, Tools.kt        Panels and helper features
     Updater.kt                   GitHub Releases update check/download
+    Extensions.kt                Extension import/apply (theme/layout/dictionary)
     SettingsActivity.kt          Settings UI (Layout 1, pastel blue)
     Icons.kt                     Canvas-drawn line icons
 .github/workflows/build.yml      CI: build + publish Linka.apk Release

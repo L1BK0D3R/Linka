@@ -184,6 +184,29 @@ class SettingsActivity : Activity() {
                     runOnUiThread { toast("Import failed: ${e.message}") }
                 }
             }.start()
+            REQ_EXT_IMPORT -> Thread {
+                try {
+                    val bytes = contentResolver.openInputStream(uri)
+                        ?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Could not read file")
+                    val summary = ExtensionStore.import(this, bytes)
+                    runOnUiThread { toast(summary); buildUi() }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Extension import failed: ${e.message}") }
+                }
+            }.start()
+            REQ_EXT_SAMPLE -> Thread {
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(ExtensionStore.sampleZip())
+                    } ?: throw IllegalStateException("Could not open file")
+                    runOnUiThread {
+                        toast("Sample extension exported — unzip, edit, re-import")
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Export failed: ${e.message}") }
+                }
+            }.start()
             REQ_STICKER -> Thread {
                 try {
                     StickerStore.createFromUri(this, uri)
@@ -260,6 +283,13 @@ class SettingsActivity : Activity() {
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
                 "backup export import restore saved shortcuts learned words file",
                 chipBlue) { listOf(backupCard()) },
+            Page("Extensions", Icon.SPARKLE,
+                ExtensionStore.list(this).let { exts ->
+                    if (exts.isEmpty()) "Import theme / layout / dictionary"
+                    else "${exts.count { it.enabled }} of ${exts.size} enabled"
+                },
+                "extension import theme layout dictionary plugin addon zip json florisboard",
+                chipLav) { listOf(extensionsCard()) },
             Page("Privacy", Icon.PIN, "On-device processing",
                 "privacy data clipboard learned local", chipMint
             ) { listOf(privacyCard()) }
@@ -1551,6 +1581,64 @@ class SettingsActivity : Activity() {
         })
     }
 
+
+    private fun extensionsCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            addView(body("Trial extension system: import a .zip or .json " +
+                "extension (data only, no code) — a theme overrides " +
+                "keyboard colors, a layout replaces the English layout, " +
+                "dictionary words join suggestions. Export the sample, " +
+                "unzip it, edit the JSON, and re-import your own."))
+            addView(primaryButton("Import extension (.zip / .json)") {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "application/zip", "application/json", "*/*"))
+                }
+                startActivityForResult(intent, REQ_EXT_IMPORT)
+            }.apply { layoutParams = matchWrap(top = 12) })
+            addView(secondaryButton("Export sample extension") {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_TITLE, "linka-sample-extension.zip")
+                }
+                startActivityForResult(intent, REQ_EXT_SAMPLE)
+            }.apply { layoutParams = matchWrap(top = 8) })
+            val exts = ExtensionStore.list(this@SettingsActivity)
+            if (exts.isEmpty()) {
+                addView(body("No extensions imported yet.").apply {
+                    layoutParams = matchWrap(top = 12)
+                })
+            }
+            for (ext in exts) {
+                addView(dividerView().apply { layoutParams = matchWrap(top = 12) })
+                addView(switchRow(
+                    "${ext.name}  v${ext.version}",
+                    listOf(ext.kinds,
+                        ext.author.takeIf { it.isNotEmpty() }
+                            ?.let { "by $it" },
+                        ext.description.takeIf { it.isNotEmpty() })
+                        .filterNotNull().joinToString(" • "),
+                    ext.enabled
+                ) { on ->
+                    ExtensionStore.setEnabled(this@SettingsActivity, ext.id, on)
+                    toast(if (on) "\"${ext.name}\" enabled"
+                          else "\"${ext.name}\" disabled")
+                    buildUi()
+                })
+                addView(secondaryButton("Delete \"${ext.name}\"") {
+                    ExtensionStore.delete(this@SettingsActivity, ext.id)
+                    toast("Extension deleted")
+                    buildUi()
+                }.apply { layoutParams = matchWrap(top = 4) })
+            }
+        })
+    }
+
     private fun backupCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -1924,6 +2012,8 @@ class SettingsActivity : Activity() {
         private const val REQ_EXPORT = 2
         private const val REQ_IMPORT = 3
         private const val REQ_STICKER = 4
+        private const val REQ_EXT_IMPORT = 5
+        private const val REQ_EXT_SAMPLE = 6
     }
 }
 
