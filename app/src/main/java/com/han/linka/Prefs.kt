@@ -160,16 +160,11 @@ class Prefs(context: Context) {
             "emoji_panel_height_dp", if (v <= 0) 0 else v.coerceIn(180, 700)
         ).apply()
 
-    /** Epoch ms of the last update check (auto-check throttle). */
+    /** Epoch ms of the last update check (record only; the
+     *  auto-check runs on every app entry, v1.51). */
     var lastUpdateCheck: Long
         get() = sp.getLong("last_update_check", 0L)
         set(v) = sp.edit().putLong("last_update_check", v).apply()
-
-    /** Release candidateCode the update prompt was last shown for,
-     *  so the auto-check prompts once per new build, not every open. */
-    var updatePromptedCode: Long
-        get() = sp.getLong("update_prompted_code", 0L)
-        set(v) = sp.edit().putLong("update_prompted_code", v).apply()
 
     // ---- Emoji search + Translate (v1.36) ----
     /** Recent emoji search terms, newest first (max 8). */

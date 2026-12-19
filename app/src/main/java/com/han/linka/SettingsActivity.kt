@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -59,6 +60,19 @@ class SettingsActivity : Activity() {
     private var downloadSpacerView: View? = null
     private var downloadLabelView: TextView? = null
     private var updatePromptShowing = false
+    // Auto-check runs on every app entry (onCreate, and onResume after
+    // being backgrounded a while). Within one session the dialog is
+    // shown once per build so Later is respected until the next entry;
+    // a manual check always shows it.
+    private var sessionPromptedCode = 0L
+    private var pausedAt = 0L
+    // Polished update dialog (v1.51) live views, updated during download.
+    private var updateDialog: AlertDialog? = null
+    private var dialogStatusView: TextView? = null
+    private var dialogActionArea: LinearLayout? = null
+    private var dialogFillView: View? = null
+    private var dialogSpacerView: View? = null
+    private var dialogLabelView: TextView? = null
     private var dark = false
     private var bg = 0
     private var card = 0
@@ -87,14 +101,23 @@ class SettingsActivity : Activity() {
         maybeAutoCheckUpdate()
     }
 
-    /** Auto update check, at most every 6 hours, on open and on
-     *  resume. A newer release shows an update prompt (once per
-     *  build); failures (private repo, no token) stay in the App
-     *  update card only. */
-    private fun maybeAutoCheckUpdate() {
-        if (System.currentTimeMillis() - prefs.lastUpdateCheck > 6 * 3600_000L) {
-            checkForUpdate(manual = false)
+    /** Auto update check on every app entry: fresh open always
+     *  checks; returning from the background checks again once the
+     *  app was away at least 15 s (so permission sheets and the
+     *  installer returning do not re-trigger it). A newer release
+     *  shows the update dialog; failures (private repo, no token)
+     *  stay silent, in the App update card only. */
+    private fun maybeAutoCheckUpdate(fromResume: Boolean = false) {
+        if (fromResume) {
+            val away = System.currentTimeMillis() - pausedAt
+            if (pausedAt == 0L || away < 15_000L) return
         }
+        checkForUpdate(manual = false)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pausedAt = System.currentTimeMillis()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -119,7 +142,7 @@ class SettingsActivity : Activity() {
         // Setup/permission status may have changed in system settings.
         if (::prefs.isInitialized) {
             buildUi()
-            maybeAutoCheckUpdate()
+            maybeAutoCheckUpdate(fromResume = true)
         }
     }
 
@@ -605,15 +628,13 @@ class SettingsActivity : Activity() {
                         "You are up to date (latest ${release.displayVersion})."
                     buildUi()
                     if (release.newerThanInstalled &&
-                        (manual || prefs.updatePromptedCode !=
+                        (manual || sessionPromptedCode !=
                             release.candidateCode)
                     ) {
                         showUpdatePrompt(release)
                     }
                 }
             } catch (e: Exception) {
-                // Throttle auto retries too (e.g. no token yet);
-                // manual check still runs any time.
                 prefs.lastUpdateCheck = System.currentTimeMillis()
                 runOnUiThread {
                     updateBusy = false
@@ -624,30 +645,217 @@ class SettingsActivity : Activity() {
         }.start()
     }
 
-    /** Update prompt shown when a newer release is found (auto-check
-     *  once per build, manual check every time). Download jumps to
-     *  the App update page so the progress button is visible. */
+    /** Polished update dialog shown when a newer release is found
+     *  (auto-check on app entry, manual check every time). App icon,
+     *  current -> new version pill, release notes, and Download /
+     *  Later actions; tapping Download keeps the dialog open and
+     *  turns the action area into a progress button. */
     private fun showUpdatePrompt(release: Updater.Release) {
         if (updatePromptShowing || isFinishing) return
         updatePromptShowing = true
-        prefs.updatePromptedCode = release.candidateCode
+        sessionPromptedCode = release.candidateCode
+        val (_, installedCode) = Updater.installedVersion(this)
+        val current = if (installedCode > 100) "build ${installedCode - 100}"
+            else Updater.installedDisplay(this)
         val size = if (release.assetSize > 0)
-            " (${release.assetSize / 1024 / 1024} MB)" else ""
-        AlertDialog.Builder(this)
-            .setTitle("Update available")
-            .setMessage(
-                "${release.displayVersion}$size is ready. " +
-                    "You have ${Updater.installedDisplay(this)}.")
-            .setPositiveButton("Download") { _, _ ->
-                updatePromptShowing = false
-                currentPage = "App update"
-                downloadUpdate(release)
+            "  •  ${"%.1f".format(release.assetSize / 1024.0 / 1024.0)} MB"
+            else ""
+        val notes = release.notes.lines()
+            .map { it.trim().trimStart('#', '-', '*', ' ') }
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+            .take(600)
+            .ifBlank { "A newer version is ready to install." }
+
+        val status = body("").apply {
+            visibility = View.GONE
+            setPadding(0, dp(12), 0, 0)
+        }
+        dialogStatusView = status
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(20), 0, 0)
+        }
+        dialogActionArea = actions
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bordered(card, 24)
+            setPadding(dp(22), dp(22), dp(22), dp(22))
+            // Icon chip + title
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(FrameLayout(this@SettingsActivity).apply {
+                    background = rounded(field, 16)
+                    layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+                    addView(ImageView(this@SettingsActivity).apply {
+                        setImageDrawable(
+                            applicationInfo.loadIcon(packageManager))
+                        layoutParams = FrameLayout.LayoutParams(dp(40), dp(40))
+                            .apply { gravity = Gravity.CENTER }
+                    })
+                })
+                addView(LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = "Update available"
+                        textSize = 20f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(fg)
+                    })
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = "A new version is ready"
+                        textSize = 13.5f
+                        setTextColor(muted)
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                })
+            })
+            // Version pill: current -> new (+ size)
+            addView(TextView(this@SettingsActivity).apply {
+                text = "$current  →  ${release.displayVersion}$size"
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(prefs.accent)
+                gravity = Gravity.CENTER
+                background = rounded(field, 999)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(18), 0, 0) }
+            })
+            // Release notes
+            addView(TextView(this@SettingsActivity).apply {
+                text = "What's new"
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+                setPadding(0, dp(18), 0, dp(6))
+            })
+            addView(body(notes).apply {
+                textSize = 14f
+                maxLines = 6
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            addView(status)
+            addView(actions)
+        }
+        renderDialogActions(release, downloading = false)
+        val dialog = AlertDialog.Builder(this)
+            .setView(content)
+            .setOnCancelListener { dismissUpdateDialog() }
+            .create()
+        updateDialog = dialog
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val width = (resources.displayMetrics.widthPixels * 0.92).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    /** Dialog action area: Later / Download buttons, or the
+     *  progress button while downloading. */
+    private fun renderDialogActions(
+        release: Updater.Release, downloading: Boolean
+    ) {
+        val area = dialogActionArea ?: return
+        area.removeAllViews()
+        if (downloading) {
+            area.addView(dialogProgressButton())
+            return
+        }
+        area.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(Button(this@SettingsActivity).apply {
+                text = "Later"
+                textSize = 15f
+                isAllCaps = false
+                setTextColor(fg)
+                background = bordered(field, 14)
+                minHeight = dp(50)
+                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+                setOnClickListener { dismissUpdateDialog() }
+            })
+            addView(Button(this@SettingsActivity).apply {
+                text = "Download"
+                textSize = 15f
+                isAllCaps = false
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = rounded(prefs.accent, 14)
+                minHeight = dp(50)
+                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1.4f)
+                    .apply { setMargins(dp(10), 0, 0, 0) }
+                setOnClickListener {
+                    dialogStatusView?.visibility = View.GONE
+                    renderDialogActions(release, downloading = true)
+                    downloadUpdate(release)
+                }
+            })
+        })
+    }
+
+    private fun dialogProgressButton(): View {
+        val fill = View(this).apply {
+            background = rounded(prefs.accent, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT,
+                downloadPct.coerceIn(0, 100).toFloat())
+        }
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT,
+                (100 - downloadPct.coerceIn(0, 100)).toFloat())
+        }
+        dialogFillView = fill
+        dialogSpacerView = spacer
+        val label = TextView(this).apply {
+            text = "Downloading… $downloadPct%"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        dialogLabelView = label
+        return FrameLayout(this).apply {
+            background = rounded(field, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height,
+                        dp(14).toFloat())
+                }
             }
-            .setNegativeButton("Later") { _, _ ->
-                updatePromptShowing = false
-            }
-            .setOnCancelListener { updatePromptShowing = false }
-            .show()
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT)
+                addView(fill)
+                addView(spacer)
+            })
+            addView(label)
+        }
+    }
+
+    private fun dismissUpdateDialog() {
+        updatePromptShowing = false
+        updateDialog?.dismiss()
+        updateDialog = null
+        dialogStatusView = null
+        dialogActionArea = null
+        dialogFillView = null
+        dialogSpacerView = null
+        dialogLabelView = null
     }
 
     /** The download button while downloading: accent fill grows
@@ -703,12 +911,19 @@ class SettingsActivity : Activity() {
     private fun setDownloadProgress(pct: Int) {
         downloadPct = pct.coerceIn(0, 100)
         downloadLabelView?.text = "Downloading… $downloadPct%"
+        dialogLabelView?.text = "Downloading… $downloadPct%"
         (downloadFillView?.layoutParams as? LinearLayout.LayoutParams)
             ?.weight = downloadPct.toFloat()
         (downloadSpacerView?.layoutParams as? LinearLayout.LayoutParams)
             ?.weight = (100 - downloadPct).toFloat()
+        (dialogFillView?.layoutParams as? LinearLayout.LayoutParams)
+            ?.weight = downloadPct.toFloat()
+        (dialogSpacerView?.layoutParams as? LinearLayout.LayoutParams)
+            ?.weight = (100 - downloadPct).toFloat()
         downloadFillView?.requestLayout()
         downloadSpacerView?.requestLayout()
+        dialogFillView?.requestLayout()
+        dialogSpacerView?.requestLayout()
     }
 
     private fun downloadUpdate(release: Updater.Release) {
@@ -733,6 +948,7 @@ class SettingsActivity : Activity() {
                     downloadedApk = apk
                     updateStatus = "Downloaded and verified ${release.displayVersion}. " +
                         "Tap Install update."
+                    dismissUpdateDialog()
                     buildUi()
                     if (Updater.canInstall(this)) {
                         Updater.install(this, apk)
@@ -747,6 +963,11 @@ class SettingsActivity : Activity() {
                     updateDownloading = false
                     updateStatus = e.message ?: "Download failed"
                     buildUi()
+                    if (updateDialog != null) {
+                        dialogStatusView?.text = updateStatus
+                        dialogStatusView?.visibility = View.VISIBLE
+                        renderDialogActions(release, downloading = false)
+                    }
                 }
             }
         }.start()

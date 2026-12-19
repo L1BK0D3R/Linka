@@ -9,6 +9,20 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.51)
+
+- **Auto update check on app entry + polished dialog (v1.51)** —
+  entering the app (fresh open, or returning after being away)
+  always checks GitHub Releases, no more 6-hour throttle or
+  once-per-build prompt suppression; Later is respected only for
+  that session. The dialog is a custom rounded card matching the
+  pastel-blue/dark Settings theme: app icon, current -> new
+  version pill with download size, release notes, Later/Download
+  actions. Download keeps the dialog open and turns its action
+  area into the progress button (fill + %); failure shows the
+  error in the dialog with retry, success closes it and opens
+  the installer.
+
 ## Features (v1.49)
 
 - **Auto update prompt + progress download button (v1.49)** — the
