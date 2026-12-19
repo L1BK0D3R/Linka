@@ -3276,7 +3276,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun startOfflineVoice() {
         voicePartial = ""
         setVoiceActive(true)
-        voiceStatus = "Listening…"
+        voiceStatus = ""
         updateSuggestionsSoon()
         val voice = OfflineVoice(this) { event ->
             when (event) {
@@ -3349,7 +3349,7 @@ class LinkaKeyboardService : InputMethodService() {
         listening = true
         setVoiceActive(true)
         voicePartial = ""
-        voiceStatus = "Listening… speak now ($lang), tap mic to stop"
+        voiceStatus = ""
         updateSuggestionsSoon()
         try {
             recognizer.startListening(intent)
@@ -3421,11 +3421,11 @@ class LinkaKeyboardService : InputMethodService() {
         }
 
         override fun onReadyForSpeech(params: Bundle?) {
-            voiceStatus = "Listening… speak now ($voiceLangTried), tap mic to stop"
+            voiceStatus = ""
             updateSuggestionsSoon()
         }
         override fun onBeginningOfSpeech() {
-            voiceStatus = "Hearing you…"
+            voiceStatus = ""
             updateSuggestionsSoon()
         }
         override fun onRmsChanged(rmsdB: Float) {
@@ -3434,7 +3434,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {
-            voiceStatus = "Converting speech to text…"
+            voiceStatus = ""
             updateSuggestionsSoon()
         }
         override fun onPartialResults(partialResults: Bundle?) {

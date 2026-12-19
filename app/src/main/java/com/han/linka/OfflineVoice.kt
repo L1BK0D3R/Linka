@@ -11,6 +11,9 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -285,6 +288,16 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 "Microphone did not start (another app may be using it)"
             }
+            // Hardware AGC/noise suppression when the device offers them:
+            // without gain, normal-volume speech reached the ASR model
+            // far too quiet and only shouting worked.
+            val session = recorder.audioSessionId
+            if (AutomaticGainControl.isAvailable())
+                runCatching { AutomaticGainControl.create(session)?.enabled = true }
+            if (NoiseSuppressor.isAvailable())
+                runCatching { NoiseSuppressor.create(session)?.enabled = true }
+            if (AcousticEchoCanceler.isAvailable())
+                runCatching { AcousticEchoCanceler.create(session)?.enabled = true }
             // Preload the model now so a broken model fails immediately,
             // not after the user has finished speaking.
             previewWorker.execute {
@@ -295,7 +308,6 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
                     finish = true
                 }
             }
-            post(VoiceEvent.Status("Listening… speak Burmese, tap mic to finish"))
             val chunk = ShortArray(rate / 40) // 25 ms
             val start = SystemClock.elapsedRealtime()
             while (!finish && count < maxSamples) {
@@ -320,10 +332,10 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
                 if (nowMs - lastLevelAt >= 70) {
                     lastLevelAt = nowMs
                     post(VoiceEvent.Level(
-                        (sqrt(rms / 5000.0)).toFloat().coerceIn(0f, 1f)))
+                        (sqrt(rms / 1200.0)).toFloat().coerceIn(0f, 1f)))
                 }
                 if (noise < 0) noise = minOf(rms, 600.0)
-                val active = rms > maxOf(0.0035 * 32768, noise * 1.9)
+                val active = rms > maxOf(55.0, noise * 1.45)
                 if (active) {
                     run += n
                     // Confirm a run before crediting, so one transient
@@ -364,14 +376,13 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
         }
         // If VAD missed it but the mic clearly captured sound, decode
         // anyway instead of telling the user nothing was heard.
-        val heardSound = voicedSamples >= rate * 12 / 100 || peak > 2500
+        val heardSound = voicedSamples >= rate * 12 / 100 || peak > 650
         if (!heardSound || count < rate * 45 / 100) {
             VoiceDiag.record(context,
                 "No speech detected (peak=$peak, voiced=${voicedSamples * 1000 / rate}ms, rate=$rate)")
             return VoiceEvent.Problem(
                 "စကားသံ မကြားရပါ — tap mic, speak closer/louder (peak $peak)")
         }
-        post(VoiceEvent.Status("Converting speech to text…"))
         previewWorker.submit { }.get()
         val text = decode(model, downsample(pcm.copyOf(count), rate))
         if (model.isInitialized()) model.value.close()
@@ -399,7 +410,17 @@ class OfflineVoice(private val context: Context, private val report: (VoiceEvent
         val padded = if (samples.size < 7_200) samples.copyOf(7_200) else samples
         val buffer = ByteBuffer.allocateDirect(padded.size * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        for (s in padded) buffer.put(s / 32768f)
+        // Peak-normalize before ASR: quiet speech is amplified toward
+        // full scale (capped, so silence/noise is not blown up), loud
+        // speech is left alone. This is the main fix for "must shout".
+        var peakAbs = 0
+        for (s in padded) {
+            val a = kotlin.math.abs(s.toInt())
+            if (a > peakAbs) peakAbs = a
+        }
+        val gain = if (peakAbs in 200 until 26000)
+            minOf(26000f / peakAbs, 14f) else 1f
+        for (s in padded) buffer.put((s * gain / 32768f).coerceIn(-1f, 1f))
         buffer.flip()
         return model.value.decode(buffer)
     }
