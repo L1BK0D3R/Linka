@@ -128,6 +128,15 @@ class RecentWords(context: Context) {
 
     fun clear() = sp.edit().remove(KEY).apply()
 
+    /** Forget one learned word (MBoard: hold a suggestion to forget it). */
+    fun forget(word: String): Boolean {
+        val before = all()
+        val after = before.filter { !it.equals(word, ignoreCase = true) }
+        if (after.size == before.size) return false
+        replaceAll(after)
+        return true
+    }
+
     fun replaceAll(words: List<String>) {
         val arr = JSONArray()
         words.distinctBy { it.lowercase() }.take(MAX_WORDS).forEach { arr.put(it) }

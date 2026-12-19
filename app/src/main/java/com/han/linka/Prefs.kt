@@ -98,6 +98,22 @@ class Prefs(context: Context) {
     var suggestionAnimation: Boolean
         get() = sp.getBoolean("suggestion_animation", true)
         set(v) = sp.edit().putBoolean("suggestion_animation", v).apply()
+    /**
+     * Toolbar customize (Han, v1.58): ordered ids of the tools shown
+     * in the main toolbar row; everything else lives in ⋯ overflow.
+     * Validated against the catalog so stale ids can't break the row.
+     */
+    var toolbarTools: List<String>
+        get() {
+            if (!sp.contains("toolbar_tools")) return DEFAULT_TOOLBAR_TOOLS
+            return stringList("toolbar_tools")
+                .filter { it in TOOLBAR_TOOL_IDS }.distinct()
+                .take(MAX_TOOLBAR_TOOLS)
+        }
+        set(v) = putStringList("toolbar_tools",
+            v.filter { it in TOOLBAR_TOOL_IDS }.distinct()
+                .take(MAX_TOOLBAR_TOOLS))
+
     /** Toolbar tools as round chips (Samsung-style) instead of plain icons. */
     var toolbarRoundChips: Boolean
         get() = sp.getBoolean("toolbar_round_chips", false)
@@ -264,6 +280,13 @@ class Prefs(context: Context) {
          */
         const val BUILT_IN_GIPHY_KEY: String = "QohR9GkuLFxIkfyuFoMCVdzAMenozG4o"
         const val DEFAULT_ACCENT: Int = 0xFF2563EB.toInt() // muted blue
+        /** All customizable toolbar tools, in catalog order. */
+        val TOOLBAR_TOOL_IDS: List<String> = listOf(
+            "clipboard", "edit", "ai", "voice", "saved", "translate",
+            "password", "read", "sticker", "emoji", "settings")
+        val DEFAULT_TOOLBAR_TOOLS: List<String> =
+            listOf("clipboard", "edit", "ai", "voice")
+        const val MAX_TOOLBAR_TOOLS = 6
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF2563EB.toInt(),
             "Teal" to 0xFF0F766E.toInt(),

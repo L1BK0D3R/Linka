@@ -1051,11 +1051,9 @@ class LinkaKeyboardService : InputMethodService() {
         }
         // Autofill chips live in their own dedicated row below the
         // toolbar, so tool icons stay visible here.
-        run {
-            row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
-            row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
-            row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
-            row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
+        for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
+            .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
+            row.addView(toolbarButton(tool.icon, tool.label, tool.panel, tool.action))
         }
 
         val bar = LinearLayout(this).apply {
@@ -1078,8 +1076,11 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
         })
         if (toolbarExpanded) {
-            container.addView(buildExpandedToolbar())
-            container.addView(buildExpandedToolbarTools())
+            // Overflow = every tool not pinned to the main row.
+            val overflow = toolbarCatalog().filter { it.id !in prefs.toolbarTools }
+            for (chunk in overflow.chunked(3)) {
+                container.addView(buildExpandedToolbarRow(chunk))
+            }
             container.addView(buildExpandedToolbar2())
         }
         return container
@@ -1140,11 +1141,28 @@ class LinkaKeyboardService : InputMethodService() {
         return frame
     }
 
-    /** Panels reachable only from the expanded row. */
+    private data class ToolbarTool(
+        val id: String, val label: String, val icon: Icon,
+        val panel: Panel?, val action: (() -> Unit)? = null)
+
+    /** Every customizable toolbar tool (Settings → Appearance picks/order). */
+    private fun toolbarCatalog(): List<ToolbarTool> = listOf(
+        ToolbarTool("clipboard", "Clipboard", Icon.CLIPBOARD, Panel.CLIPBOARD),
+        ToolbarTool("edit", "Text editing", Icon.EDIT, Panel.EDIT),
+        ToolbarTool("ai", "AI", Icon.SPARKLE, Panel.AI),
+        ToolbarTool("voice", "Voice input", Icon.MIC, null) { startVoice() },
+        ToolbarTool("saved", "Saved", Icon.BOOKMARK, Panel.SAVED),
+        ToolbarTool("translate", "Translate", Icon.GLOBE, Panel.TRANSLATE),
+        ToolbarTool("password", "Password", Icon.LOCK, Panel.PASSWORD) { openPasswordPanel() },
+        ToolbarTool("read", "Read", Icon.SPEAKER, Panel.READ) { openReadPanel() },
+        ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
+        ToolbarTool("emoji", "Emoji", Icon.EMOJI, Panel.EMOJI),
+        ToolbarTool("settings", "Settings", Icon.GEAR, null) { openSettings() })
+
+    /** Open panel lives in overflow (not pinned to main row). */
     private fun overflowPanelActive(): Boolean =
-        panel == Panel.SAVED || panel == Panel.READ ||
-            panel == Panel.TRANSLATE || panel == Panel.STICKER ||
-            panel == Panel.PASSWORD
+        toolbarCatalog().any {
+            it.panel == panel && it.id !in prefs.toolbarTools }
 
     /** Toolbar chip corner radius: round-chip mode is fully pill. */
     private fun toolbarRadius(): Int = if (prefs.toolbarRoundChips) 22 else 12
@@ -1174,35 +1192,24 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Second row with the overflow tools, labeled so nothing is a mystery icon. */
-    private fun buildExpandedToolbar(): View {
+    /** One overflow row (up to 3 labeled tools). */
+    private fun buildExpandedToolbarRow(tools: List<ToolbarTool>): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
-            )
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
             setPadding(dp(2), 0, dp(2), dp(4))
         }
-        row.addView(expandedTool(Icon.BOOKMARK, "Saved", Panel.SAVED))
-        row.addView(expandedTool(Icon.GLOBE, "Translate", Panel.TRANSLATE))
-        row.addView(expandedTool(Icon.LOCK, "Password", Panel.PASSWORD) { openPasswordPanel() })
-        return row
-    }
-
-    /** Second tools row: Read / Sticker / Settings. */
-    private fun buildExpandedToolbarTools(): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
-            )
-            setPadding(dp(2), 0, dp(2), dp(4))
+        for (tool in tools) {
+            row.addView(expandedTool(tool.icon, tool.label, tool.panel, tool.action))
         }
-        row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
-        row.addView(expandedTool(Icon.STICKER, "Sticker", Panel.STICKER))
-        row.addView(expandedTool(Icon.GEAR, "Settings", null) { openSettings() })
+        // Keep 1-2 tool rows the same cell width as full rows.
+        repeat(3 - tools.size) {
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            })
+        }
         return row
     }
 
@@ -3062,6 +3069,17 @@ class LinkaKeyboardService : InputMethodService() {
                     setOnClickListener {
                         feedback()
                         insertSuggestion(suggestion)
+                    }
+                    // MBoard: hold a learned suggestion to forget it.
+                    setOnLongClickListener {
+                        if (recentWords.forget(suggestion)) {
+                            feedback()
+                            Toast.makeText(this@LinkaKeyboardService,
+                                "Forgot \"$suggestion\"",
+                                Toast.LENGTH_SHORT).show()
+                            updateSuggestions()
+                            true
+                        } else false
                     }
                 }
                 if (waveIn && suggestion != null) {

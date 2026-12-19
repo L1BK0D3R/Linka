@@ -1067,6 +1067,78 @@ class SettingsActivity : Activity() {
             prefs.toolbarRoundChips = it
         })
         addView(dividerView())
+        // Toolbar customize: choose which tools sit in the main row
+        // (max 6, suggestion strip needs room) and their order with
+        // ↑/↓. Everything else stays in the ⋯ overflow.
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(4))
+            addView(rowLabel("Toolbar tools"))
+            addView(body("Shown in the main toolbar row, in this order " +
+                "(max ${Prefs.MAX_TOOLBAR_TOOLS}). The rest stay in ⋯ More."))
+        })
+        val toolLabels = linkedMapOf(
+            "clipboard" to "Clipboard", "edit" to "Text editing",
+            "ai" to "AI", "voice" to "Voice input",
+            "saved" to "Saved", "translate" to "Translate",
+            "password" to "Password", "read" to "Read aloud",
+            "sticker" to "Sticker", "emoji" to "Emoji",
+            "settings" to "Settings")
+        val chosen = prefs.toolbarTools
+        // Chosen first (in order), then the rest in catalog order.
+        val orderedIds = chosen + Prefs.TOOLBAR_TOOL_IDS.filter { it !in chosen }
+        for (id in orderedIds) {
+            val index = chosen.indexOf(id)
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(2), dp(8), dp(2))
+                addView(rowLabel(toolLabels[id] ?: id).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                fun moveBtn(label: String, enabled: Boolean, move: () -> Unit) {
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = label
+                        textSize = 17f
+                        gravity = Gravity.CENTER
+                        setTextColor(if (enabled) fg else muted)
+                        alpha = if (enabled) 1f else 0.35f
+                        layoutParams = LinearLayout.LayoutParams(dp(40), dp(44))
+                        if (enabled) setOnClickListener { move(); buildUi() }
+                    })
+                }
+                moveBtn("↑", index > 0) {
+                    val list = prefs.toolbarTools.toMutableList()
+                    val tmp = list[index - 1]; list[index - 1] = list[index]
+                    list[index] = tmp; prefs.toolbarTools = list
+                }
+                moveBtn("↓", index in 0 until chosen.size - 1) {
+                    val list = prefs.toolbarTools.toMutableList()
+                    val tmp = list[index + 1]; list[index + 1] = list[index]
+                    list[index] = tmp; prefs.toolbarTools = list
+                }
+                addView(Switch(this@SettingsActivity).apply {
+                    isChecked = index >= 0
+                    isEnabled = index >= 0 || chosen.size < Prefs.MAX_TOOLBAR_TOOLS
+                    setOnCheckedChangeListener { _, on ->
+                        val list = prefs.toolbarTools.toMutableList()
+                        if (on) { if (id !in list) list.add(id) }
+                        else list.remove(id)
+                        prefs.toolbarTools = list
+                        buildUi()
+                    }
+                })
+            })
+        }
+        addView(LinearLayout(this@SettingsActivity).apply {
+            setPadding(dp(16), dp(4), dp(16), dp(12))
+            addView(secondaryButton("Reset toolbar tools") {
+                prefs.toolbarTools = Prefs.DEFAULT_TOOLBAR_TOOLS
+                buildUi()
+            })
+        })
+        addView(dividerView())
         addView(switchRow("Suggestion animation",
             "Soft wave when suggestions change", prefs.suggestionAnimation) {
             prefs.suggestionAnimation = it
