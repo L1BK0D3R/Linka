@@ -127,6 +127,14 @@ class LinkaKeyboardService : InputMethodService() {
     private var voiceTranscript: TextView? = null
     private var offlineVoice: OfflineVoice? = null
     private var voiceLangTried = ""
+    // System-voice attempt chain: (language, useOnDeviceRecognizer).
+    // Default recognizer first; on-device only as fallback because
+    // isOnDeviceRecognitionAvailable() does NOT mean the en-US pack
+    // is downloaded — preferring it blindly (v1.30) made English
+    // voice fail with LANGUAGE_UNAVAILABLE and no fallback.
+    private var voiceAttempts: List<Pair<String, Boolean>> = emptyList()
+    private var voiceAttemptIndex = 0
+    private var voiceStopRequested = false
     private var lastSpaceAt = 0L
     private var lastTapOutput = ""
     private var lastTapAt = 0L
@@ -589,7 +597,7 @@ class LinkaKeyboardService : InputMethodService() {
         voiceWave = wave
         frame.addView(wave)
         val transcript = TextView(this).apply {
-            text = voicePartial.ifEmpty { voiceStatus }
+            text = voicePartial
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.keyText)
@@ -1950,7 +1958,7 @@ class LinkaKeyboardService : InputMethodService() {
             // Waveform + Stop live in buildVoiceToolbar; only the
             // transcript overlay text changes here.
             voiceTranscript?.apply {
-                text = voicePartial.ifEmpty { voiceStatus }
+                text = voicePartial
                 visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
             }
             return
@@ -1973,26 +1981,6 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiCategory = -4
                 showPanel(Panel.EMOJI)
             })
-            return
-        }
-        if (voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
-            bar.addView(TextView(this).apply {
-                text = voicePartial.ifEmpty { voiceStatus }
-                textSize = 14f
-                setTextColor(if (voicePartial.isNotEmpty()) palette.keyText
-                    else palette.mutedText)
-                gravity = Gravity.CENTER_VERTICAL
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.START
-                setPadding(dp(8), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    0, dp(46), 1f)
-            })
-            if (voiceStatus.isNotEmpty()) {
-                bar.addView(chip("✕") {
-                    voiceStatus = ""; voicePartial = ""; updateSuggestions()
-                })
-            }
             return
         }
         if (pcMode()) {
@@ -3295,6 +3283,7 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         if (listening) {
+            voiceStopRequested = true
             speechRecognizer?.stopListening()
             return
         }
@@ -3367,26 +3356,54 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun startSystemVoice(lang: String) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            voiceStatus = "Voice recognition not available on this device — " +
-                "install/enable the Google app voice input, or download the " +
-                "offline Myanmar model in Settings -> Voice"
-            updateSuggestionsSoon()
+            voiceStatus = "Voice recognition not available on this device"
+            VoiceDiag.record(this,
+                "System voice unavailable: isRecognitionAvailable=false")
             Toast.makeText(this, voiceStatus, Toast.LENGTH_LONG).show()
             return
         }
-        // Fresh recognizer each time: a stale one is a common cause of
-        // ERROR_CLIENT / ERROR_RECOGNIZER_BUSY on the second tap.
-        speechRecognizer?.destroy()
-        // Prefer the on-device recognizer when present (works offline,
-        // no Google-app round trip); fall back to the default service.
-        val recognizer = (if (android.os.Build.VERSION.SDK_INT >= 31 &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        else SpeechRecognizer.createSpeechRecognizer(this)).also {
-            it.setRecognitionListener(recognitionListener)
-            speechRecognizer = it
+        val onDevice = android.os.Build.VERSION.SDK_INT >= 31 &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        // Default (usually Google) recognizer FIRST — it handles en-US
+        // out of the box. On-device only as a later attempt: its
+        // presence does not guarantee the language pack is downloaded,
+        // which is exactly why English voice kept failing.
+        voiceAttempts = buildList {
+            add(lang to false)
+            if (onDevice) add(lang to true)
+            if (lang != "en-US") {
+                add("en-US" to false)
+                if (onDevice) add("en-US" to true)
+            }
         }
+        voiceAttemptIndex = 0
+        voiceStopRequested = false
+        startSystemVoiceAttempt()
+    }
+
+    private fun startSystemVoiceAttempt() {
+        val (lang, useOnDevice) = voiceAttempts[voiceAttemptIndex]
         voiceLangTried = lang
+        // Fresh recognizer each attempt: a stale one is a common cause
+        // of ERROR_CLIENT / ERROR_RECOGNIZER_BUSY on the second tap.
+        speechRecognizer?.destroy()
+        val recognizer = try {
+            (if (useOnDevice && android.os.Build.VERSION.SDK_INT >= 31)
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            else SpeechRecognizer.createSpeechRecognizer(this)).also {
+                it.setRecognitionListener(recognitionListener)
+                speechRecognizer = it
+            }
+        } catch (e: Exception) {
+            VoiceDiag.record(this, "Recognizer create failed " +
+                "(${if (useOnDevice) "on-device" else "default"} $lang): " +
+                "${e.javaClass.simpleName}: ${e.message}")
+            if (!tryNextVoiceAttempt()) {
+                voiceStatus = "Voice could not start: ${e.message ?: "unknown error"}"
+                Toast.makeText(this, voiceStatus, Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -3396,7 +3413,7 @@ class LinkaKeyboardService : InputMethodService() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, useOnDevice)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
@@ -3406,14 +3423,51 @@ class LinkaKeyboardService : InputMethodService() {
         voicePartial = ""
         voiceStatus = ""
         updateSuggestionsSoon()
+        VoiceDiag.record(this, "System voice attempt " +
+            "${voiceAttemptIndex + 1}/${voiceAttempts.size}: " +
+            "${if (useOnDevice) "on-device" else "default"} $lang")
         try {
             recognizer.startListening(intent)
         } catch (e: Exception) {
             listening = false
-            setVoiceActive(false)
-            voiceStatus = "Voice could not start: ${e.message ?: "unknown error"}"
-            updateSuggestionsSoon()
+            VoiceDiag.record(this, "startListening failed " +
+                "(${if (useOnDevice) "on-device" else "default"} $lang): " +
+                "${e.javaClass.simpleName}: ${e.message}")
+            if (!tryNextVoiceAttempt()) {
+                setVoiceActive(false)
+                voiceStatus = "Voice could not start: ${e.message ?: "unknown error"}"
+                Toast.makeText(this, voiceStatus, Toast.LENGTH_LONG).show()
+            }
         }
+    }
+
+    /** Advances to the next recognizer/language attempt, if any. */
+    private fun tryNextVoiceAttempt(): Boolean {
+        if (voiceStopRequested) return false
+        if (voiceAttemptIndex + 1 >= voiceAttempts.size) return false
+        voiceAttemptIndex++
+        startSystemVoiceAttempt()
+        return true
+    }
+
+    private fun voiceErrorName(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "NETWORK_TIMEOUT"
+        SpeechRecognizer.ERROR_NETWORK -> "NETWORK"
+        SpeechRecognizer.ERROR_AUDIO -> "AUDIO"
+        SpeechRecognizer.ERROR_SERVER -> "SERVER"
+        SpeechRecognizer.ERROR_CLIENT -> "CLIENT"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "SPEECH_TIMEOUT"
+        SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "RECOGNIZER_BUSY"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "INSUFFICIENT_PERMISSIONS"
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "TOO_MANY_REQUESTS"
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "SERVER_DISCONNECTED"
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "LANGUAGE_NOT_SUPPORTED"
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "LANGUAGE_UNAVAILABLE"
+        SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT -> "CANNOT_CHECK_SUPPORT"
+        SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS ->
+            "CANNOT_LISTEN_TO_DOWNLOAD_EVENTS"
+        else -> "UNKNOWN"
     }
 
     private val recognitionListener = object : RecognitionListener {
@@ -3426,6 +3480,8 @@ class LinkaKeyboardService : InputMethodService() {
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
             if (!text.isNullOrBlank()) {
+                VoiceDiag.record(this@LinkaKeyboardService,
+                    "System voice OK ($voiceLangTried): ${text.take(40)}")
                 commit("$text ")
             } else {
                 voiceStatus = "Didn't hear anything — tap mic and speak"
@@ -3435,21 +3491,37 @@ class LinkaKeyboardService : InputMethodService() {
 
         override fun onError(error: Int) {
             listening = false
-            setVoiceActive(false)
+            val attempt = voiceAttempts.getOrNull(voiceAttemptIndex)
             VoiceDiag.record(this@LinkaKeyboardService,
-                "System voice error $error (lang $voiceLangTried)")
+                "System voice error $error ${voiceErrorName(error)} " +
+                "(lang $voiceLangTried, " +
+                "${if (attempt?.second == true) "on-device" else "default"}, " +
+                "attempt ${voiceAttemptIndex + 1}/${voiceAttempts.size})")
             voicePartial = ""
-            // Language not supported/unavailable (e.g. my-MM missing):
-            // retry once in English instead of failing silently.
-            if ((error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                    error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) &&
-                voiceLangTried != "en-US"
-            ) {
-                voiceStatus = "$voiceLangTried voice not available — trying English"
+            // User pressed Stop: the recognizer often answers with
+            // ERROR_CLIENT — that is not a failure, show nothing.
+            if (voiceStopRequested) {
+                voiceStopRequested = false
+                setVoiceActive(false)
+                voiceStatus = ""
                 updateSuggestionsSoon()
-                startSystemVoice("en-US")
                 return
             }
+            // Recognizer/language-level failures (not "user said
+            // nothing"): fall through to the next attempt — e.g.
+            // on-device en-US pack missing -> default recognizer,
+            // or my-MM unsupported -> English.
+            val retryable = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                error == SpeechRecognizer.ERROR_SERVER ||
+                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                error == SpeechRecognizer.ERROR_CLIENT ||
+                error == SpeechRecognizer.ERROR_NETWORK ||
+                error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT
+            if (retryable && tryNextVoiceAttempt()) return
+            setVoiceActive(false)
             voiceStatus = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
@@ -3467,15 +3539,19 @@ class LinkaKeyboardService : InputMethodService() {
                     "Voice busy — wait a moment and tap mic again"
                 SpeechRecognizer.ERROR_CLIENT ->
                     "Voice stopped — tap mic to try again"
-                else -> "Voice input error ($error) — tap mic to retry"
+                else -> "Voice input error $error ${voiceErrorName(error)} — tap mic to retry"
             }
             updateSuggestionsSoon()
+            Toast.makeText(this@LinkaKeyboardService, voiceStatus,
+                Toast.LENGTH_LONG).show()
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 openSettings(requestMic = true)
             }
         }
 
         override fun onReadyForSpeech(params: Bundle?) {
+            VoiceDiag.record(this@LinkaKeyboardService,
+                "System voice listening ($voiceLangTried)")
             voiceStatus = ""
             updateSuggestionsSoon()
         }

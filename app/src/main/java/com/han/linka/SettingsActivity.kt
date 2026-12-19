@@ -665,10 +665,18 @@ class SettingsActivity : Activity() {
                 PackageManager.PERMISSION_GRANTED
             val systemVoice = android.speech.SpeechRecognizer
                 .isRecognitionAvailable(this@SettingsActivity)
+            val voiceService = android.provider.Settings.Secure.getString(
+                contentResolver, "voice_recognition_service")
+                ?.substringBefore('/') ?: "—"
+            val onDeviceVoice = android.os.Build.VERSION.SDK_INT >= 31 &&
+                android.speech.SpeechRecognizer
+                    .isOnDeviceRecognitionAvailable(this@SettingsActivity)
             addView(body(
                 "Model: ${VoiceModel.state(this@SettingsActivity)}\n" +
                 "Microphone permission: ${if (micOk) "Granted ✓" else "NOT granted ✗"}\n" +
                 "System voice recognition: ${if (systemVoice) "Available" else "Not available"}\n" +
+                "English voice service: $voiceService" +
+                " (on-device: ${if (onDeviceVoice) "yes" else "no"})\n" +
                 "Last voice event: ${VoiceDiag.last(this@SettingsActivity).ifEmpty { "—" }}"
             ).apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Test voice setup") {
