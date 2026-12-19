@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.70**
+- Package: `com.han.linka` · Current version: **1.71**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -141,7 +141,7 @@ returns to the same scroll position. Live keyboard preview inside
 Appearance (like Gboard's Theme page), System/Light/Dark/AMOLED (pure
 black) +
 accent colours, key height/label size/borders, toolbar **round
-chips** toggle, **toolbar icon size** slider (14–40 dp, button/strip scale with it), **toolbar customize** (Settings → Appearance:
+chips** toggle, **toolbar icon size** slider (14–40 dp, button/strip scale with it; applies to main-row, ⋯ overflow and mode icons alike), **toolbar customize** (Settings → Appearance:
 choose up to 8 main-row tools and reorder with ↑/↓; the rest
 stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active highlight, no divider, icon-over-label expanded grid); before typing the strip shows no suggestion text, tools only; while typing a word the toolbar buttons disappear and suggestions take the full strip, Gboard-style, returning when the word ends), **suggestion soft-wave animation**, tasteful
 **key-press effect on all keys** (key dip + accent ring; main keys, toolbar, chips, suggestions, emoji and panel keys, glide letters and held-key repeats), **emoji size** slider,

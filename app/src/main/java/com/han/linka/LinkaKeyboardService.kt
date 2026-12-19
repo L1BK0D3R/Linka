@@ -1245,7 +1245,7 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(prefs.toolbarIconSizeDp + 30))
+                dp(prefs.toolbarIconSizeDp + 24))
             setPadding(dp(6), 0, dp(6), dp(2))
         }
         for (tool in tools) {
@@ -1254,7 +1254,7 @@ class LinkaKeyboardService : InputMethodService() {
         // Keep 1-2 tool rows the same cell width as full rows.
         repeat(4 - tools.size) {
             row.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(prefs.toolbarIconSizeDp + 26), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(prefs.toolbarIconSizeDp + 20), 1f)
             })
         }
         return row
@@ -1271,16 +1271,16 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             contentDescription = label
-            background = if (active) rounded(palette.accentContainer, 18)
+            background = if (active) rounded(palette.accentContainer, toolbarRadius())
                 else null
-            layoutParams = LinearLayout.LayoutParams(0, dp(prefs.toolbarIconSizeDp + 26), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(prefs.toolbarIconSizeDp + 20), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             }
             addView(IconView(this@LinkaKeyboardService, icon, tint,
-                prefs.toolbarIconSizeDp + 4f).apply {
+                prefs.toolbarIconSizeDp.toFloat()).apply {
                 layoutParams = LinearLayout.LayoutParams(
-                    dp(prefs.toolbarIconSizeDp + 16),
-                    dp(prefs.toolbarIconSizeDp + 16))
+                    dp(prefs.toolbarIconSizeDp + 12),
+                    dp(prefs.toolbarIconSizeDp + 12))
             })
             attachPressEffect(this)
             setOnClickListener {
@@ -1302,7 +1302,7 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(prefs.toolbarIconSizeDp + 30))
+                dp(prefs.toolbarIconSizeDp + 24))
             setPadding(dp(6), 0, dp(6), dp(4))
         }
         // Icon-only mode cells (Han): incognito glasses, height -/+,
@@ -1312,18 +1312,18 @@ class LinkaKeyboardService : InputMethodService() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 contentDescription = desc
-                background = if (active) rounded(palette.accentContainer, 18)
+                background = if (active) rounded(palette.accentContainer, toolbarRadius())
                     else null
-                layoutParams = LinearLayout.LayoutParams(0, dp(prefs.toolbarIconSizeDp + 26), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(prefs.toolbarIconSizeDp + 20), 1f)
                     .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
                 addView(IconView(
                     this@LinkaKeyboardService, icon,
                     if (active) palette.onAccentContainer else palette.keyText,
-                    prefs.toolbarIconSizeDp + 4f
+                    prefs.toolbarIconSizeDp.toFloat()
                 ).apply {
                     layoutParams = LinearLayout.LayoutParams(
-                    dp(prefs.toolbarIconSizeDp + 16),
-                    dp(prefs.toolbarIconSizeDp + 16))
+                    dp(prefs.toolbarIconSizeDp + 12),
+                    dp(prefs.toolbarIconSizeDp + 12))
                 })
                 attachPressEffect(this)
                 setOnClickListener { feedback(); action() }
