@@ -1153,12 +1153,18 @@ class LinkaKeyboardService : InputMethodService() {
         }
         voiceTranscript = transcript
         frame.addView(transcript)
-        val stop = chip("■ Stop") { startVoice() }.apply {
+        val stop = IconView(
+            this, Icon.STOP, palette.onAccentContainer, 20f
+        ).apply {
+            contentDescription = "Stop voice input"
+            background = rounded(palette.accentContainer, 18)
             elevation = dp(2).toFloat()
             layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36),
+                dp(52), dp(36),
                 Gravity.END or Gravity.CENTER_VERTICAL
             ).apply { setMargins(0, 0, dp(8), 0) }
+            attachPressEffect(this)
+            setOnClickListener { feedback(); startVoice() }
         }
         frame.addView(stop)
         return frame
@@ -1222,7 +1228,7 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(60))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
             setPadding(dp(6), 0, dp(6), dp(2))
         }
         for (tool in tools) {
@@ -1231,7 +1237,7 @@ class LinkaKeyboardService : InputMethodService() {
         // Keep 1-2 tool rows the same cell width as full rows.
         repeat(4 - tools.size) {
             row.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
             })
         }
         return row
@@ -1241,29 +1247,20 @@ class LinkaKeyboardService : InputMethodService() {
         icon: Icon, label: String, target: Panel?, onClick: (() -> Unit)? = null
     ): View {
         val active = target != null && panel == target
-        val tint = if (active) palette.onAccentContainer else palette.mutedText
+        val tint = if (active) palette.onAccentContainer else palette.keyText
+        // Icon only (Han): no text label under overflow tools; the
+        // label stays as the accessibility description.
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             contentDescription = label
-            // Gboard feature grid: bare icon over label, pill only when active.
             background = if (active) rounded(palette.accentContainer, 18)
                 else null
-            layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             }
-            addView(IconView(this@LinkaKeyboardService, icon, tint, 24f).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-            })
-            addView(TextView(this@LinkaKeyboardService).apply {
-                text = label
-                textSize = 11.5f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (active) palette.onAccentContainer else palette.keyText)
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(2), dp(2), dp(2), 0)
+            addView(IconView(this@LinkaKeyboardService, icon, tint, 28f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             })
             attachPressEffect(this)
             setOnClickListener {
@@ -1284,37 +1281,46 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
-            setPadding(dp(2), 0, dp(2), dp(4))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
+            setPadding(dp(6), 0, dp(6), dp(4))
         }
-        fun pill(label: String, active: Boolean, action: () -> Unit) {
-            row.addView(TextView(this).apply {
-                text = label
-                textSize = 12.5f
+        // Icon-only mode cells (Han): incognito glasses, height -/+,
+        // hide-keyboard, PC monitor. Names live in contentDescription.
+        fun mode(icon: Icon, desc: String, active: Boolean, action: () -> Unit) {
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (active) palette.onAccentContainer else palette.keyText)
-                background = if (active) rounded(palette.accentContainer, toolbarRadius())
-                    else keyBackground(palette.specialKeyBackground, toolbarRadius())
-                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                contentDescription = desc
+                background = if (active) rounded(palette.accentContainer, 18)
+                    else null
+                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
                     .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                addView(IconView(
+                    this@LinkaKeyboardService, icon,
+                    if (active) palette.onAccentContainer else palette.keyText,
+                    28f
+                ).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                })
                 attachPressEffect(this)
                 setOnClickListener { feedback(); action() }
             })
         }
-        pill(if (incognito()) "Incognito ✓" else "Incognito", incognito()) {
+        mode(Icon.INCOGNITO, "Incognito", incognito()) {
             incognitoSession = !incognitoSession
             refresh()
         }
-        pill("Height −", false) { prefs.keyHeightDp -= 4; refresh() }
-        pill("Height +", false) { prefs.keyHeightDp += 4; refresh() }
-        pill("Hide", false) {
+        mode(Icon.COMPRESS_VERTICAL, "Keyboard height smaller", false) {
+            prefs.keyHeightDp -= 4; refresh()
+        }
+        mode(Icon.EXPAND_VERTICAL, "Keyboard height bigger", false) {
+            prefs.keyHeightDp += 4; refresh()
+        }
+        mode(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
             toolbarExpanded = false
             requestHideSelf(0)
         }
-        pill(if (pcMode()) "PC ✓" else "PC", pcMode()) {
+        mode(Icon.MONITOR, "PC layout", pcMode()) {
             toolbarExpanded = false
             if (pcMode()) {
                 language = "en"
@@ -1795,21 +1801,53 @@ class LinkaKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.x - downX; val dy = event.y - downY
                     if (altViews.isNotEmpty()) {
-                        // Slide to choose among alternates.
+                        // Slide to choose among alternates. Selection is
+                        // 2D (nearest cell centre): the old X-only test
+                        // tied every row to the same column centres, so
+                        // on multi-row popups — '.' has 19 alternates in
+                        // 3 rows — rows 2+ could never be chosen and the
+                        // highlight stuck to row 1. Multi-row popups only
+                        // start tracking once the finger slides up into
+                        // the popup, so hold-and-release without sliding
+                        // still inserts the default (first) alternate
+                        // instead of whichever cell is nearest the key.
+                        // Single-row popups keep Gboard behaviour: slide
+                        // left/right at key level to choose.
                         val loc = IntArray(2); view.getLocationOnScreen(loc)
                         val touchX = loc[0] + event.x
-                        var best = 0; var bestDist = Float.MAX_VALUE
-                        altViews.forEachIndexed { i, tv ->
+                        val touchY = loc[1] + event.y
+                        var popupBottom = Int.MIN_VALUE
+                        var multiRow = false
+                        var firstTop = Int.MAX_VALUE
+                        for (tv in altViews) {
+                            if (tv.width == 0 || tv.height == 0) continue
                             val l = IntArray(2); tv.getLocationOnScreen(l)
-                            val center = l[0] + tv.width / 2f
-                            val d = kotlin.math.abs(touchX - center)
-                            if (d < bestDist) { bestDist = d; best = i }
+                            if (l[1] < firstTop) firstTop = l[1]
+                            if (l[1] > firstTop + dp(4)) multiRow = true
+                            popupBottom = maxOf(popupBottom, l[1] + tv.height)
                         }
-                        if (best != altIndex) {
-                            altIndex = best
-                            highlightAlt(altViews, best)
-                            altViews.getOrNull(best)?.let { pressEffect(it) }
-                            feedback()
+                        val tracking = !multiRow ||
+                            touchY <= popupBottom + dp(16)
+                        if (tracking) {
+                            var best = altIndex; var bestDist = Float.MAX_VALUE
+                            altViews.forEachIndexed { i, tv ->
+                                if (tv.width == 0 || tv.height == 0) {
+                                    return@forEachIndexed
+                                }
+                                val l = IntArray(2); tv.getLocationOnScreen(l)
+                                val dx = touchX - (l[0] + tv.width / 2f)
+                                val dy = if (multiRow) {
+                                    touchY - (l[1] + tv.height / 2f)
+                                } else 0f
+                                val d = dx * dx + dy * dy
+                                if (d < bestDist) { bestDist = d; best = i }
+                            }
+                            if (best != altIndex) {
+                                altIndex = best
+                                highlightAlt(altViews, best)
+                                altViews.getOrNull(best)?.let { pressEffect(it) }
+                                feedback()
+                            }
                         }
                     } else if (key.type == KeyType.BACKSPACE && !pcMode() &&
                         dx < -dp(36)) {
@@ -2901,7 +2939,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setPadding(dp(10), 0, dp(4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
             })
-            bar.addView(chip("Done") {
+            bar.addView(iconChip(Icon.CHECK, "Done") {
                 if (emojiSearchMode) {
                     prefs.rememberEmojiSearch(emojiQuery)
                     exitEmojiSearch(keepQuery = true)
@@ -2923,7 +2961,8 @@ class LinkaKeyboardService : InputMethodService() {
                 setPadding(dp(8), 0, dp(4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
             })
-            bar.addView(chip(
+            bar.addView(iconChip(
+                if (translateCapture) Icon.TRANSLATE else Icon.SEARCH,
                 if (translateCapture) "Translate" else "Search") {
                 when {
                     gifSearchCapture -> submitGifSearch()
@@ -2934,7 +2973,7 @@ class LinkaKeyboardService : InputMethodService() {
                     else -> { translateCapture = false; runTranslate() }
                 }
             })
-            bar.addView(chip("Cancel") {
+            bar.addView(iconChip(Icon.CLOSE, "Cancel") {
                 when {
                     gifSearchCapture -> {
                         gifSearchCapture = false
@@ -3036,7 +3075,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (!prefs.suggestions) return
         // Undo / Quick Paste / calculator chips come first.
         undoInsert?.let { inserted ->
-            bar.addView(chip("Undo") {
+            bar.addView(iconChip(Icon.UNDO, "Undo") {
                 val ic = currentInputConnection
                 val before = ic?.getTextBeforeCursor(inserted.length, 0)?.toString()
                 if (before == inserted) ic.deleteSurroundingText(inserted.length, 0)
@@ -3182,6 +3221,35 @@ class LinkaKeyboardService : InputMethodService() {
             setOnClickListener { feedback(); onClick() }
         }
 
+    /** Icon-only strip chip (Done / Cancel / Undo / Search …). */
+    private fun iconChip(
+        icon: Icon, desc: String, onClick: () -> Unit
+    ): View = IconView(this, icon, palette.keyText, 20f).apply {
+        contentDescription = desc
+        background = rounded(palette.specialKeyBackground, 18)
+        layoutParams = LinearLayout.LayoutParams(dp(46), dp(34))
+            .apply { setMargins(dp(3), dp(6), dp(3), dp(6)) }
+        attachPressEffect(this)
+        setOnClickListener { feedback(); onClick() }
+    }
+
+    /** Icon-only panel action button (Insert / Copy / Play …). */
+    private fun iconActionButton(
+        icon: Icon, desc: String, primary: Boolean = false,
+        onClick: () -> Unit
+    ): View = IconView(
+        this, icon,
+        if (primary) palette.onAccent else palette.onAccentContainer, 22f
+    ).apply {
+        contentDescription = desc
+        background = rounded(
+            if (primary) palette.accent else palette.accentContainer, 16)
+        layoutParams = LinearLayout.LayoutParams(dp(54), dp(40))
+            .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+        attachPressEffect(this)
+        setOnClickListener { feedback(); onClick() }
+    }
+
     private fun insertSuggestion(suggestion: String) {
         val ic = currentInputConnection ?: return
         val prefix = currentWord()
@@ -3240,7 +3308,8 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun panelHeader(
-        title: String, icon: Icon?, actionLabel: String?, onAction: () -> Unit
+        title: String, icon: Icon?, actionIcon: Icon?,
+        actionDesc: String = "", onAction: () -> Unit
     ): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3262,8 +3331,16 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(2), 0, 0, 0)
         })
-        if (actionLabel != null) {
-            row.addView(smallButton(actionLabel, onAction))
+        if (actionIcon != null) {
+            // Icon-only header action (Han); name in contentDescription.
+            row.addView(IconView(this, actionIcon, palette.accent, 22f).apply {
+                contentDescription = actionDesc
+                background = rounded(palette.accentContainer, 16)
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(38))
+                    .apply { setMargins(dp(3), 0, dp(3), 0) }
+                attachPressEffect(this)
+                setOnClickListener { feedback(); onAction() }
+            })
         }
         row.addView(iconButton(Icon.CLOSE, "Back to keyboard") { showPanel(Panel.KEYBOARD) })
         return row
@@ -3324,11 +3401,8 @@ class LinkaKeyboardService : InputMethodService() {
         // the history can always be emptied completely.
         container.addView(panelHeader(
             "Clipboard", Icon.CLIPBOARD,
-            when {
-                entries.isEmpty() -> null
-                hasUnpinned -> "Clear"
-                else -> "Clear pinned"
-            }
+            if (entries.isEmpty()) null else Icon.TRASH,
+            if (hasUnpinned) "Clear clipboard" else "Clear pinned"
         ) {
             suppressCurrentClip()
             if (hasUnpinned) clipboardStore.clearUnpinned()
@@ -3394,7 +3468,7 @@ class LinkaKeyboardService : InputMethodService() {
                 })
             }
             row.addView(iconButton(
-                Icon.PIN, if (entry.pinned) "Unpin" else "Pin",
+                Icon.PUSH_PIN, if (entry.pinned) "Unpin" else "Pin",
                 if (entry.pinned) palette.accent else palette.mutedText
             ) {
                 clipboardStore.togglePinEntry(entry)
@@ -3507,7 +3581,8 @@ class LinkaKeyboardService : InputMethodService() {
     // ------------------------------------------------------------- saved text
     private fun buildSavedPanel(): View {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("Saved text", Icon.BOOKMARK, "+ Clipboard") {
+        container.addView(panelHeader("Saved text", Icon.BOOKMARK, Icon.PLUS,
+            "Add latest clipboard text") {
             captureClipboard()
             clipboardStore.all().firstOrNull()?.let { savedStore.add(it.text) }
             showPanel(Panel.SAVED)
@@ -3548,7 +3623,7 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             })
             row.addView(iconButton(
-                Icon.PIN, if (entry.pinned) "Unpin" else "Pin",
+                Icon.PUSH_PIN, if (entry.pinned) "Unpin" else "Pin",
                 if (entry.pinned) palette.accent else palette.mutedText
             ) {
                 savedStore.togglePin(entry.text)
@@ -3581,24 +3656,21 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT)
             setPadding(dp(8), 0, dp(8), dp(8))
         }
-        container.addView(panelHeader("Text editing", Icon.EDIT, null) {})
+        container.addView(panelHeader("Text editing", Icon.EDIT, null, "") {})
 
         fun editButton(
-            label: String, weight: Float = 1f, textSizeSp: Float = 14f,
+            icon: Icon, weight: Float = 1f,
             primary: Boolean = false, active: Boolean = false,
-            repeat: Boolean = false, description: String = label,
+            repeat: Boolean = false, description: String,
             action: () -> Unit
-        ): View = TextView(this).apply {
-            text = label
-            textSize = textSizeSp
-            gravity = Gravity.CENTER
-            contentDescription = description
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(when {
+        ): View = IconView(
+            this, icon, when {
                 primary -> palette.onAccent
                 active -> palette.onAccentContainer
                 else -> palette.keyText
-            })
+            }, 26f
+        ).apply {
+            contentDescription = description
             background = keyBackground(when {
                 primary -> palette.accent
                 active -> palette.accentContainer
@@ -3641,37 +3713,38 @@ class LinkaKeyboardService : InputMethodService() {
 
         // Cursor cluster: word / char steps around the Select toggle.
         container.addView(editRow(1.15f,
-            editButton("«", textSizeSp = 20f, repeat = true,
+            editButton(Icon.CHEVRONS_LEFT, repeat = true,
                 description = "Previous word") { moveWord(-1) },
-            editButton("‹", textSizeSp = 22f, repeat = true,
+            editButton(Icon.CHEVRON_LEFT, repeat = true,
                 description = "Cursor left") { moveCursor(-1) },
-            editButton(if (selecting) "Select ✓" else "Select",
+            editButton(Icon.SELECT,
                 weight = 1.7f, active = selecting,
                 description = "Toggle text selection") {
                 selecting = !selecting
                 showPanel(Panel.EDIT)
             },
-            editButton("›", textSizeSp = 22f, repeat = true,
+            editButton(Icon.CHEVRON_RIGHT, repeat = true,
                 description = "Cursor right") { moveCursor(1) },
-            editButton("»", textSizeSp = 20f, repeat = true,
+            editButton(Icon.CHEVRONS_RIGHT, repeat = true,
                 description = "Next word") { moveWord(1) }
         ))
         // Clipboard group; Paste is the primary action.
         container.addView(editRow(1f,
-            editButton("Select all") {
+            editButton(Icon.SELECT_ALL,
+                description = "Select all") {
                 currentInputConnection
                     ?.performContextMenuAction(android.R.id.selectAll)
             },
-            editButton("Copy") {
+            editButton(Icon.COPY, description = "Copy") {
                 currentInputConnection
                     ?.performContextMenuAction(android.R.id.copy)
             },
-            editButton("Cut") {
+            editButton(Icon.CUT, description = "Cut") {
                 currentInputConnection
                     ?.performContextMenuAction(android.R.id.cut)
                 selecting = false
             },
-            editButton("Paste", primary = true) {
+            editButton(Icon.PASTE, primary = true, description = "Paste") {
                 currentInputConnection
                     ?.performContextMenuAction(android.R.id.paste)
                 selecting = false
@@ -3679,23 +3752,32 @@ class LinkaKeyboardService : InputMethodService() {
         ))
         // Navigation group.
         container.addView(editRow(1f,
-            editButton("Word", description = "Select current word") {
+            editButton(Icon.WORD, description = "Select current word") {
                 selectCurrentWord()
             },
-            editButton("Home") { sendKey(KeyEvent.KEYCODE_MOVE_HOME) },
-            editButton("End") { sendKey(KeyEvent.KEYCODE_MOVE_END) },
-            editButton("PgUp", description = "Page up") {
+            editButton(Icon.HOME, description = "Home") {
+                sendKey(KeyEvent.KEYCODE_MOVE_HOME)
+            },
+            editButton(Icon.END, description = "End") {
+                sendKey(KeyEvent.KEYCODE_MOVE_END)
+            },
+            editButton(Icon.PAGE_UP, description = "Page up") {
                 sendKey(KeyEvent.KEYCODE_PAGE_UP)
             },
-            editButton("PgDn", description = "Page down") {
+            editButton(Icon.PAGE_DOWN, description = "Page down") {
                 sendKey(KeyEvent.KEYCODE_PAGE_DOWN)
             }
         ))
         // History group + quiet tip filling the remaining space.
         container.addView(editRow(1f,
-            editButton("Undo") { sendCtrlKey(KeyEvent.KEYCODE_Z) },
-            editButton("Redo") { sendCtrlKey(KeyEvent.KEYCODE_Y) },
-            editButton("Delete", repeat = true) { deleteOne() },
+            editButton(Icon.UNDO, description = "Undo") {
+                sendCtrlKey(KeyEvent.KEYCODE_Z)
+            },
+            editButton(Icon.REDO, description = "Redo") {
+                sendCtrlKey(KeyEvent.KEYCODE_Y)
+            },
+            editButton(Icon.BACKSPACE, repeat = true,
+                description = "Delete") { deleteOne() },
             TextView(this).apply {
                 text = "Hold Space + drag\nto move the cursor"
                 textSize = 11.5f
@@ -3769,7 +3851,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun buildReadPanel(): View {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("Read aloud", Icon.SPEAKER, "Clipboard") {
+        container.addView(panelHeader("Read aloud", Icon.SPEAKER, Icon.CLIPBOARD,
+            "Read clipboard text") {
             captureClipboard()
             readText = clipboardStore.all().firstOrNull()?.text ?: readText
             showPanel(Panel.READ)
@@ -3790,8 +3873,8 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
         })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(smallButton("Play") { speakReadText() })
-        row.addView(smallButton("Stop") { tts?.stop() })
+        row.addView(iconActionButton(Icon.PLAY, "Play") { speakReadText() })
+        row.addView(iconActionButton(Icon.STOP, "Stop") { tts?.stop() })
         for (speed in listOf(0.8f, 1.0f, 1.2f)) {
             row.addView(smallButton(
                 (if (ttsSpeed == speed) "● " else "") + speed + "×"
@@ -4033,11 +4116,9 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         if (emojiSearchMode) {
-            row.addView(TextView(this).apply {
-                text = "‹"
-                textSize = 26f
-                setTextColor(palette.keyText)
-                gravity = Gravity.CENTER
+            row.addView(IconView(
+                this, Icon.CHEVRON_LEFT, palette.keyText, 24f
+            ).apply {
                 contentDescription = "Back to emoji"
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
                 attachPressEffect(this)
@@ -4062,11 +4143,9 @@ class LinkaKeyboardService : InputMethodService() {
         row.addView(field)
         // Clear button: only meaningful with a query; kept in the tree
         // (invisible when empty) so the field width never jumps.
-        row.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 16f
-            setTextColor(palette.mutedText)
-            gravity = Gravity.CENTER
+        row.addView(IconView(
+            this, Icon.CLOSE, palette.mutedText, 20f
+        ).apply {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
             visibility = if (emojiQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
@@ -4086,8 +4165,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun updateEmojiSearchField() {
         emojiSearchField?.apply {
-            text = if (emojiQuery.isEmpty()) "🔍  Search emoji"
-                else "🔍  $emojiQuery"
+            text = if (emojiQuery.isEmpty()) "Search emoji"
+                else emojiQuery
             setTextColor(
                 if (emojiQuery.isEmpty()) palette.mutedText else palette.keyText)
             // Clear ✕ sibling visibility follows the query.
@@ -4194,13 +4273,13 @@ class LinkaKeyboardService : InputMethodService() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        container.addView(panelHeader("Stickers", Icon.EMOJI, "+ Create") {
+        container.addView(panelHeader("Stickers", Icon.STICKER, Icon.PLUS, "Create sticker") {
             openSettings()
         })
         val stickers = StickerStore.all(this)
         if (stickers.isEmpty()) {
             container.addView(TextView(this).apply {
-                text = "No stickers yet. Tap + Create and pick a photo " +
+                text = "No stickers yet. Tap the + button and pick a photo " +
                     "in Settings → Stickers."
                 textSize = 14f
                 setTextColor(palette.mutedText)
@@ -4352,7 +4431,7 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
         }
         container.addView(panelHeader("Password generator", Icon.LOCK,
-            "New") {
+            Icon.REFRESH, "New password") {
             generatedPassword = generatePassword()
             showPanel(Panel.PASSWORD)
         })
@@ -4425,9 +4504,12 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
-        fun toggle(label: String, checked: Boolean, flip: () -> Unit) {
+        fun toggle(
+            glyph: String, desc: String, checked: Boolean, flip: () -> Unit
+        ) {
             toggles.addView(TextView(this).apply {
-                text = if (checked) "$label ✓" else label
+                text = glyph
+                contentDescription = desc
                 textSize = 13f
                 gravity = Gravity.CENTER
                 isSingleLine = true
@@ -4450,13 +4532,13 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             })
         }
-        toggle("Numbers", prefs.passwordNumbers) {
+        toggle("123", "Numbers", prefs.passwordNumbers) {
             prefs.passwordNumbers = !prefs.passwordNumbers
         }
-        toggle("Symbols", prefs.passwordSymbols) {
+        toggle("#@!", "Symbols", prefs.passwordSymbols) {
             prefs.passwordSymbols = !prefs.passwordSymbols
         }
-        toggle("Uppercase", prefs.passwordUppercase) {
+        toggle("Aa", "Uppercase", prefs.passwordUppercase) {
             prefs.passwordUppercase = !prefs.passwordUppercase
         }
         body.addView(toggles)
@@ -4464,11 +4546,12 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(2))
         }
-        buttons.addView(smallButton("Insert") {
+        buttons.addView(iconActionButton(Icon.INSERT, "Insert password",
+            primary = true) {
             currentInputConnection?.commitText(generatedPassword, 1)
             showPanel(Panel.KEYBOARD)
         })
-        buttons.addView(smallButton("Copy") {
+        buttons.addView(iconActionButton(Icon.COPY, "Copy password") {
             val clip = ClipData.newPlainText(
                 "password", generatedPassword)
             if (Build.VERSION.SDK_INT >= 33) {
@@ -4486,7 +4569,7 @@ class LinkaKeyboardService : InputMethodService() {
                 "Copied — not saved in clipboard history",
                 Toast.LENGTH_SHORT).show()
         })
-        buttons.addView(smallButton("Regenerate") {
+        buttons.addView(iconActionButton(Icon.REFRESH, "Regenerate password") {
             generatedPassword = generatePassword()
             showPanel(Panel.PASSWORD)
         })
@@ -4535,7 +4618,7 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildKeyboard())
             return container
         }
-        container.addView(panelHeader("Translate", Icon.GLOBE, "Settings") {
+        container.addView(panelHeader("Translate", Icon.GLOBE, Icon.GEAR, "Settings") {
             openSettings()
         })
         container.addView(buildTranslateLangBar())
@@ -4560,16 +4643,18 @@ class LinkaKeyboardService : InputMethodService() {
             }
         })
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(smallButton("Use selected / typed text") {
+        buttons.addView(iconActionButton(Icon.TEXT_FIELD,
+            "Use selected or typed text") {
             val ic = currentInputConnection
             val selected = ic?.getSelectedText(0)?.toString()
             translateInput = (selected
                 ?: ic?.getTextBeforeCursor(1000, 0)?.toString() ?: "").trim()
             showPanel(Panel.TRANSLATE)
         })
-        buttons.addView(smallButton("Translate") { runTranslate() })
+        buttons.addView(iconActionButton(Icon.TRANSLATE, "Translate",
+            primary = true) { runTranslate() })
         if (translateInput.isNotEmpty()) {
-            buttons.addView(smallButton("Clear") {
+            buttons.addView(iconActionButton(Icon.CLOSE, "Clear") {
                 translateInput = ""
                 translateResult = null
                 translateStatus = ""
@@ -4600,12 +4685,14 @@ class LinkaKeyboardService : InputMethodService() {
             val resultButtons = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
-            resultButtons.addView(smallButton("Insert") {
+            resultButtons.addView(iconActionButton(Icon.INSERT,
+                "Insert translation", primary = true) {
                 commit(result)
                 translateResult = null
                 showPanel(Panel.KEYBOARD)
             })
-            resultButtons.addView(smallButton("Copy") {
+            resultButtons.addView(iconActionButton(Icon.COPY,
+                "Copy translation") {
                 val cm = getSystemService(ClipboardManager::class.java)
                 cm?.setPrimaryClip(ClipData.newPlainText("translation", result))
                 Toast.makeText(this@LinkaKeyboardService,
@@ -4649,11 +4736,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setOnClickListener { feedback(); openLangPicker(side) }
             }
         row.addView(pill(translateSource(), 0))
-        row.addView(TextView(this).apply {
-            text = "⇄"
-            textSize = 20f
-            setTextColor(palette.accent)
-            gravity = Gravity.CENTER
+        row.addView(IconView(this, Icon.SWAP, palette.accent, 24f).apply {
             contentDescription = "Swap languages"
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
             attachPressEffect(this)
@@ -4741,11 +4824,9 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
-        row.addView(TextView(this).apply {
-            text = "‹"
-            textSize = 26f
-            setTextColor(palette.keyText)
-            gravity = Gravity.CENTER
+        row.addView(IconView(
+            this, Icon.CHEVRON_LEFT, palette.keyText, 24f
+        ).apply {
             contentDescription = "Back to Translate"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
             attachPressEffect(this)
@@ -4762,11 +4843,9 @@ class LinkaKeyboardService : InputMethodService() {
         }
         langSearchField = field
         row.addView(field)
-        row.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 16f
-            setTextColor(palette.mutedText)
-            gravity = Gravity.CENTER
+        row.addView(IconView(
+            this, Icon.CLOSE, palette.mutedText, 20f
+        ).apply {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
             visibility = View.INVISIBLE
@@ -4785,8 +4864,8 @@ class LinkaKeyboardService : InputMethodService() {
     private fun updateLangSearchField() {
         langSearchField?.apply {
             val sideName = if (langPickerSide == 0) "from" else "to"
-            text = if (langQuery.isEmpty()) "🔍  Translate $sideName…"
-                else "🔍  $langQuery"
+            text = if (langQuery.isEmpty()) "Translate $sideName…"
+                else langQuery
             setTextColor(
                 if (langQuery.isEmpty()) palette.mutedText else palette.keyText)
             (parent as? ViewGroup)?.let { row ->
@@ -4853,7 +4932,7 @@ class LinkaKeyboardService : InputMethodService() {
             val langSection = when {
                 searching -> ""
                 lang.code == TranslateLanguage.AUTO_CODE -> ""
-                lang.code in pinned -> "📌 Pinned"
+                lang.code in pinned -> "Pinned"
                 lang.code in recent -> "Recent"
                 else -> "All languages"
             }
@@ -4907,12 +4986,12 @@ class LinkaKeyboardService : InputMethodService() {
         })
         row.addView(labels)
         if (lang.code != TranslateLanguage.AUTO_CODE) {
-            row.addView(TextView(this).apply {
-                text = "📌"
-                textSize = 16f
-                gravity = Gravity.CENTER
+            row.addView(IconView(
+                this, Icon.PUSH_PIN,
+                if (pinned) palette.accent else palette.mutedText, 22f
+            ).apply {
                 // Unpinned pin is faded; pinned is full-strength.
-                alpha = if (pinned) 1f else 0.28f
+                alpha = if (pinned) 1f else 0.4f
                 contentDescription =
                     if (pinned) "Unpin ${lang.english}" else "Pin ${lang.english}"
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
@@ -4979,8 +5058,8 @@ class LinkaKeyboardService : InputMethodService() {
         // Search bar: tapping switches to the keyboard in capture mode,
         // where typing edits the query instead of the host app.
         container.addView(TextView(this).apply {
-            text = if (gifQuery.isBlank()) "🔍  Search GIFs"
-                else "🔍  $gifQuery   ✕"
+            text = if (gifQuery.isBlank()) "Search GIFs"
+                else gifQuery
             textSize = 14f
             setTextColor(if (gifQuery.isBlank()) palette.mutedText else palette.keyText)
             background = rounded(palette.keyBackground, 12, palette.outline)
@@ -5028,7 +5107,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(palette.mutedText)
                 setPadding(dp(14), dp(16), dp(14), dp(8))
             })
-            container.addView(chip("Open Settings") { openSettings() })
+            container.addView(iconChip(Icon.GEAR, "Open Settings") { openSettings() })
             return container
         }
 
@@ -5039,7 +5118,7 @@ class LinkaKeyboardService : InputMethodService() {
                 container.addView(gifStatus("Loading GIFs…"))
             gifError.isNotEmpty() && gifItems.isEmpty() -> {
                 container.addView(gifStatus(gifError))
-                container.addView(chip("Retry") {
+                container.addView(iconChip(Icon.REFRESH, "Retry") {
                     gifError = ""
                     gifLoadedFor = null
                     showPanel(Panel.EMOJI)
@@ -5292,28 +5371,26 @@ class LinkaKeyboardService : InputMethodService() {
     // --------------------------------------------------------------------- AI
     private fun buildAiPanel(): View {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("AI · ${prefs.geminiModel}", Icon.SPARKLE, "Settings") { openSettings() })
+        container.addView(panelHeader("AI · ${prefs.geminiModel}", Icon.SPARKLE, Icon.GEAR,
+            "Settings") { openSettings() })
 
+        // Icon-only AI actions (Han); names in contentDescription.
         val actions = listOf(
-            "rewrite" to "Rewrite",
-            "grammar" to "Fix grammar",
-            "translate" to "EN ⇄ မြန်မာ",
-            "formal" to "Formal",
-            "shorten" to "Shorten",
-            "emoji" to "Emoji ✨"
+            Triple("rewrite", "Rewrite", Icon.EDIT),
+            Triple("grammar", "Fix grammar", Icon.GRAMMAR),
+            Triple("translate", "Translate EN and Myanmar", Icon.TRANSLATE),
+            Triple("formal", "Formal", Icon.FORMAL),
+            Triple("shorten", "Shorten", Icon.SHORTEN),
+            Triple("emoji", "Emoji suggestions", Icon.EMOJI)
         )
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((action, label) in actions) {
-            actionRow.addView(TextView(this).apply {
-                text = label
-                textSize = 12.5f
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER
-                setTextColor(palette.onAccentContainer)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        for ((action, label, icon) in actions) {
+            actionRow.addView(IconView(
+                this, icon, palette.onAccentContainer, 24f
+            ).apply {
+                contentDescription = label
                 background = rounded(palette.accentContainer, 12)
-                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                     .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
                 attachPressEffect(this)
                 setOnClickListener { feedback(); runAi(action) }
@@ -5398,7 +5475,8 @@ class LinkaKeyboardService : InputMethodService() {
                 isHorizontalScrollBarEnabled = false
                 addView(emojiRow)
             })
-            body.addView(smallButton("Insert all") {
+            body.addView(iconActionButton(Icon.INSERT, "Insert all emoji",
+                primary = true) {
                 commit(aiEmojis.joinToString(" "))
                 aiEmojis.forEach { emojiRecents.add(it) }
             })
@@ -5415,15 +5493,16 @@ class LinkaKeyboardService : InputMethodService() {
                 ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
             })
             val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            buttons.addView(smallButton("Insert") {
+            buttons.addView(iconActionButton(Icon.INSERT, "Insert result",
+                primary = true) {
                 commit(result)
                 aiResult = null
                 showPanel(Panel.KEYBOARD)
             })
-            buttons.addView(smallButton("Replace original") {
+            buttons.addView(iconActionButton(Icon.REPLACE, "Replace original") {
                 replaceWithAiResult(result)
             })
-            buttons.addView(smallButton("Discard") {
+            buttons.addView(iconActionButton(Icon.TRASH, "Discard result") {
                 aiResult = null
                 aiStatus = ""
                 showPanel(Panel.AI)

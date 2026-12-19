@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.64**
+- Package: `com.han.linka` · Current version: **1.65**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -53,7 +53,12 @@ leaving the panel) · text editing (cursor/word/select/copy/cut/paste,
 undo/redo) · saved text with one-tap Undo · quick-paste chip ·
 number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · ⋯ More menu
 (Saved / Emoji / Translate / Password / Read / Sticker /
-Settings, then incognito / height / PC modes).
+Settings, then incognito / height / PC modes). Toolbar and panel
+actions are **icon-only** (drawn line icons, no text labels —
+incognito, height −/+, hide, PC, edit/copy/cut/paste, AI actions,
+insert/copy/discard, …); names remain as accessibility
+descriptions. Text stays only where it is content: suggestions,
+language names, AI tones, GIF categories, paste previews.
 
 - **Password generator** (⋯ → Password) — `SecureRandom`, length
   8–64 slider, Numbers / Symbols / Uppercase toggles (lowercase
@@ -161,7 +166,7 @@ Dvorak-layout + dictionary zip to unzip, edit and re-import.
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.64 (build N)"). In-app: **entering the app automatically
+"Version 1.65 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
