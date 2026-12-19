@@ -117,19 +117,30 @@ class Prefs(context: Context) {
         get() = sp.getString("github_token", "") ?: ""
         set(v) = sp.edit().putString("github_token", v.trim()).apply()
 
-    /** GIF provider: "tenor" or "giphy" (both need the user's free key). */
+    /** GIF provider: "giphy" (default) or "tenor". */
     var gifProvider: String
-        get() = sp.getString("gif_provider", "tenor") ?: "tenor"
+        get() = sp.getString("gif_provider", "giphy") ?: "giphy"
         set(v) = sp.edit().putString("gif_provider", v).apply()
 
     /**
-     * Tenor/GIPHY API key, entered by the user in Settings → GIF and kept
-     * only in private SharedPreferences, like the Gemini key. There is no
-     * legitimate no-key GIF API, so this is required for the GIF tab.
+     * Optional user override for the Tenor/GIPHY API key, entered in
+     * Settings → GIF and kept only in private SharedPreferences.
+     * Blank means: use the built-in GIPHY key below.
      */
     var gifApiKey: String
         get() = sp.getString("gif_api_key", "") ?: ""
         set(v) = sp.edit().putString("gif_api_key", v.trim()).apply()
+
+    /**
+     * Provider actually used: with no user key, GIPHY with the built-in
+     * key, so the GIF tab works out of the box.
+     */
+    val effectiveGifProvider: String
+        get() = if (gifApiKey.isBlank()) "giphy" else gifProvider
+
+    /** Key actually used: the user's override, else the built-in key. */
+    val effectiveGifApiKey: String
+        get() = gifApiKey.ifBlank { BUILT_IN_GIPHY_KEY }
 
     /** Epoch ms of the last update check (auto-check throttle). */
     var lastUpdateCheck: Long
@@ -151,6 +162,13 @@ class Prefs(context: Context) {
     companion object {
         /** Free-tier Gemini model (rate-limited, no billing needed). */
         const val DEFAULT_MODEL: String = "gemini-3.5-flash-lite"
+
+        /**
+         * Built-in GIPHY API key, embedded at the app owner's direction
+         * so GIF search works out of the box. A user key entered in
+         * Settings → GIF overrides it.
+         */
+        const val BUILT_IN_GIPHY_KEY: String = "QohR9GkuLFxIkfyuFoMCVdzAMenozG4o"
         const val DEFAULT_ACCENT: Int = 0xFF2563EB.toInt() // muted blue
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF2563EB.toInt(),

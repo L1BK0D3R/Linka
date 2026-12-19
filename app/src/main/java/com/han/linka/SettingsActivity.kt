@@ -836,10 +836,10 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            addView(body("GIF search needs your own free API key — Tenor " +
-                "and GIPHY have no no-key option. Stored on this device only.\n" +
-                "Tenor: developers.google.com/tenor\n" +
-                "GIPHY: developers.giphy.com"))
+            addView(body("GIF search uses GIPHY by default — no setup " +
+                "needed. Optionally enter your own Tenor or GIPHY key " +
+                "to override; it is stored on this device only. " +
+                "Leave the key blank to use the built-in GIPHY key."))
             addView(fieldLabel("Provider").apply {
                 layoutParams = matchWrap(top = 12)
             })
@@ -854,7 +854,8 @@ class SettingsActivity : Activity() {
                 layoutParams = matchWrap(top = 14)
             })
             val gifKeyField = inputField(
-                if (prefs.gifProvider == "giphy") "GIPHY API key"
+                if (prefs.gifProvider == "giphy")
+                    "GIPHY API key (optional)"
                 else "Tenor API key"
             ).apply {
                 inputType = InputType.TYPE_CLASS_TEXT or
