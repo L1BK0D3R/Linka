@@ -82,7 +82,7 @@ Gemini AI actions.
 - **Modes** — incognito (auto in password/no-learning fields + manual
   toggle; nothing learned), one-handed left/right, height resize from
   the ⋯ menu, field-aware layouts (number/phone pad, email/URL no-correct).
-- **Themes** — presets (Ocean/Forest/Sunset/Rose/Mono), key borders toggle.
+- **Themes** — System/Light/Dark + accent colors, key borders toggle.
 - **Emoji** — recents tab, kaomoji/text-sticker tab, skin tones.
   **Clipboard images** insert via commitContent where the app accepts them.
 - **Editing** — select word, Home/End/PgUp/PgDn, space flick switches

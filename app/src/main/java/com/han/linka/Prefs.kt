@@ -95,11 +95,6 @@ class Prefs(context: Context) {
     /** 0 off, 1 left, 2 right. */
     var oneHanded: Int
         get() = sp.getInt("one_handed", 0); set(v) = sp.edit().putInt("one_handed", v.coerceIn(0, 2)).apply()
-    /** Theme preset name; "default" follows light/dark + accent. */
-    var themePreset: String
-        get() = sp.getString("theme_preset", "default") ?: "default"
-        set(v) = sp.edit().putString("theme_preset", v).apply()
-
     /** Selected AI Rewrite tone id (see AiClient.tones). */
     var aiTone: String
         get() = sp.getString("ai_tone", "natural") ?: "natural"
@@ -170,25 +165,6 @@ data class Palette(
 ) {
     companion object {
         fun of(prefs: Prefs, context: Context): Palette {
-            // Named presets (Gboard-style themes); default = light/dark.
-            when (prefs.themePreset) {
-                "ocean" -> return Palette(0xFF0B2239.toInt(), 0xFF173A5E.toInt(), 0xFF102C49.toInt(),
-                    0xFFEAF4FF.toInt(), 0xFF9FC3E8.toInt(), 0xFF38BDF8.toInt(),
-                    0xFF164E7A.toInt(), 0xFFEAF4FF.toInt(), 0xFF24507A.toInt(), true)
-                "forest" -> return Palette(0xFF12271C.toInt(), 0xFF1E4030.toInt(), 0xFF173325.toInt(),
-                    0xFFE9F7EE.toInt(), 0xFFA3C9B2.toInt(), 0xFF34D399.toInt(),
-                    0xFF1F5C40.toInt(), 0xFFE9F7EE.toInt(), 0xFF2A5440.toInt(), true)
-                "sunset" -> return Palette(0xFF2B1A24.toInt(), 0xFF472A3A.toInt(), 0xFF38202E.toInt(),
-                    0xFFFFF1E6.toInt(), 0xFFD9A8B8.toInt(), 0xFFFB923C.toInt(),
-                    0xFF6B3249.toInt(), 0xFFFFF1E6.toInt(), 0xFF5A3A4C.toInt(), true)
-                "rose" -> return Palette(0xFFF9E8EE.toInt(), 0xFFFFFFFF.toInt(), 0xFFF2CFDD.toInt(),
-                    0xFF3A1F2B.toInt(), 0xFF9A6B7D.toInt(), 0xFFDB2777.toInt(),
-                    0xFFF7C9DA.toInt(), 0xFF9D174D.toInt(), 0xFFF0CBD9.toInt(), false)
-                "mono" -> return Palette(0xFF111111.toInt(), 0xFF2A2A2A.toInt(), 0xFF1C1C1C.toInt(),
-                    0xFFF5F5F5.toInt(), 0xFFAAAAAA.toInt(), 0xFFF5F5F5.toInt(),
-                    0xFF3D3D3D.toInt(), 0xFFF5F5F5.toInt(), 0xFF383838.toInt(), true,
-                    onAccent = 0xFF111111.toInt())
-            }
             return if (prefs.isDark(context)) Palette(
                 background = 0xFF1B1C1F.toInt(),
                 keyBackground = 0xFF34373D.toInt(),

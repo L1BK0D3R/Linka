@@ -253,34 +253,6 @@ class SettingsActivity : Activity() {
             }
         })
         addView(dividerView())
-        // Theme preset chips
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            addView(rowLabel("Theme preset"))
-            val row = LinearLayout(this@SettingsActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            for ((value, label) in listOf(
-                "default" to "Default", "ocean" to "Ocean", "forest" to "Forest",
-                "sunset" to "Sunset", "rose" to "Rose", "mono" to "Mono"
-            )) {
-                val active = prefs.themePreset == value
-                row.addView(TextView(this@SettingsActivity).apply {
-                    text = label
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    setTextColor(if (active) Color.WHITE else muted)
-                    background = rounded(if (active) prefs.accent else field, 9)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
-                        .apply { setMargins(dp(2), 0, dp(2), 0) }
-                    setOnClickListener { prefs.themePreset = value; buildUi() }
-                })
-            }
-            addView(row.apply { layoutParams = matchWrap(top = 10) })
-        })
-        addView(dividerView())
         addView(sliderRow("Key height", "${prefs.keyHeightDp * 100 / 54}%",
             prefs.keyHeightDp - 44, 28) { value, label ->
             prefs.keyHeightDp = 44 + value
