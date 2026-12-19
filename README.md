@@ -9,6 +9,19 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
+## Features (v1.49)
+
+- **Auto update prompt + progress download button (v1.49)** — the
+  auto update check (every 6 hours, now on open and on resume)
+  shows an update prompt dialog when a newer release exists, once
+  per build (Later dismisses it; manual check prompts every time).
+  Download opens the App update page and the download button itself
+  becomes the progress button: accent fill grows with the download
+  and the label shows the percentage, instead of a plain
+  "Working…" button with progress only in the status text. Failed
+  auto-checks are throttled too, so a missing token does not retry
+  on every open.
+
 ## Features (v1.48)
 
 - **No Autofill button; data chips reappear for re-selection

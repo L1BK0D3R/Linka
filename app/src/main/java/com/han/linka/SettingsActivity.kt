@@ -51,6 +51,14 @@ class SettingsActivity : Activity() {
     private var updateBusy = false
     private var downloadedApk: java.io.File? = null
     private var updateStatusView: TextView? = null
+    // Download progress button (v1.49): while downloading, the
+    // download button itself fills with progress and shows %.
+    private var updateDownloading = false
+    private var downloadPct = 0
+    private var downloadFillView: View? = null
+    private var downloadSpacerView: View? = null
+    private var downloadLabelView: TextView? = null
+    private var updatePromptShowing = false
     private var dark = false
     private var bg = 0
     private var card = 0
@@ -76,9 +84,14 @@ class SettingsActivity : Activity() {
         prefs = Prefs(this)
         buildUi()
         maybeRequestMic()
-        // Quiet auto-check at most every 6 hours; result shows in the
-        // App update card. Failures (e.g. private repo, no token) stay
-        // in the card only, no toast.
+        maybeAutoCheckUpdate()
+    }
+
+    /** Auto update check, at most every 6 hours, on open and on
+     *  resume. A newer release shows an update prompt (once per
+     *  build); failures (private repo, no token) stay in the App
+     *  update card only. */
+    private fun maybeAutoCheckUpdate() {
         if (System.currentTimeMillis() - prefs.lastUpdateCheck > 6 * 3600_000L) {
             checkForUpdate(manual = false)
         }
@@ -104,7 +117,10 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // Setup/permission status may have changed in system settings.
-        if (::prefs.isInitialized) buildUi()
+        if (::prefs.isInitialized) {
+            buildUi()
+            maybeAutoCheckUpdate()
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -517,6 +533,8 @@ class SettingsActivity : Activity() {
             val release = updateRelease
             val apk = downloadedApk
             when {
+                updateDownloading -> addView(downloadProgressButton()
+                    .apply { layoutParams = matchWrap(top = 10) })
                 updateBusy -> addView(primaryButton("Working…") {}
                     .apply { layoutParams = matchWrap(top = 10); isEnabled = false })
                 apk != null && apk.isFile -> {
@@ -585,11 +603,18 @@ class SettingsActivity : Activity() {
                         "Update available (${release.displayVersion})."
                     else
                         "You are up to date (latest ${release.displayVersion})."
-                    if (manual && release.newerThanInstalled)
-                        toast("Update available: ${release.displayVersion}")
                     buildUi()
+                    if (release.newerThanInstalled &&
+                        (manual || prefs.updatePromptedCode !=
+                            release.candidateCode)
+                    ) {
+                        showUpdatePrompt(release)
+                    }
                 }
             } catch (e: Exception) {
+                // Throttle auto retries too (e.g. no token yet);
+                // manual check still runs any time.
+                prefs.lastUpdateCheck = System.currentTimeMillis()
                 runOnUiThread {
                     updateBusy = false
                     updateStatus = e.message ?: "Update check failed"
@@ -599,9 +624,98 @@ class SettingsActivity : Activity() {
         }.start()
     }
 
+    /** Update prompt shown when a newer release is found (auto-check
+     *  once per build, manual check every time). Download jumps to
+     *  the App update page so the progress button is visible. */
+    private fun showUpdatePrompt(release: Updater.Release) {
+        if (updatePromptShowing || isFinishing) return
+        updatePromptShowing = true
+        prefs.updatePromptedCode = release.candidateCode
+        val size = if (release.assetSize > 0)
+            " (${release.assetSize / 1024 / 1024} MB)" else ""
+        AlertDialog.Builder(this)
+            .setTitle("Update available")
+            .setMessage(
+                "${release.displayVersion}$size is ready. " +
+                    "You have ${Updater.installedDisplay(this)}.")
+            .setPositiveButton("Download") { _, _ ->
+                updatePromptShowing = false
+                currentPage = "App update"
+                downloadUpdate(release)
+            }
+            .setNegativeButton("Later") { _, _ ->
+                updatePromptShowing = false
+            }
+            .setOnCancelListener { updatePromptShowing = false }
+            .show()
+    }
+
+    /** The download button while downloading: accent fill grows
+     *  with progress, label shows the percentage. */
+    private fun downloadProgressButton(): View {
+        val fill = View(this).apply {
+            background = rounded(prefs.accent, 10)
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT,
+                downloadPct.coerceIn(0, 100).toFloat())
+        }
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT,
+                (100 - downloadPct.coerceIn(0, 100)).toFloat())
+        }
+        downloadFillView = fill
+        downloadSpacerView = spacer
+        val label = TextView(this).apply {
+            text = "Downloading… $downloadPct%"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(13), 0, dp(13))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        downloadLabelView = label
+        return FrameLayout(this).apply {
+            background = rounded(field, 10)
+            minimumHeight = dp(48)
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height,
+                        dp(10).toFloat())
+                }
+            }
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT)
+                addView(fill)
+                addView(spacer)
+            })
+            addView(label)
+        }
+    }
+
+    private fun setDownloadProgress(pct: Int) {
+        downloadPct = pct.coerceIn(0, 100)
+        downloadLabelView?.text = "Downloading… $downloadPct%"
+        (downloadFillView?.layoutParams as? LinearLayout.LayoutParams)
+            ?.weight = downloadPct.toFloat()
+        (downloadSpacerView?.layoutParams as? LinearLayout.LayoutParams)
+            ?.weight = (100 - downloadPct).toFloat()
+        downloadFillView?.requestLayout()
+        downloadSpacerView?.requestLayout()
+    }
+
     private fun downloadUpdate(release: Updater.Release) {
         if (updateBusy) return
         updateBusy = true
+        updateDownloading = true
+        downloadPct = 0
         updateStatus = "Downloading ${release.displayVersion}… 0%"
         buildUi()
         Thread {
@@ -610,10 +724,12 @@ class SettingsActivity : Activity() {
                     runOnUiThread {
                         updateStatus = "Downloading ${release.displayVersion}… $pct%"
                         updateStatusView?.text = updateStatus
+                        setDownloadProgress(pct)
                     }
                 }
                 runOnUiThread {
                     updateBusy = false
+                    updateDownloading = false
                     downloadedApk = apk
                     updateStatus = "Downloaded and verified ${release.displayVersion}. " +
                         "Tap Install update."
@@ -628,6 +744,7 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     updateBusy = false
+                    updateDownloading = false
                     updateStatus = e.message ?: "Download failed"
                     buildUi()
                 }

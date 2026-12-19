@@ -165,6 +165,12 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_update_check", 0L)
         set(v) = sp.edit().putLong("last_update_check", v).apply()
 
+    /** Release candidateCode the update prompt was last shown for,
+     *  so the auto-check prompts once per new build, not every open. */
+    var updatePromptedCode: Long
+        get() = sp.getLong("update_prompted_code", 0L)
+        set(v) = sp.edit().putLong("update_prompted_code", v).apply()
+
     // ---- Emoji search + Translate (v1.36) ----
     /** Recent emoji search terms, newest first (max 8). */
     var emojiRecentSearches: List<String>
