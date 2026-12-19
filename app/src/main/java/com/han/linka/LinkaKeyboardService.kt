@@ -91,7 +91,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 
 class LinkaKeyboardService : InputMethodService() {
 
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ }
+    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER }
     private enum class Shift { OFF, ONCE, CAPS }
 
     private lateinit var prefs: Prefs
@@ -164,6 +164,13 @@ class LinkaKeyboardService : InputMethodService() {
     private var gifLoading = false
     private var gifError = ""
     private var gifSearchCapture = false
+    private var emojiSearchCapture = false
+    private var emojiQuery = ""
+    private var translateCapture = false
+    private var translateInput = ""
+    private var translateResult: String? = null
+    private var translateStatus = ""
+    private var translatePair = 0
     private val gifPreviewCache = LinkedHashMap<String, ByteArray>()
     private var numpadLayer = false
     private var moreSymbolsLayer = false
@@ -237,6 +244,15 @@ class LinkaKeyboardService : InputMethodService() {
                     gifSearchCapture = false
                     emojiCategory = -4
                     showPanel(Panel.EMOJI)
+                }
+                emojiSearchCapture -> {
+                    emojiSearchCapture = false
+                    emojiCategory = -5
+                    showPanel(Panel.EMOJI)
+                }
+                translateCapture -> {
+                    translateCapture = false
+                    showPanel(Panel.TRANSLATE)
                 }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
@@ -632,7 +648,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Panels reachable only from the expanded row. */
     private fun overflowPanelActive(): Boolean =
-        panel == Panel.SAVED || panel == Panel.EMOJI || panel == Panel.READ
+        panel == Panel.SAVED || panel == Panel.EMOJI || panel == Panel.READ ||
+            panel == Panel.TRANSLATE || panel == Panel.STICKER
 
     private fun moreButton(): View {
         // Highlighted while expanded, and also when the open panel is one
@@ -669,8 +686,9 @@ class LinkaKeyboardService : InputMethodService() {
         row.addView(expandedTool(Icon.BOOKMARK, "Saved", Panel.SAVED))
         row.addView(expandedTool(Icon.EMOJI, "Emoji", Panel.EMOJI))
         row.addView(expandedTool(Icon.SPEAKER, "Read", Panel.READ) { openReadPanel() })
+        row.addView(expandedTool(Icon.GLOBE, "Translate", Panel.TRANSLATE))
+        row.addView(expandedTool(Icon.EMOJI, "Sticker", Panel.STICKER))
         row.addView(expandedTool(Icon.GEAR, "Settings", null) { openSettings() })
-        row.addView(expandedTool(Icon.CHEVRON_DOWN, "Hide", null) { requestHideSelf(0) })
         return row
     }
 
@@ -748,11 +766,9 @@ class LinkaKeyboardService : InputMethodService() {
         }
         pill("Height −", false) { prefs.keyHeightDp -= 4; refresh() }
         pill("Height +", false) { prefs.keyHeightDp += 4; refresh() }
-        pill("Kaomoji", panel == Panel.EMOJI && emojiCategory == -2) {
-            emojiCategory = -2
+        pill("Hide", false) {
             toolbarExpanded = false
-            panel = Panel.EMOJI
-            refresh()
+            requestHideSelf(0)
         }
         pill(if (pcMode()) "PC ✓" else "PC", pcMode()) {
             toolbarExpanded = false
@@ -839,6 +855,8 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.SAVED -> buildSavedPanel()
                 Panel.EDIT -> buildEditPanel()
                 Panel.READ -> buildReadPanel()
+                Panel.TRANSLATE -> buildTranslatePanel()
+                Panel.STICKER -> buildStickerPanel()
             }
         )
     }
@@ -1562,8 +1580,14 @@ class LinkaKeyboardService : InputMethodService() {
                 showPanel(Panel.KEYBOARD)
             }
             KeyType.SPACE -> {
-                if (gifSearchCapture) {
-                    if (gifQuery.isNotEmpty() && !gifQuery.endsWith(" ")) gifQuery += " "
+                if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+                    when {
+                        gifSearchCapture ->
+                            if (gifQuery.isNotEmpty() && !gifQuery.endsWith(" ")) gifQuery += " "
+                        emojiSearchCapture ->
+                            if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
+                        else -> translateInput += " "
+                    }
                     updateSuggestionsSoon()
                 } else if (pcMode()) {
                     if (ctrlState > 0 || altState > 0) {
@@ -1576,6 +1600,17 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.ENTER -> {
                 if (gifSearchCapture) {
                     submitGifSearch()
+                    return
+                }
+                if (emojiSearchCapture) {
+                    emojiSearchCapture = false
+                    emojiCategory = -5
+                    showPanel(Panel.EMOJI)
+                    return
+                }
+                if (translateCapture) {
+                    translateCapture = false
+                    runTranslate()
                     return
                 }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
@@ -1800,9 +1835,13 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------ text input
     private fun commit(text: String) {
-        if (gifSearchCapture) {
-            // Typing goes to the GIF search query, not the host app.
-            gifQuery += text.trim()
+        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+            // Typing goes to the capture field, not the host app.
+            when {
+                gifSearchCapture -> gifQuery += text.trim()
+                emojiSearchCapture -> emojiQuery += text.trim()
+                else -> translateInput += text
+            }
             updateSuggestionsSoon()
             return
         }
@@ -1816,8 +1855,12 @@ class LinkaKeyboardService : InputMethodService() {
      * - English auto-capitalize at the start of a sentence.
      */
     private fun commitChar(output: String) {
-        if (gifSearchCapture) {
-            gifQuery += output
+        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+            when {
+                gifSearchCapture -> gifQuery += output
+                emojiSearchCapture -> emojiQuery += output
+                else -> translateInput += output
+            }
             updateSuggestionsSoon()
             return
         }
@@ -1871,8 +1914,12 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun deleteOne() {
-        if (gifSearchCapture) {
-            if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
+        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+            when {
+                gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
+                emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
+                else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
+            }
             updateSuggestionsSoon()
             return
         }
@@ -1965,9 +2012,13 @@ class LinkaKeyboardService : InputMethodService() {
         }
         val bar = suggestionBar ?: return
         bar.removeAllViews()
-        if (gifSearchCapture) {
+        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
             bar.addView(TextView(this).apply {
-                text = "GIF: " + gifQuery.ifEmpty { "type to search…" }
+                text = when {
+                    gifSearchCapture -> "GIF: " + gifQuery.ifEmpty { "type to search…" }
+                    emojiSearchCapture -> "Emoji: " + emojiQuery.ifEmpty { "type a name…" }
+                    else -> translateInput.ifEmpty { "Type to translate…" }
+                }
                 textSize = 14f; setTextColor(palette.keyText)
                 gravity = Gravity.CENTER_VERTICAL
                 isSingleLine = true
@@ -1975,11 +2026,35 @@ class LinkaKeyboardService : InputMethodService() {
                 setPadding(dp(8), 0, dp(4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
             })
-            bar.addView(chip("Search") { submitGifSearch() })
+            bar.addView(chip(
+                if (translateCapture) "Translate" else "Search") {
+                when {
+                    gifSearchCapture -> submitGifSearch()
+                    emojiSearchCapture -> {
+                        emojiSearchCapture = false
+                        emojiCategory = -5
+                        showPanel(Panel.EMOJI)
+                    }
+                    else -> { translateCapture = false; runTranslate() }
+                }
+            })
             bar.addView(chip("Cancel") {
-                gifSearchCapture = false
-                emojiCategory = -4
-                showPanel(Panel.EMOJI)
+                when {
+                    gifSearchCapture -> {
+                        gifSearchCapture = false
+                        emojiCategory = -4
+                        showPanel(Panel.EMOJI)
+                    }
+                    emojiSearchCapture -> {
+                        emojiSearchCapture = false
+                        emojiCategory = -5
+                        showPanel(Panel.EMOJI)
+                    }
+                    else -> {
+                        translateCapture = false
+                        showPanel(Panel.TRANSLATE)
+                    }
+                }
             })
             return
         }
@@ -2674,7 +2749,7 @@ class LinkaKeyboardService : InputMethodService() {
         container.addView(buildPanelDragHandle())
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // Recent emoji + kaomoji tabs before the categories.
-        for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
+        for ((index, icon) in listOf(-5 to "🔍", -4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
             tabs.addView(TextView(this).apply {
                 text = icon
                 setTextColor(palette.keyText)
@@ -2724,6 +2799,10 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.KEYBOARD)
         })
         container.addView(tabRow)
+        if (emojiCategory == -5) {
+            container.addView(buildEmojiSearchContent())
+            return container
+        }
         if (emojiCategory == -4) {
             container.addView(buildGifContent())
             return container
@@ -2786,6 +2865,368 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
+
+    /** Emoji search by name (Unicode name + aliases like love/cat/fire). */
+    private fun buildEmojiSearchContent(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        container.addView(TextView(this).apply {
+            text = if (emojiQuery.isBlank()) "🔍  Search emoji by name"
+                else "🔍  $emojiQuery   ✕"
+            textSize = 14f
+            setTextColor(if (emojiQuery.isBlank()) palette.mutedText else palette.keyText)
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), 0, dp(12), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            setOnClickListener {
+                feedback()
+                if (emojiQuery.isNotBlank()) {
+                    emojiQuery = ""
+                    showPanel(Panel.EMOJI)
+                } else {
+                    emojiSearchCapture = true
+                    showPanel(Panel.KEYBOARD)
+                    updateSuggestionsSoon()
+                }
+            }
+        })
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (term in listOf("love", "happy", "cat", "dog", "fire", "star",
+            "heart", "food", "money", "party")) {
+            chips.addView(chip(term) {
+                emojiQuery = term
+                showPanel(Panel.EMOJI)
+            })
+        }
+        container.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
+        })
+        val results = if (emojiQuery.isBlank()) emojiRecents.all()
+            else EmojiSearch.search(emojiQuery)
+        if (results.isEmpty()) {
+            container.addView(gifStatus(
+                if (emojiQuery.isBlank()) "Type a name — love, cat, fire, happy…"
+                else "No emoji found for \"$emojiQuery\"."))
+            return container
+        }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var i = 0
+        while (i < results.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (j in 0 until 8) {
+                val emoji = results.getOrNull(i + j)
+                row.addView(TextView(this).apply {
+                    text = emoji ?: ""
+                    setTextColor(palette.keyText)
+                    emojiTypeface()?.let { typeface = it }
+                    textSize = 24f
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                    if (emoji != null) {
+                        setOnClickListener {
+                            feedback()
+                            commit(emoji)
+                            emojiRecents.add(emoji)
+                        }
+                        setOnLongClickListener {
+                            val variants = EmojiTones.variants(emoji)
+                            if (variants.isEmpty()) false else {
+                                feedback(); showAlternates(this, variants); true
+                            }
+                        }
+                    }
+                })
+            }
+            grid.addView(row)
+            i += 8
+        }
+        container.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(grid)
+        })
+        return container
+    }
+
+    // --------------------------------------------------------------- sticker
+    private fun buildStickerPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Stickers", Icon.EMOJI, "+ Create") {
+            openSettings()
+        })
+        val stickers = StickerStore.all(this)
+        if (stickers.isEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "No stickers yet. Tap + Create and pick a photo " +
+                    "in Settings → Stickers."
+                textSize = 14f
+                setTextColor(palette.mutedText)
+                setPadding(dp(14), dp(16), dp(14), dp(8))
+            })
+            return container
+        }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var i = 0
+        while (i < stickers.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (j in 0 until 4) {
+                val file = stickers.getOrNull(i + j)
+                row.addView(ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(palette.keyBackground, 12)
+                    contentDescription = "Sticker"
+                    layoutParams = LinearLayout.LayoutParams(0, dp(84), 1f)
+                        .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                    if (file != null) {
+                        setImageBitmap(
+                            android.graphics.BitmapFactory.decodeFile(file.absolutePath))
+                        setOnClickListener { feedback(); insertSticker(file) }
+                        setOnLongClickListener {
+                            feedback()
+                            file.delete()
+                            Toast.makeText(this@LinkaKeyboardService,
+                                "Sticker deleted", Toast.LENGTH_SHORT).show()
+                            showPanel(Panel.STICKER)
+                            true
+                        }
+                    }
+                })
+            }
+            grid.addView(row)
+            i += 4
+        }
+        container.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(grid)
+        })
+        container.addView(TextView(this).apply {
+            text = "Tap to send · long-press to delete"
+            textSize = 11f
+            setTextColor(palette.mutedText)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(3))
+        })
+        return container
+    }
+
+    private fun insertSticker(file: java.io.File) {
+        val uri = StickerStore.uriFor(this, file)
+        val ic = currentInputConnection
+        val mimeTypes = currentInputEditorInfo?.contentMimeTypes ?: emptyArray()
+        val supported = mimeTypes.any {
+            it == "image/png" || it == "image/*" || it == "*/*"
+        }
+        currentInputEditorInfo?.packageName?.let { pkg ->
+            runCatching {
+                grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        val inserted = supported && ic != null && ic.commitContent(
+            InputContentInfo(uri,
+                ClipDescription("Sticker", arrayOf("image/png")), null),
+            if (Build.VERSION.SDK_INT >= 25)
+                android.view.inputmethod.InputConnection
+                    .INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+            else 0,
+            null
+        )
+        if (inserted) {
+            showPanel(Panel.KEYBOARD)
+        } else {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newUri(contentResolver, "Sticker", uri))
+            Toast.makeText(this,
+                "This app does not accept stickers here — copied, " +
+                    "paste where supported", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // -------------------------------------------------------------- translate
+    private val translatePairs = listOf(
+        "Auto" to "Burmese (Myanmar Unicode)",
+        "Burmese (Myanmar Unicode)" to "English",
+        "English" to "Burmese (Myanmar Unicode)",
+        "English" to "Thai",
+        "Burmese (Myanmar Unicode)" to "Thai",
+        "English" to "Arabic",
+        "Burmese (Myanmar Unicode)" to "Arabic",
+        "English" to "Japanese",
+        "English" to "Korean",
+        "English" to "Chinese (Simplified)"
+    )
+    private fun translatePairLabel(pair: Pair<String, String>): String {
+        fun short(name: String) = when {
+            name.startsWith("Burmese") -> "မြန်မာ"
+            name.startsWith("Chinese") -> "中文"
+            else -> name
+        }
+        return "${short(pair.first)} → ${short(pair.second)}"
+    }
+
+    private fun buildTranslatePanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Translate", Icon.GLOBE, "Settings") {
+            openSettings()
+        })
+        val pairRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        translatePairs.forEachIndexed { index, pair ->
+            val selected = index == translatePair
+            pairRow.addView(TextView(this).apply {
+                text = translatePairLabel(pair)
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(14), 0, dp(14), 0)
+                setTextColor(if (selected) palette.onAccent else palette.keyText)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = if (selected) rounded(palette.accent, 18)
+                    else rounded(palette.keyBackground, 18, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
+                ).apply { setMargins(dp(3), dp(2), dp(3), dp(4)) }
+                setOnClickListener {
+                    feedback()
+                    translatePair = index
+                    showPanel(Panel.TRANSLATE)
+                }
+            })
+        }
+        container.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(4), 0, dp(4), 0)
+            addView(pairRow)
+        })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(TextView(this).apply {
+            text = translateInput.ifEmpty { "Tap here and type to translate…" }
+            textSize = 15f
+            setTextColor(
+                if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            setOnClickListener {
+                feedback()
+                translateCapture = true
+                showPanel(Panel.KEYBOARD)
+                updateSuggestionsSoon()
+            }
+        })
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(smallButton("Use selected / typed text") {
+            val ic = currentInputConnection
+            val selected = ic?.getSelectedText(0)?.toString()
+            translateInput = (selected
+                ?: ic?.getTextBeforeCursor(1000, 0)?.toString() ?: "").trim()
+            showPanel(Panel.TRANSLATE)
+        })
+        buttons.addView(smallButton("Translate") { runTranslate() })
+        if (translateInput.isNotEmpty()) {
+            buttons.addView(smallButton("Clear") {
+                translateInput = ""
+                translateResult = null
+                translateStatus = ""
+                showPanel(Panel.TRANSLATE)
+            })
+        }
+        body.addView(buttons)
+        if (translateStatus.isNotEmpty()) {
+            body.addView(TextView(this).apply {
+                text = translateStatus
+                textSize = 13f
+                setTextColor(palette.mutedText)
+                setPadding(dp(10), dp(8), dp(10), dp(4))
+            })
+        }
+        translateResult?.let { result ->
+            body.addView(TextView(this).apply {
+                text = result
+                textSize = 16f
+                setTextColor(palette.keyText)
+                background = rounded(palette.accentContainer, 12, palette.outline)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+            })
+            val resultButtons = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            resultButtons.addView(smallButton("Insert") {
+                commit(result)
+                translateResult = null
+                showPanel(Panel.KEYBOARD)
+            })
+            resultButtons.addView(smallButton("Copy") {
+                val cm = getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(ClipData.newPlainText("translation", result))
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Copied", Toast.LENGTH_SHORT).show()
+            })
+            body.addView(resultButtons)
+        }
+        container.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        })
+        return container
+    }
+
+    private fun runTranslate() {
+        val text = translateInput.trim()
+        if (text.isEmpty()) {
+            translateStatus = "Type some text first."
+            showPanel(Panel.TRANSLATE)
+            return
+        }
+        if (prefs.geminiApiKey.isBlank()) {
+            translateStatus = "No API key yet — tap Settings above and paste your Gemini key."
+            showPanel(Panel.TRANSLATE)
+            return
+        }
+        translateStatus = "Translating…"
+        translateResult = null
+        showPanel(Panel.TRANSLATE)
+        val pair = translatePairs[translatePair]
+        val from = if (pair.first == "Auto") "the detected language" else pair.first
+        val prompt = AiClient.translatePrompt(text, from, pair.second)
+        val apiKey = prefs.geminiApiKey
+        val model = prefs.geminiModel
+        Thread {
+            val result = AiClient.generate(apiKey, model, prompt)
+            handler.post {
+                when (result) {
+                    is AiClient.Result.Ok -> {
+                        translateResult = result.text
+                        translateStatus = ""
+                    }
+                    is AiClient.Result.Error -> {
+                        translateResult = null
+                        translateStatus = result.message
+                    }
+                }
+                if (panel == Panel.TRANSLATE) showPanel(Panel.TRANSLATE)
+            }
+        }.start()
+    }
 
     // -------------------------------------------------------------------- GIF
     /**

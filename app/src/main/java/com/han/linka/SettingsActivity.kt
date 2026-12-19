@@ -26,7 +26,13 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.ImageView
 import android.widget.Toast
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.net.Uri
 
 /**
  * Keyboard setup + settings. Programmatic framework Views (dependency-free).
@@ -55,6 +61,7 @@ class SettingsActivity : Activity() {
     // Only Appearance starts open; the rest are one tap away, so the
     // first screen is setup + theme, not every control at once.
     private val expandedSections = mutableSetOf("Appearance")
+    private var previewView: KeyboardPreviewView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +108,43 @@ class SettingsActivity : Activity() {
             toast(if (granted) "Microphone permission granted"
                   else "Microphone permission denied — voice input stays off")
             buildUi()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        when (requestCode) {
+            REQ_EXPORT -> Thread {
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(Backup.export(this).toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Could not open file")
+                    runOnUiThread { toast("Backup exported") }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Export failed: ${e.message}") }
+                }
+            }.start()
+            REQ_IMPORT -> Thread {
+                try {
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader()
+                        ?.use { it.readText() }
+                        ?: throw IllegalStateException("Could not read file")
+                    val summary = Backup.import(this, text)
+                    runOnUiThread { toast(summary); buildUi() }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Import failed: ${e.message}") }
+                }
+            }.start()
+            REQ_STICKER -> Thread {
+                try {
+                    StickerStore.createFromUri(this, uri)
+                    runOnUiThread { toast("Sticker created — open the Sticker panel on the keyboard"); buildUi() }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Sticker failed: ${e.message}") }
+                }
+            }.start()
         }
     }
 
@@ -248,6 +292,10 @@ class SettingsActivity : Activity() {
             "ai gemini api key model rewrite grammar translate tone", aiCard())
         addSection("GIF", Icon.EMOJI,
             "gif giphy api key search trending sticker animation", gifCard())
+        addSection("Stickers", Icon.EMOJI,
+            "sticker photo image create crop", stickersCard())
+        addSection("Backup", Icon.UNDO,
+            "backup export import restore saved shortcuts learned words file", backupCard())
         addSection("Privacy", Icon.PIN,
             "privacy data clipboard learned local", privacyCard())
 
@@ -478,6 +526,19 @@ class SettingsActivity : Activity() {
     }
 
     private fun appearanceCard(): View = cardView {
+        // Live keyboard preview: redraws as theme/accent/height/label
+        // size/borders/number-row change, before opening the keyboard.
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(4))
+            val preview = KeyboardPreviewView(this@SettingsActivity, prefs)
+            previewView = preview
+            addView(preview.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(196))
+            })
+        })
+        addView(dividerView())
         // Theme segmented control
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -527,24 +588,29 @@ class SettingsActivity : Activity() {
             prefs.keyHeightDp - 44, 28) { value, label ->
             prefs.keyHeightDp = 44 + value
             label.text = "${prefs.keyHeightDp * 100 / 54}%"
+            previewView?.invalidate()
         })
         addView(dividerView())
         addView(sliderRow("English key label size", "${prefs.labelSizeEn}%",
             prefs.labelSizeEn - 75, 75) { value, label ->
             prefs.labelSizeEn = 75 + value
             label.text = "${prefs.labelSizeEn}%"
+            previewView?.invalidate()
         })
         addView(dividerView())
         addView(sliderRow("မြန်မာ key label size", "${prefs.labelSizeMy}%",
             prefs.labelSizeMy - 75, 75) { value, label ->
             prefs.labelSizeMy = 75 + value
             label.text = "${prefs.labelSizeMy}%"
+            previewView?.invalidate()
         })
         addView(dividerView())
         addView(switchRow("Number row", "Show dedicated row above letters",
-            prefs.numberRow) { prefs.numberRow = it })
+            prefs.numberRow) { prefs.numberRow = it; previewView?.invalidate() })
         addView(dividerView())
-        addView(switchRow("Key borders", null, prefs.keyBorders) { prefs.keyBorders = it })
+        addView(switchRow("Key borders", null, prefs.keyBorders) {
+            prefs.keyBorders = it; previewView?.invalidate()
+        })
         addView(dividerView())
         addView(switchRow("Computer (PC) layout",
             "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC)",
@@ -931,6 +997,83 @@ class SettingsActivity : Activity() {
         })
     }
 
+    private fun backupCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            addView(body("Export saved text, shortcuts and learned words " +
+                "to a JSON file, or import a backup (merged with what " +
+                "you already have — nothing is deleted)."))
+            addView(primaryButton("Export backup") {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_TITLE, "keyboard-backup.json")
+                }
+                startActivityForResult(intent, REQ_EXPORT)
+            }.apply { layoutParams = matchWrap(top = 12) })
+            addView(secondaryButton("Import backup") {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES,
+                        arrayOf("application/json", "text/plain", "*/*"))
+                }
+                startActivityForResult(intent, REQ_IMPORT)
+            }.apply { layoutParams = matchWrap(top = 8) })
+        })
+    }
+
+    private fun stickersCard(): View = cardView {
+        val stickers = StickerStore.all(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            addView(body("Turn a photo into a sticker (square crop, " +
+                "rounded corners, white border). Stickers appear in " +
+                "the keyboard's Sticker panel — tap to send, " +
+                "long-press to delete."))
+            addView(primaryButton("Create sticker from photo") {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                startActivityForResult(intent, REQ_STICKER)
+            }.apply { layoutParams = matchWrap(top = 12) })
+            if (stickers.isNotEmpty()) {
+                addView(body("${stickers.size} sticker(s) saved").apply {
+                    layoutParams = matchWrap(top = 10)
+                })
+                var i = 0
+                while (i < stickers.size) {
+                    val row = LinearLayout(this@SettingsActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                    }
+                    for (j in 0 until 4) {
+                        val file = stickers.getOrNull(i + j)
+                        row.addView(ImageView(this@SettingsActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, dp(72), 1f)
+                                .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            if (file != null) {
+                                setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                                contentDescription = "Sticker — long-press to delete"
+                                setOnLongClickListener {
+                                    file.delete()
+                                    toast("Sticker deleted")
+                                    buildUi()
+                                    true
+                                }
+                            }
+                        })
+                    }
+                    addView(row)
+                    i += 4
+                }
+            }
+        })
+    }
+
     private fun privacyCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(14), dp(16), dp(16))
@@ -1206,5 +1349,94 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val REQ_MIC = 1
+        private const val REQ_EXPORT = 2
+        private const val REQ_IMPORT = 3
+        private const val REQ_STICKER = 4
+    }
+}
+
+
+/**
+ * Live miniature of the keyboard for Settings → Appearance. Reads
+ * Prefs on every draw, so theme/accent/key-height/label-size/borders/
+ * number-row changes show immediately (invalidate on slider/switch).
+ */
+class KeyboardPreviewView(context: android.content.Context, private val prefs: Prefs) :
+    View(context) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val palette = Palette.of(prefs, context)
+        val density = resources.displayMetrics.density
+        fun dp(v: Float) = v * density
+        paint.style = Paint.Style.FILL
+        paint.color = palette.background
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()),
+            dp(16f), dp(16f), paint)
+
+        val rows = mutableListOf<List<String>>()
+        if (prefs.numberRow) rows.add("1 2 3 4 5 6 7 8 9 0".split(" "))
+        rows.add("q w e r t y u i o p".split(" "))
+        rows.add("a s d f g h j k l".split(" "))
+        rows.add(listOf("⇧") + "z x c v b n m".split(" ") + listOf("⌫"))
+        val pad = dp(8f)
+        val gap = dp(4f)
+        val bottomH = dp(34f)
+        val availH = height - pad * 2 - bottomH - gap
+        // Key height setting scales rows within the preview.
+        val rowH = (availH / rows.size) *
+            (0.72f + 0.28f * (prefs.keyHeightDp - 44) / 28f)
+        val labelScale = prefs.labelSizeEn / 100f
+        var y = pad
+        for (row in rows) {
+            val keyW = (width - pad * 2 - gap * (row.size - 1)) / row.size
+            var x = pad
+            if (row.size == 9) x += keyW / 2
+            for (label in row) {
+                val special = label == "⇧" || label == "⌫"
+                paint.color = if (special) palette.specialKeyBackground
+                    else palette.keyBackground
+                val rect = RectF(x, y, x + keyW, y + rowH - gap)
+                canvas.drawRoundRect(rect, dp(7f), dp(7f), paint)
+                if (prefs.keyBorders) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = maxOf(1f, dp(0.7f))
+                    paint.color = palette.outline
+                    canvas.drawRoundRect(rect, dp(7f), dp(7f), paint)
+                    paint.style = Paint.Style.FILL
+                }
+                textPaint.color = palette.keyText
+                textPaint.textSize = dp(15f) * labelScale
+                val ty = rect.centerY() -
+                    (textPaint.descent() + textPaint.ascent()) / 2
+                canvas.drawText(label, rect.centerX(), ty, textPaint)
+                x += keyW + gap
+            }
+            y += rowH
+        }
+        // Bottom row: ?123 · globe · space · enter (accent).
+        val by = height - pad - bottomH
+        val widths = listOf(0.16f, 0.11f, 0.52f, 0.21f)
+        val labels = listOf("?123", "🌐", "English", "⏎")
+        var x = pad
+        val totalW = width - pad * 2 - gap * 3
+        widths.forEachIndexed { i, frac ->
+            val w = totalW * frac
+            paint.color = if (i == 3) palette.accent
+                else palette.specialKeyBackground
+            val rect = RectF(x, by, x + w, by + bottomH)
+            canvas.drawRoundRect(rect, dp(9f), dp(9f), paint)
+            textPaint.color = if (i == 3) palette.onAccent else palette.keyText
+            textPaint.textSize = dp(13f)
+            val ty = rect.centerY() -
+                (textPaint.descent() + textPaint.ascent()) / 2
+            canvas.drawText(labels[i], rect.centerX(), ty, textPaint)
+            x += w + gap
+        }
     }
 }

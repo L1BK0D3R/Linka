@@ -9,8 +9,21 @@ Gemini AI actions.
   (no Compose/AndroidX — fewer moving parts inside an IME, tiny APK)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
 
-## Features (v1.9)
+## Features (v1.35)
 
+- **Preview / backup / emoji search / stickers / translate (v1.35)** —
+  Settings → Appearance shows a live keyboard preview (theme, accent,
+  key height, label size, borders, number row update it instantly).
+  Settings → Backup exports saved text, shortcuts and learned words
+  (incl. next-word pairs) to a JSON file and imports/merges a backup.
+  The emoji panel has a 🔍 search tab (Unicode names + aliases like
+  love/cat/fire). Settings → Stickers turns a photo into a square
+  rounded-corner sticker (white border, transparent corners; no ML
+  background removal); the keyboard Sticker panel (⋯ → Sticker) sends
+  it via commitContent `image/png` or copies it. The Translate panel
+  (⋯ → Translate) translates typed/selected text via Gemini:
+  Auto→မြန်မာ, မြန်မာ⇄English, and English/မြန်မာ to Thai, Arabic,
+  Japanese, Korean, Chinese.
 - **Computer (PC) layout (v1.9)** — full PC QWERTY in the globe-key cycle
   (EN → မြန်မာ → PC, also ⋯ menu → PC, toggle in Settings → Appearance):
   F1–F12 row (Fn key / Settings toggles it), number row with shifted

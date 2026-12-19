@@ -61,6 +61,13 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Serves user-made sticker PNGs to the editor app. -->
+        <provider
+            android:name=".StickerProvider"
+            android:authorities="com.han.linka.stickerprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".LinkaKeyboardService"
             android:exported="true"

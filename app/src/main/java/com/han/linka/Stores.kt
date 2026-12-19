@@ -128,9 +128,15 @@ class RecentWords(context: Context) {
 
     fun clear() = sp.edit().remove(KEY).apply()
 
+    fun replaceAll(words: List<String>) {
+        val arr = JSONArray()
+        words.distinctBy { it.lowercase() }.take(MAX_WORDS).forEach { arr.put(it) }
+        sp.edit().putString(KEY, arr.toString()).apply()
+    }
+
     companion object {
         private const val KEY = "recent_words"
-        private const val MAX_WORDS = 200
+        private const val MAX_WORDS = 300
     }
 }
 
@@ -168,6 +174,8 @@ class SavedTextStore(context: Context) {
 
     fun remove(text: String) = save(all().filter { it.text != text })
 
+    fun replaceAll(entries: List<ClipEntry>) = save(entries.distinctBy { it.text }.take(200))
+
     private fun save(entries: List<ClipEntry>) {
         val arr = JSONArray()
         for (e in entries) arr.put(JSONObject().put("t", e.text).put("p", e.pinned).put("ts", e.time))
@@ -193,6 +201,8 @@ class BigramStore(context: Context) {
         return (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
     }
     fun clear() = sp.edit().clear().apply()
+    fun allMap(): Map<String, List<String>> =
+        sp.all.keys.associateWith { nextFor(it) }.filterValues { it.isNotEmpty() }
 }
 
 /** Recently used emoji, most recent first. */

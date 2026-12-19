@@ -190,4 +190,10 @@ object AiClient {
             "Reply with only the translation, no explanation:\n\n$text"
         else -> text
     }
+
+    /** Translate-panel prompt: explicit source/target languages. */
+    fun translatePrompt(text: String, from: String, to: String): String =
+        "Translate the following text from $from to $to. " +
+            "Preserve meaning, tone, names, and numbers. " +
+            "Reply with only the translation, no explanation, no quotes:\n\n$text"
 }
