@@ -30,6 +30,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_SOUND_V2, true)
         set(v) = sp.edit().putBoolean(KEY_SOUND_V2, v).apply()
 
+    /** Key-click volume percent (0..100). */
+    var soundVolume: Int
+        get() = sp.getInt(KEY_SOUND_VOLUME, 100).coerceIn(0, 100)
+        set(v) = sp.edit().putInt(KEY_SOUND_VOLUME, v.coerceIn(0, 100)).apply()
+
     /** Key height in dp (44..72). */
     var keyHeightDp: Int
         get() = sp.getInt(KEY_KEY_HEIGHT, 54)
@@ -195,6 +200,7 @@ class Prefs(context: Context) {
         private const val KEY_ACCENT = "accent"
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_SOUND_V2 = "sound_v2"
+        private const val KEY_SOUND_VOLUME = "sound_volume"
         private const val KEY_KEY_HEIGHT = "key_height_dp"
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL = "gemini_model"

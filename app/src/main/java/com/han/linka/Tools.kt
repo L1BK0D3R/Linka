@@ -21,13 +21,25 @@ object ClickSound {
     private var pool: SoundPool? = null
     private var soundId = 0
     private var loaded = false
+    private var pendingVolume: Float? = null
 
-    fun play(context: Context) {
+    /** [volumePercent] 0..100; squared so the slider feels even. */
+    fun play(context: Context, volumePercent: Int = 100) {
         try {
+            val pct = volumePercent.coerceIn(0, 100)
+            if (pct == 0) return
             val am = context.getSystemService(AudioManager::class.java)
             if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+            val level = pct / 100f
+            val volume = level * level
             val p = pool ?: build(context).also { pool = it } ?: return
-            if (loaded && soundId != 0) p.play(soundId, 1f, 1f, 1, 0, 1f)
+            if (loaded && soundId != 0) {
+                p.play(soundId, volume, volume, 1, 0, 1f)
+            } else {
+                // First tap (e.g. Test) can arrive before the WAV loads;
+                // play it as soon as loading finishes instead of silence.
+                pendingVolume = volume
+            }
         } catch (e: Exception) {
             // Sound is best-effort; never break typing for it.
         }
@@ -45,7 +57,12 @@ object ClickSound {
                     .build()
             )
             .build()
-        p.setOnLoadCompleteListener { _, _, status -> loaded = status == 0 }
+        p.setOnLoadCompleteListener { pool, id, status ->
+            loaded = status == 0
+            val volume = pendingVolume
+            pendingVolume = null
+            if (loaded && volume != null) pool.play(id, volume, volume, 1, 0, 1f)
+        }
         soundId = p.load(file.absolutePath, 1)
         return p
     }

@@ -234,7 +234,7 @@ class SettingsActivity : Activity() {
             "theme light dark accent color key height label size number row borders pc layout function",
             appearanceCard())
         addSection("Typing", Icon.KEYBOARD,
-            "auto correct suggestions vibration sound glide preview capitalize double space paste long press learned",
+            "auto correct suggestions vibration sound volume glide preview capitalize double space paste long press learned",
             typingCard())
         addSection("Permissions", Icon.CHECK,
             "microphone mic permission internet vibration", permissionsCard())
@@ -576,10 +576,19 @@ class SettingsActivity : Activity() {
         })
         addView(dividerView())
         addView(switchRow("Sound on keypress", "Key click — tap Test to hear it", prefs.sound) { prefs.sound = it })
+        addView(sliderRow("Key sound volume", "${prefs.soundVolume}%",
+            prefs.soundVolume, 100,
+            onChange = { value, label ->
+                prefs.soundVolume = value
+                label.text = "$value%"
+            },
+            onStop = {
+                ClickSound.play(this@SettingsActivity, prefs.soundVolume)
+            }))
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), 0, dp(16), dp(12))
             addView(secondaryButton("Test key sound") {
-                ClickSound.play(this@SettingsActivity)
+                ClickSound.play(this@SettingsActivity, prefs.soundVolume)
             })
         })
         addView(dividerView())
@@ -1105,6 +1114,7 @@ class SettingsActivity : Activity() {
 
     private fun sliderRow(
         label: String, valueText: String, progress: Int, max: Int,
+        onStop: (() -> Unit)? = null,
         onChange: (Int, TextView) -> Unit
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -1135,7 +1145,7 @@ class SettingsActivity : Activity() {
                     onChange(value, valueLabel)
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) { onStop?.invoke() }
             })
         })
     }

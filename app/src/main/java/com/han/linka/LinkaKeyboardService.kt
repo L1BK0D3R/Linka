@@ -66,7 +66,7 @@ private class VoiceWaveView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val bars = FloatArray(24)
+    private val bars = FloatArray(56)
     private var tick = 0
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -124,6 +124,7 @@ class LinkaKeyboardService : InputMethodService() {
         refreshToolbar()
     }
     private var voiceWave: VoiceWaveView? = null
+    private var voiceTranscript: TextView? = null
     private var offlineVoice: OfflineVoice? = null
     private var voiceLangTried = ""
     private var lastSpaceAt = 0L
@@ -533,15 +534,18 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
             )
         }
-        // While voice typing, every other toolbar item hides — the row
-        // is only waveform + live transcript + Stop (Gboard-style), so
-        // nothing else can be tapped by accident mid-dictation.
-        if (!voiceActive) {
-            row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
-            row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
-            row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
-            row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
+        // While voice typing, every other toolbar item hides — the
+        // waveform fills the whole toolbar width with Stop pinned at
+        // the right over it (Gboard-style), so nothing else can be
+        // tapped by accident mid-dictation.
+        if (voiceActive) {
+            container.addView(buildVoiceToolbar())
+            return container
         }
+        row.addView(toolbarButton(Icon.CLIPBOARD, "Clipboard", Panel.CLIPBOARD))
+        row.addView(toolbarButton(Icon.EDIT, "Text editing", Panel.EDIT))
+        row.addView(toolbarButton(Icon.SPARKLE, "AI", Panel.AI))
+        row.addView(toolbarButton(Icon.MIC, "Voice input", null) { startVoice() })
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -554,13 +558,68 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        if (!voiceActive) row.addView(moreButton())
+        row.addView(moreButton())
         container.addView(row)
-        if (toolbarExpanded && !voiceActive) {
+        if (toolbarExpanded) {
             container.addView(buildExpandedToolbar())
             container.addView(buildExpandedToolbar2())
         }
         return container
+    }
+
+    /**
+     * Voice toolbar: waveform spans the full toolbar width, the live
+     * transcript overlays it (never shrinking the wave), and Stop is
+     * pinned fixed at the right edge on top of the wave.
+     */
+    private fun buildVoiceToolbar(): View {
+        val frame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+            )
+        }
+        val wave = VoiceWaveView(this).apply {
+            barColor = palette.accent
+            level = voiceLevel
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        voiceWave = wave
+        frame.addView(wave)
+        val transcript = TextView(this).apply {
+            text = voicePartial.ifEmpty { voiceStatus }
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.keyText)
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.START
+            // Translucent band so text stays readable over the wave
+            // while the wave still shows above/below it, full width.
+            background = rounded(
+                (palette.background and 0x00FFFFFF) or (0xC8 shl 24), 12
+            )
+            setPadding(dp(16), dp(4), dp(100), dp(4))
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.START
+            ).apply { setMargins(dp(8), 0, dp(8), 0) }
+        }
+        voiceTranscript = transcript
+        frame.addView(transcript)
+        val stop = chip("■ Stop") { startVoice() }.apply {
+            elevation = dp(2).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36),
+                Gravity.END or Gravity.CENTER_VERTICAL
+            ).apply { setMargins(0, 0, dp(8), 0) }
+        }
+        frame.addView(stop)
+        return frame
     }
 
     /** Panels reachable only from the expanded row. */
@@ -1887,6 +1946,15 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun updateSuggestions() {
+        if (voiceActive) {
+            // Waveform + Stop live in buildVoiceToolbar; only the
+            // transcript overlay text changes here.
+            voiceTranscript?.apply {
+                text = voicePartial.ifEmpty { voiceStatus }
+                visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+            }
+            return
+        }
         val bar = suggestionBar ?: return
         bar.removeAllViews()
         if (gifSearchCapture) {
@@ -1907,18 +1975,7 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        if (voiceActive || voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
-            // Gboard-style: pulsing mic + waveform + live transcript
-            // take over the toolbar strip while listening.
-            if (voiceActive) {
-                val wave = VoiceWaveView(this).apply {
-                    barColor = palette.accent
-                    level = voiceLevel
-                    layoutParams = LinearLayout.LayoutParams(dp(120), dp(36))
-                }
-                voiceWave = wave
-                bar.addView(wave)
-            }
+        if (voiceStatus.isNotEmpty() || voicePartial.isNotEmpty()) {
             bar.addView(TextView(this).apply {
                 text = voicePartial.ifEmpty { voiceStatus }
                 textSize = 14f
@@ -1931,9 +1988,7 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     0, dp(46), 1f)
             })
-            if (voiceActive) {
-                bar.addView(chip("■ Stop") { startVoice() })
-            } else if (voiceStatus.isNotEmpty()) {
+            if (voiceStatus.isNotEmpty()) {
                 bar.addView(chip("✕") {
                     voiceStatus = ""; voicePartial = ""; updateSuggestions()
                 })
@@ -3457,7 +3512,7 @@ class LinkaKeyboardService : InputMethodService() {
                 // Vibration is best-effort.
             }
         }
-        if (prefs.sound) ClickSound.play(this)
+        if (prefs.sound) ClickSound.play(this, prefs.soundVolume)
     }
 
     private fun rounded(
