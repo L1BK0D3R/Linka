@@ -1049,9 +1049,9 @@ class LinkaKeyboardService : InputMethodService() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(6), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
             )
         }
         // While voice typing, every other toolbar item hides — the
@@ -1097,16 +1097,11 @@ class LinkaKeyboardService : InputMethodService() {
         toolbarToolViews = toolViews
         applyToolbarToolsVisibility()
         container.addView(row)
-        // Hairline separating toolbar from keys/panels (Gboard).
-        container.addView(View(this).apply {
-            setBackgroundColor(palette.outline)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
-        })
+        // No divider: Gboard's strip blends straight into the keys.
         if (toolbarExpanded) {
             // Overflow = every tool not pinned to the main row.
             val overflow = toolbarCatalog().filter { it.id !in prefs.toolbarTools }
-            for (chunk in overflow.chunked(3)) {
+            for (chunk in overflow.chunked(4)) {
                 container.addView(buildExpandedToolbarRow(chunk))
             }
             container.addView(buildExpandedToolbar2())
@@ -1193,7 +1188,7 @@ class LinkaKeyboardService : InputMethodService() {
             it.panel == panel && it.id !in prefs.toolbarTools }
 
     /** Toolbar chip corner radius: round-chip mode is fully pill. */
-    private fun toolbarRadius(): Int = if (prefs.toolbarRoundChips) 22 else 12
+    private fun toolbarRadius(): Int = 22
 
     private fun moreButton(): View {
         // Highlighted while expanded, and also when the open panel is one
@@ -1201,16 +1196,16 @@ class LinkaKeyboardService : InputMethodService() {
         val active = toolbarExpanded || overflowPanelActive()
         return IconView(
             this, Icon.MORE,
-            if (active) palette.onAccentContainer else palette.mutedText
+            if (active) palette.onAccentContainer else palette.keyText, 24f
         ).apply {
             contentDescription = if (toolbarExpanded) "Fewer tools" else "More tools"
             background = if (active) rounded(palette.accentContainer, toolbarRadius())
-                else keyBackground(
-                    if (prefs.toolbarRoundChips) palette.specialKeyBackground
-                    else palette.background, toolbarRadius())
+                else if (prefs.toolbarRoundChips)
+                    keyBackground(palette.specialKeyBackground, toolbarRadius())
+                else null
             layoutParams = LinearLayout.LayoutParams(
-                dp(toolbarButtonDp), dp(44)).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
+                dp(toolbarButtonDp), dp(40)).apply {
+                setMargins(dp(1), dp(2), dp(1), dp(2))
             }
             attachPressEffect(this)
             setOnClickListener {
@@ -1227,16 +1222,16 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
-            setPadding(dp(2), 0, dp(2), dp(4))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60))
+            setPadding(dp(6), 0, dp(6), dp(2))
         }
         for (tool in tools) {
             row.addView(expandedTool(tool.icon, tool.label, tool.panel, tool.action))
         }
         // Keep 1-2 tool rows the same cell width as full rows.
-        repeat(3 - tools.size) {
+        repeat(4 - tools.size) {
             row.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f)
             })
         }
         return row
@@ -1248,25 +1243,27 @@ class LinkaKeyboardService : InputMethodService() {
         val active = target != null && panel == target
         val tint = if (active) palette.onAccentContainer else palette.mutedText
         return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             contentDescription = label
-            background = if (active) rounded(palette.accentContainer, toolbarRadius())
-                else keyBackground(palette.specialKeyBackground, toolbarRadius())
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            // Gboard feature grid: bare icon over label, pill only when active.
+            background = if (active) rounded(palette.accentContainer, 18)
+                else null
+            layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             }
-            addView(IconView(this@LinkaKeyboardService, icon, tint, 20f).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            addView(IconView(this@LinkaKeyboardService, icon, tint, 24f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
             })
             addView(TextView(this@LinkaKeyboardService).apply {
                 text = label
-                textSize = 12.5f
+                textSize = 11.5f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(if (active) palette.onAccentContainer else palette.keyText)
+                gravity = Gravity.CENTER
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(3), 0, dp(2), 0)
+                setPadding(dp(2), dp(2), dp(2), 0)
             })
             attachPressEffect(this)
             setOnClickListener {
@@ -1340,16 +1337,16 @@ class LinkaKeyboardService : InputMethodService() {
         val active = target != null && panel == target
         return IconView(
             this, icon,
-            if (active) palette.onAccentContainer else palette.mutedText
+            if (active) palette.onAccentContainer else palette.keyText, 24f
         ).apply {
             contentDescription = desc
             background = if (active) rounded(palette.accentContainer, toolbarRadius())
-                else keyBackground(
-                    if (prefs.toolbarRoundChips) palette.specialKeyBackground
-                    else palette.background, toolbarRadius())
+                else if (prefs.toolbarRoundChips)
+                    keyBackground(palette.specialKeyBackground, toolbarRadius())
+                else null
             layoutParams = LinearLayout.LayoutParams(
-                dp(toolbarButtonDp), dp(44)).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
+                dp(toolbarButtonDp), dp(40)).apply {
+                setMargins(dp(1), dp(2), dp(1), dp(2))
             }
             attachPressEffect(this)
             setOnClickListener {
@@ -3110,7 +3107,7 @@ class LinkaKeyboardService : InputMethodService() {
         for ((index, suggestion) in slots.withIndex()) {
             if (index > 0) bar.addView(View(this).apply {
                 setBackgroundColor(palette.specialKeyBackground)
-                layoutParams = LinearLayout.LayoutParams(dp(1), dp(24)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(1), dp(20)).apply {
                     gravity = Gravity.CENTER_VERTICAL
                 }
             })
@@ -3133,7 +3130,7 @@ class LinkaKeyboardService : InputMethodService() {
                         // Suggestions own the strip: three equal slots
                         // across the full width (minus row padding).
                         (resources.displayMetrics.widthPixels - dp(8)) / 3
-                    } else dp(96), dp(46))
+                    } else dp(96), dp(44))
                 if (suggestion != null) {
                     attachPressEffect(this)
                     setOnClickListener {
@@ -3170,8 +3167,7 @@ class LinkaKeyboardService : InputMethodService() {
             textSize = 13.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.keyText)
-            background = rounded(
-                palette.specialKeyBackground, 16, palette.outline)
+            background = rounded(palette.specialKeyBackground, 18)
             gravity = Gravity.CENTER
             // Never let a long paste preview run off the strip: one line,
             // capped width, ellipsized (the full text still pastes).
