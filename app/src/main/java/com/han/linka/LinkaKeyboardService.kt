@@ -156,6 +156,13 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastTapOutput = ""
     private var lastTapAt = 0L
     private var suggestionBar: LinearLayout? = null
+    // Main-row tool buttons + ⋯ (Gboard: they disappear while a word
+    // is being typed so suggestions get the whole strip, and return
+    // when the word ends). Kept as refs so updateSuggestions() can
+    // toggle visibility without rebuilding the toolbar (rebuilding
+    // would also disturb autofill chip surfaces).
+    private var toolbarToolViews: List<View> = emptyList()
+    private var toolbarToolsHidden = false
     private var lastSuggestionSignature: String = ""
     private var contentFrame: FrameLayout? = null
 
@@ -1055,9 +1062,12 @@ class LinkaKeyboardService : InputMethodService() {
         }
         // Autofill chips live in their own dedicated row below the
         // toolbar, so tool icons stay visible here.
+        val toolViews = mutableListOf<View>()
         for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
             .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
-            row.addView(toolbarButton(tool.icon, tool.label, tool.panel, tool.action))
+            val button = toolbarButton(tool.icon, tool.label, tool.panel, tool.action)
+            toolViews.add(button)
+            row.addView(button)
         }
 
         val bar = LinearLayout(this).apply {
@@ -1071,7 +1081,11 @@ class LinkaKeyboardService : InputMethodService() {
             addView(bar)
         }
         row.addView(scroll)
-        row.addView(moreButton())
+        val more = moreButton()
+        toolViews.add(more)
+        row.addView(more)
+        toolbarToolViews = toolViews
+        applyToolbarToolsVisibility()
         container.addView(row)
         // Hairline separating toolbar from keys/panels (Gboard).
         container.addView(View(this).apply {
@@ -1333,6 +1347,37 @@ class LinkaKeyboardService : InputMethodService() {
                 else if (target != null) togglePanel(target)
                 refreshToolbar()
             }
+        }
+    }
+
+    /** Shows/hides the main-row tool buttons (not the strip). */
+    private fun applyToolbarToolsVisibility() {
+        val visibility = if (toolbarToolsHidden) View.GONE else View.VISIBLE
+        for (view in toolbarToolViews) view.visibility = visibility
+    }
+
+    /**
+     * Gboard behaviour: while a word is being typed on the normal
+     * keyboard, toolbar buttons disappear and suggestions own the
+     * full strip; the moment the word ends (space, delete to empty,
+     * panel opened, login/PC field) the buttons come back.
+     */
+    private fun updateToolbarToolsForTyping() {
+        val typing = panel == Panel.KEYBOARD && !pcMode() && !fieldLogin &&
+            !voiceActive && prefs.suggestions &&
+            !emojiSearchMode && langPickerSide == null &&
+            !gifSearchCapture && !emojiSearchCapture && !translateCapture &&
+            currentWord().isNotEmpty()
+        if (typing && toolbarExpanded) {
+            // Overflow rows would keep tools on screen mid-word.
+            toolbarExpanded = false
+            toolbarToolsHidden = true
+            refreshToolbar()
+            return
+        }
+        if (typing != toolbarToolsHidden) {
+            toolbarToolsHidden = typing
+            applyToolbarToolsVisibility()
         }
     }
 
@@ -2836,6 +2881,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             return
         }
+        updateToolbarToolsForTyping()
         val bar = suggestionBar ?: return
         bar.removeAllViews()
         if (emojiSearchMode || langPickerSide != null) {
@@ -3027,7 +3073,13 @@ class LinkaKeyboardService : InputMethodService() {
             language == "my" -> Dictionary.suggestMyanmar(prefix, recentWords.all())
             else -> Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
         }
-        if (suggestions.isEmpty() && bar.childCount == 0) return
+        // While typing with no dictionary match, show the typed word
+        // itself (Gboard verbatim slot) instead of a blank strip —
+        // the toolbar buttons are hidden in this state.
+        val effectiveSuggestions =
+            if (suggestions.isEmpty() && prefix.isNotEmpty()) listOf(prefix)
+            else suggestions
+        if (effectiveSuggestions.isEmpty() && bar.childCount == 0) return
         // Gboard strip: three fixed slots, best suggestion BOLD in the
         // centre. When Space would autocorrect, the centre shows that
         // correction, so what Space will do is never a surprise; tap
@@ -3036,8 +3088,8 @@ class LinkaKeyboardService : InputMethodService() {
             !fieldNoCorrect && prefix.isNotEmpty()) {
             Dictionary.autoCorrect(prefix, recentWords.all(), extWords)
         } else null
-        val center = correction ?: suggestions.firstOrNull()
-        val sides = suggestions.filter { it != center }
+        val center = correction ?: effectiveSuggestions.firstOrNull()
+        val sides = effectiveSuggestions.filter { it != center }
         val slots = listOf(sides.getOrNull(0), center, sides.getOrNull(1))
         // Soft wave (GboardSamsung idea): slots rise/fade in with a
         // small stagger, but only when the strip content actually
@@ -3069,7 +3121,12 @@ class LinkaKeyboardService : InputMethodService() {
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(8), 0, dp(8), 0)
-                layoutParams = LinearLayout.LayoutParams(dp(96), dp(46))
+                layoutParams = LinearLayout.LayoutParams(
+                    if (toolbarToolsHidden) {
+                        // Suggestions own the strip: three equal slots
+                        // across the full width (minus row padding).
+                        (resources.displayMetrics.widthPixels - dp(8)) / 3
+                    } else dp(96), dp(46))
                 if (suggestion != null) {
                     attachPressEffect(this)
                     setOnClickListener {

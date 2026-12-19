@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.60**
+- Package: `com.han.linka` · Current version: **1.61**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -130,7 +130,7 @@ black) +
 accent colours, key height/label size/borders, toolbar **round
 chips** toggle, **toolbar customize** (Settings → Appearance:
 choose up to 6 main-row tools and reorder with ↑/↓; the rest
-stay in ⋯ overflow), **suggestion soft-wave animation**, tasteful
+stay in ⋯ overflow; while typing a word the toolbar buttons disappear and suggestions take the full strip, Gboard-style, returning when the word ends), **suggestion soft-wave animation**, tasteful
 **key-press effect on all keys** (key dip + accent ring; main keys, toolbar, chips, suggestions, emoji and panel keys, glide letters and held-key repeats), **emoji size** slider,
 **key-sound volume slider** with a test button (built-in clicks
 voiced per key family), vibration
@@ -160,7 +160,7 @@ Dvorak-layout + dictionary zip to unzip, edit and re-import.
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
 Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.60 (build N)"). In-app: **entering the app automatically
+"Version 1.61 (build N)"). In-app: **entering the app automatically
 checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
