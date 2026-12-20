@@ -472,14 +472,18 @@ class LinkaKeyboardService : InputMethodService() {
      *  for OEMs that never dispatch the inset. */
     private fun applyWrapperPadding() {
         val wrap = wrapper ?: return
-        // Inset only (v1.97 known-good): with decor fitting system
-        // windows the system places the IME above the nav bar and
-        // the inset is 0; padding by the resource height as well
-        // (v1.99+) double-counted the bar.
+        // Before the first inset dispatch use the resource height
+        // (capped) so the first frame is already above the bar;
+        // the exact inset replaces it once dispatched.
         val padDp = if (navBottomInsetPx >= 0)
             (navBottomInsetPx / resources.displayMetrics.density).toInt()
-        else 0
-        wrap.setPadding(0, 0, 0, dp(padDp.coerceAtLeast(0)))
+        else systemBarResourceDp("navigation_bar_height")
+            .coerceAtMost(28)
+        val padPx = dp(padDp.coerceAtLeast(0))
+        // Guard: setPadding triggers layout; doing it on every
+        // inset dispatch / refresh fed the show-hide flicker.
+        if (wrap.paddingBottom != padPx)
+            wrap.setPadding(0, 0, 0, padPx)
     }
 
     override fun onCreateInputView(): View {
@@ -546,7 +550,9 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         wrapper = wrap
+        applyWrapperPadding()
         applyWindowMode()
+        wrap.post { wrap.requestApplyInsets() }
         return wrap
     }
 
@@ -603,56 +609,59 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Rotation / multi-window resize: rebuild at the new size.
+        // Rotation / multi-window: nav inset moves; drop the stale
+        // value, rebuild, then re-request the exact inset.
+        navBottomInsetPx = -1
         refresh()
+        wrapper?.post { wrapper?.requestApplyInsets() }
     }
 
     /** Width the toolbar/panels must fit. */
     private fun keyboardWidthDp(): Int = screenWidthDp()
 
     private var applyingWindowMode = false
+    // Palette background the window was last configured for;
+    // null = never. Window shape is configured ONCE.
+    private var windowConfiguredFor: Int? = null
 
-    /** IME window shape: full-width, wrap height, bottom-docked.
-     *  Never move/shrink the IME window itself: the system owns
-     *  its placement. */
+    /** IME window: configured once, colours only after that.
+     *  v2.08/v2.09 rewrote win.attributes + setLayout() on every
+     *  refresh()/onWindowShown(); the system re-placed the IME
+     *  window each time -> keyboard flickered appear/disappear
+     *  (Han, v2.09). And decorFits(true) let the
+     *  decor consume the nav inset, so wrapper padding stayed 0
+     *  and keys sat under the navigation bar. Fix: decorFits
+     *  false ONCE (insets reach our listener, padding lifts keys
+     *  above the bar, background fills it), never touch window
+     *  size/gravity/attributes again; theme changes repaint
+     *  colours only. */
     private fun applyWindowMode() {
         if (applyingWindowMode) return
+        if (windowConfiguredFor == palette.background) {
+            applyWrapperPadding(); return
+        }
         applyingWindowMode = true
         try {
             val win = window?.window ?: return
-            // v2.09: restore framework IME window defaults.
-            // setDecorFitsSystemWindows(false) (v1.99, for floating)
-            // combined with the WRAP_CONTENT docked window left the
-            // keyboard not opening at all after floating removal
-            // (v2.08, Han). The system owns IME placement: decor
-            // fits system windows, no flag/format mutation.
-            if (Build.VERSION.SDK_INT >= 30)
-                win.setDecorFitsSystemWindows(true)
-            val lp = win.attributes
-            lp.flags = lp.flags and
-                (WindowManager.LayoutParams.FLAG_DIM_BEHIND or
-                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).inv()
-            lp.dimAmount = 0f
-            lp.width = WindowManager.LayoutParams.MATCH_PARENT
-            lp.height = WindowManager.LayoutParams.WRAP_CONTENT
-            lp.gravity = Gravity.BOTTOM
-            lp.x = 0; lp.y = 0
+            val first = windowConfiguredFor == null
+            if (first) {
+                if (Build.VERSION.SDK_INT >= 30)
+                    win.setDecorFitsSystemWindows(false)
+                val lp = win.attributes
+                lp.flags = lp.flags and
+                    (WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                        WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).inv()
+                lp.dimAmount = 0f
+                win.attributes = lp
+            }
             win.setBackgroundDrawable(ColorDrawable(palette.background))
             win.decorView.setBackgroundColor(palette.background)
             wrapper?.setBackgroundColor(palette.background)
-            root?.apply {
-                setBackgroundColor(palette.background)
-                elevation = 0f
-                clipToOutline = false
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-            }
+            root?.setBackgroundColor(palette.background)
             applyWrapperPadding()
-            win.attributes = lp
-            win.setLayout(lp.width, lp.height)
+            windowConfiguredFor = palette.background
         } catch (e: Exception) { /* window shape is best-effort */ }
         finally { applyingWindowMode = false }
         applyNavigationBarColor()
@@ -735,6 +744,7 @@ class LinkaKeyboardService : InputMethodService() {
             translationY = 0f
         }
         applyWindowMode()
+        wrapper?.post { wrapper?.requestApplyInsets() }
         // Re-showing for the same field does not re-run
         // onStartInputView, so a photo copied while the keyboard
         // was hidden was never re-checked and no chip appeared.
