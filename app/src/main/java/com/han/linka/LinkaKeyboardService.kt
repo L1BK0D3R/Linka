@@ -33,6 +33,9 @@ import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.View
 import android.view.ViewGroup
 import android.provider.Settings
@@ -463,12 +466,67 @@ class LinkaKeyboardService : InputMethodService() {
             isFocusableInTouchMode = false
         }
         overlay = over
+        applyNavigationBarColor()
         return FrameLayout(this).apply {
+            // Same background as the keyboard all the way down, so
+            // the area behind/around the phone navigation bar reads
+            // as one continuous surface (Han, v1.97).
+            setBackgroundColor(palette.background)
+            // If the IME window extends behind the navigation bar,
+            // pad the content up by exactly that inset: background
+            // fills the nav area, keys never sit under the gesture
+            // bar. When the system already places the IME above the
+            // bar the inset is 0 and nothing changes.
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bottom = if (Build.VERSION.SDK_INT >= 30)
+                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+                v.setPadding(0, 0, 0, bottom)
+                insets
+            }
             addView(view, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(over, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+    }
+
+    /**
+     * Paint the phone navigation-bar area with the keyboard
+     * background so keyboard + nav bar look like one surface
+     * (Gboard-style), in every theme incl. AMOLED/light. Icon
+     * contrast follows the palette: light background -> dark nav
+     * icons, dark background -> light icons.
+     */
+    private fun applyNavigationBarColor() {
+        try {
+            val win = window?.window ?: return
+            win.addFlags(WindowManager.LayoutParams
+                .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            win.clearFlags(WindowManager.LayoutParams
+                .FLAG_TRANSLUCENT_NAVIGATION)
+            @Suppress("DEPRECATION")
+            win.navigationBarColor = palette.background
+            if (Build.VERSION.SDK_INT >= 29)
+                win.isNavigationBarContrastEnforced = false
+            win.decorView.setBackgroundColor(palette.background)
+            if (Build.VERSION.SDK_INT >= 30) {
+                win.insetsController?.setSystemBarsAppearance(
+                    if (palette.dark) 0
+                    else WindowInsetsController
+                        .APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    WindowInsetsController
+                        .APPEARANCE_LIGHT_NAVIGATION_BARS)
+            } else {
+                @Suppress("DEPRECATION")
+                win.decorView.systemUiVisibility =
+                    if (palette.dark)
+                        win.decorView.systemUiVisibility and
+                            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    else win.decorView.systemUiVisibility or
+                        View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+        } catch (e: Exception) { /* nav colour is cosmetic */ }
     }
 
     private fun applyRootPadding(view: LinearLayout) {
@@ -543,6 +601,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        applyNavigationBarColor()
         // Re-showing for the same field does not re-run
         // onStartInputView, so a photo copied while the keyboard
         // was hidden was never re-checked and no chip appeared.
@@ -908,6 +967,8 @@ class LinkaKeyboardService : InputMethodService() {
             catch (e: Exception) { emptyList() }
         palette = Palette.of(prefs, this)
         view.setBackgroundColor(palette.background)
+        (view.parent as? View)?.setBackgroundColor(palette.background)
+        applyNavigationBarColor()
         applyRootPadding(view)
         hideOverlay()
         // Never detach the autofill row: chip views are
@@ -6350,14 +6411,17 @@ class LinkaKeyboardService : InputMethodService() {
         container.addView(panelHeader("AI · ${prefs.geminiModel}", Icon.SPARKLE, Icon.GEAR,
             "Settings") { openSettings() })
 
-        // Text-labelled AI actions (Han: text version on the top row too,
-        // not icons). Two rows of three so every label stays readable.
+        // Text-labelled AI actions (Han: text version on the top row
+        // too, not icons). Two compact rows of three. No "Formal"
+        // button: Formal is already a tone chip below, so it was
+        // the same function twice (Han's screenshot, v1.97) —
+        // Summarize takes its place.
         val actions = listOf(
             "rewrite" to "Rewrite",
             "grammar" to "Fix grammar",
             "translate" to "Translate",
-            "formal" to "Formal",
             "shorten" to "Shorten",
+            "summarize" to "Summarize",
             "emoji" to "Emoji ✨"
         )
         for (chunk in actions.chunked(3)) {
@@ -6370,13 +6434,15 @@ class LinkaKeyboardService : InputMethodService() {
                     contentDescription = label
                     isSingleLine = true
                     ellipsize = null
-                    textSize = 14f
+                    textSize = PanelMetrics.AI_ACTION_SP
                     gravity = Gravity.CENTER
                     setTextColor(palette.onAccentContainer)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    background = rounded(palette.accentContainer, 12)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                        .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+                    background = rounded(palette.accentContainer,
+                        PanelMetrics.AI_ACTION_RADIUS_DP)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, dp(PanelMetrics.AI_ACTION_H_DP), 1f)
+                        .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
                     attachPressEffect(this)
                     setOnClickListener { feedback(); runAi(action) }
                 })
@@ -6388,13 +6454,14 @@ class LinkaKeyboardService : InputMethodService() {
         // chips (Han: keep text on tone buttons, not icons), so the many
         // tones never crowd the panel. Selected chip is accent-filled.
         container.addView(TextView(this).apply {
-            text = "Tone for Rewrite · ${AiClient.toneById(prefs.aiTone).label}"
+            text = "Tone · ${AiClient.toneById(prefs.aiTone).label}"
             textSize = 11f
             setTextColor(palette.mutedText)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(10), dp(6), dp(10), dp(2))
+            setPadding(dp(8), dp(5), dp(8), dp(1))
         })
         val toneRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        var selectedChip: View? = null
         for (tone in AiClient.tones) {
             val selected = tone.id == prefs.aiTone
             toneRow.addView(TextView(this).apply {
@@ -6403,28 +6470,38 @@ class LinkaKeyboardService : InputMethodService() {
                 contentDescription = "Tone: ${tone.label}"
                 isSingleLine = true
                 ellipsize = null
-                textSize = 13f
+                textSize = PanelMetrics.AI_TONE_CHIP_SP
                 gravity = Gravity.CENTER
-                setPadding(dp(14), 0, dp(14), 0)
+                setPadding(dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0,
+                    dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0)
                 setTextColor(if (selected) palette.onAccent else palette.keyText)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                background = if (selected) rounded(palette.accent, 18)
-                    else rounded(palette.keyBackground, 18, palette.outline)
+                background = if (selected) rounded(palette.accent, 16)
+                    else rounded(palette.keyBackground, 16, palette.outline)
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
-                ).apply { setMargins(dp(3), dp(2), dp(3), dp(4)) }
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    dp(PanelMetrics.AI_TONE_CHIP_H_DP)
+                ).apply { setMargins(dp(2), dp(2), dp(2), dp(3)) }
                 attachPressEffect(this)
                 setOnClickListener {
                     feedback()
                     prefs.aiTone = tone.id
                     showPanel(Panel.AI)
                 }
+                if (selected) selectedChip = this
             })
         }
         container.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(dp(4), 0, dp(4), 0)
             addView(toneRow)
+            // Keep the selected tone visible instead of always
+            // reopening scrolled back to Natural.
+            post {
+                selectedChip?.let { chip ->
+                    scrollTo(maxOf(0, chip.left - dp(12)), 0)
+                }
+            }
         })
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -6437,9 +6514,9 @@ class LinkaKeyboardService : InputMethodService() {
         }
         body.addView(TextView(this).apply {
             text = statusText
-            textSize = 13f
+            textSize = PanelMetrics.AI_STATUS_SP
             setTextColor(palette.mutedText)
-            setPadding(dp(10), dp(8), dp(10), dp(4))
+            setPadding(dp(8), dp(6), dp(8), dp(3))
         })
         if (aiEmojis.isNotEmpty()) {
             val emojiRow = LinearLayout(this).apply {

@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.96**
+- Package: `com.han.linka` · Current version: **1.97**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -13,6 +13,11 @@ inline password autofill, translate, and optional Gemini AI actions.
 ## Highlights
 
 ### Layouts & typing
+
+- **Seamless navigation bar** (v1.97) — the keyboard background
+  continues into the phone navigation-bar area in every theme
+  (nav icons flip light/dark to match), with bottom-inset padding
+  so keys never sit under the gesture bar.
 
 - **English** — Gboard-style QWERTY, optional number row, long-press
   alternates with faint secondary hints,
@@ -85,7 +90,7 @@ incognito, height −/+, hide, PC, edit/copy/cut/paste,
 insert/copy/discard, …); names remain as accessibility
 descriptions. Text stays where it is content: suggestions,
 language names, AI action buttons (Rewrite / Fix grammar /
-Translate / Formal / Shorten / Emoji ✨) and AI tones,
+Translate / Shorten / Summarize / Emoji ✨) and AI tones,
 GIF categories, paste previews.
 
 - **Password generator** (⋯ → Password) — `SecureRandom`, length
@@ -129,7 +134,7 @@ GIF categories, paste previews.
 
 ### AI & translate (your Gemini key)
 
-- AI panel: Rewrite, Fix grammar, EN ⇄ မြန်မာ, Formal, Shorten,
+- AI panel: Rewrite, Fix grammar, EN ⇄ မြန်မာ, Shorten, Summarize,
   **26 tones** (incl. Gen Z slang, Flirty, Social post), and **Emoji ✨** suggestions for the typed/selected
   text (offline keyword fallback without a key).
 - Default model **`gemini-3.5-flash-lite`** (free tier; editable in

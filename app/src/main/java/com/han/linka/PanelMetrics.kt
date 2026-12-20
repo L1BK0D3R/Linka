@@ -68,6 +68,20 @@ object PanelMetrics {
     const val LANG_PIN_DP = 40
     const val LANG_SECTION_PAD_TOP_DP = 7
 
+    // AI panel (v1.97): compact text actions + tone chips. The old
+    // 40dp actions / 36dp chips looked chunky at Han's font size and
+    // "Formal" was duplicated as both an action and a tone chip.
+    const val AI_ACTION_H_DP = 36
+    const val AI_ACTION_SP = 13.5f
+    const val AI_ACTION_RADIUS_DP = 10
+    const val AI_TONE_CHIP_H_DP = 32
+    const val AI_TONE_CHIP_SP = 12.5f
+    const val AI_TONE_CHIP_PAD_H_DP = 12
+    const val AI_STATUS_SP = 12.5f
+
+    /** Height of the two AI action rows incl. margins. */
+    fun aiActionsTotalDp(): Int = (AI_ACTION_H_DP + 4) * 2
+
     // Toolbar ⋯ overflow grid (v1.89). One unified grid for the
     // unpinned tools AND the mode buttons (incognito / height /
     // hide / PC): the old layout stretched 4 tools across the full

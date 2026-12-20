@@ -193,8 +193,11 @@ object AiClient {
             "Reply with only the rewritten text, no explanation:\n\n$text"
         "grammar" -> "Fix spelling and grammar in the following text. " +
             "Reply with only the corrected text, no explanation:\n\n$text"
-        "formal" -> "Rewrite the following text in a polite, formal tone. " +
-            "Reply with only the rewritten text, no explanation:\n\n$text"
+        // No "formal" action: Formal is a Rewrite tone chip, so a
+        // separate Formal button duplicated the same function (v1.97).
+        "summarize" -> "Summarize the following text in one or two " +
+            "short sentences, keeping the key points, names, and " +
+            "numbers. Reply with only the summary, no explanation:\n\n$text"
         "shorten" -> "Make the following text shorter while keeping the meaning. " +
             "Reply with only the shortened text, no explanation:\n\n$text"
         "translate" -> "Translate the following text: if it is Burmese (Myanmar), " +
