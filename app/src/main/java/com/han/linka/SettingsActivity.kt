@@ -1211,7 +1211,9 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(4))
             addView(rowLabel("Toolbar tools"))
             addView(body("Shown in the main toolbar row, in this order " +
-                "(max ${Prefs.MAX_TOOLBAR_TOOLS}). The rest stay in ⋯ More."))
+                "(max ${Prefs.MAX_TOOLBAR_TOOLS}). The rest stay in ⋯ More. " +
+                "PC layout is always on the toolbar: on shows the PC " +
+                "layout, off shows the normal keyboard."))
         })
         val toolLabels = linkedMapOf(
             "clipboard" to "Clipboard", "edit" to "Text editing",
@@ -1220,9 +1222,12 @@ class SettingsActivity : Activity() {
             "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
-            PcToggleLogic.TOOL_ID to "PC layout (on/off)",
+            PcToggleLogic.TOOL_ID to "PC layout (on/off, always on toolbar)",
             "settings" to "Settings")
-        val chosen = prefs.toolbarTools
+        // PC is always on the toolbar (v1.93): show the normalized
+        // row (PC included) so order/arrows match what renders.
+        val chosen = PcToggleLogic.mainRowToolIds(
+            prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         // Chosen first (in order), then the rest in catalog order.
         val orderedIds = chosen + Prefs.TOOLBAR_TOOL_IDS.filter { it !in chosen }
         for (id in orderedIds) {
@@ -1247,18 +1252,22 @@ class SettingsActivity : Activity() {
                     })
                 }
                 moveBtn("↑", index > 0) {
-                    val list = prefs.toolbarTools.toMutableList()
+                    val list = chosen.toMutableList()
                     val tmp = list[index - 1]; list[index - 1] = list[index]
                     list[index] = tmp; prefs.toolbarTools = list
                 }
                 moveBtn("↓", index in 0 until chosen.size - 1) {
-                    val list = prefs.toolbarTools.toMutableList()
+                    val list = chosen.toMutableList()
                     val tmp = list[index + 1]; list[index + 1] = list[index]
                     list[index] = tmp; prefs.toolbarTools = list
                 }
+                // PC switch is locked on: it always sits on the
+                // toolbar (on = PC layout, off = normal keyboard).
+                val isPc = id == PcToggleLogic.TOOL_ID
                 addView(m3Switch(index >= 0,
-                    index >= 0 || chosen.size < Prefs.MAX_TOOLBAR_TOOLS) { on ->
-                        val list = prefs.toolbarTools.toMutableList()
+                    !isPc && (index >= 0 ||
+                        chosen.size < Prefs.MAX_TOOLBAR_TOOLS)) { on ->
+                        val list = chosen.toMutableList()
                         if (on) { if (id !in list) list.add(id) }
                         else list.remove(id)
                         prefs.toolbarTools = list
@@ -1292,7 +1301,8 @@ class SettingsActivity : Activity() {
         addView(dividerView())
         addView(switchRow("Computer (PC) layout",
             "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
-                "the PC layout toolbar tool toggles it on/off directly",
+                "the PC button on the toolbar toggles it: on shows the " +
+                "PC layout, off shows the normal keyboard",
             prefs.pcLayoutEnabled) {
             prefs.pcLayoutEnabled = it
             if (!it && prefs.language == "pc") prefs.language = "en"

@@ -316,7 +316,7 @@ class Prefs(context: Context) {
             "password", "read", "sticker", "emoji", "duck",
             PcToggleLogic.TOOL_ID, "settings")
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
-            listOf("clipboard", "edit", "ai", "voice")
+            listOf("clipboard", "edit", "ai", "voice", PcToggleLogic.TOOL_ID)
         const val MAX_TOOLBAR_TOOLS = 8
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF2563EB.toInt(),

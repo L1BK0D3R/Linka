@@ -1166,7 +1166,12 @@ class LinkaKeyboardService : InputMethodService() {
         // Up to 8 pinned tools + ⋯ must fit one row: shrink each
         // button slot when needed (44dp default, ~36dp at 8 tools
         // on a 360dp screen) instead of clipping the last tools.
-        val pinnedCount = toolbarCatalog().count { it.id in prefs.toolbarTools }
+        // PC button is always on the main toolbar row (v1.93, Han:
+        // on = PC layout, off = normal keyboard) — never buried in
+        // ⋯, still within the max-8 row.
+        val mainRowIds = PcToggleLogic.mainRowToolIds(
+            prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
+        val pinnedCount = mainRowIds.size
         val screenDp = resources.displayMetrics.widthPixels /
             resources.displayMetrics.density
         // Exact fit: root padding (5+5) + row padding (6+6) = 22dp,
@@ -1176,10 +1181,11 @@ class LinkaKeyboardService : InputMethodService() {
         toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 20,
             ((screenDp - 22) / (pinnedCount + 1)).toInt() - 2).coerceAtLeast(28)
         val toolViews = mutableListOf<View>()
-        for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
-            .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
+        for (tool in toolbarCatalog().filter { it.id in mainRowIds }
+            .sortedBy { mainRowIds.indexOf(it.id) }) {
             val button = toolbarButton(tool.icon, tool.label, tool.panel,
-                tool.isActive(panel), tool.action)
+                tool.isActive(panel), tool.action,
+                solidActive = tool.id == PcToggleLogic.TOOL_ID)
             button.tag = tool.id
             toolViews.add(button)
             row.addView(button)
@@ -1211,7 +1217,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (toolbarExpanded) {
             // Overflow = every tool not pinned to the main row, plus
             // the mode buttons, in ONE balanced tile grid (v1.89).
-            val overflow = toolbarCatalog().filter { it.id !in prefs.toolbarTools }
+            val overflowIds = PcToggleLogic.overflowToolIds(
+                toolbarCatalog().map { it.id }, mainRowIds)
+            val overflow = toolbarCatalog().filter { it.id in overflowIds }
             container.addView(buildOverflowGrid(overflow))
         }
         return container
@@ -1303,19 +1311,23 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("duck", "Duck email", Icon.MAIL, Panel.DUCK) {
             openDuckPanel()
         },
-        // PC layout on/off (Han, v1.91): a pin-able toolbar tool like
-        // the rest — pinned it toggles from the main row, unpinned it
-        // sits in ⋯ (no duplicate mode tile there any more).
-        ToolbarTool(PcToggleLogic.TOOL_ID, "PC layout", Icon.MONITOR, null,
+        // PC layout on/off (Han, v1.91; always on the toolbar since
+        // v1.93): ON = PC board showing (solid accent), OFF = normal
+        // keyboard. Description names the state and the tap result.
+        ToolbarTool(PcToggleLogic.TOOL_ID,
+            PcToggleLogic.buttonDescription(pcMode()), Icon.MONITOR, null,
             active = { pcMode() }) { togglePcLayout() },
         ToolbarTool("settings", "Settings", Icon.GEAR, null) { openSettings() })
 
-    /** Active tool lives in overflow (not pinned to main row), so
-     *  the ⋯ button itself carries the highlight (open panel, or
-     *  PC layout on while its button is unpinned). */
-    private fun overflowPanelActive(): Boolean =
-        toolbarCatalog().any {
-            it.isActive(panel) && it.id !in prefs.toolbarTools }
+    /** Active tool lives in overflow (not on the main row), so
+     *  the ⋯ button itself carries the highlight. PC is always on
+     *  the main row (v1.93), so its own button shows the state. */
+    private fun overflowPanelActive(): Boolean {
+        val mainRowIds = PcToggleLogic.mainRowToolIds(
+            prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
+        return toolbarCatalog().any {
+            it.isActive(panel) && it.id !in mainRowIds }
+    }
 
     /** Toolbar chip corner radius: round-chip mode is fully pill. */
     private fun toolbarRadius(): Int = (prefs.toolbarIconSizeDp + 16) / 2
@@ -1464,18 +1476,27 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun toolbarButton(
         icon: Icon, desc: String, target: Panel?, active: Boolean,
-        onClick: (() -> Unit)? = null
+        onClick: (() -> Unit)? = null, solidActive: Boolean = false
     ): View {
+        // solidActive (PC on/off, v1.93): ON is a solid accent chip
+        // so the switch state reads at a glance; OFF is plain.
         return IconView(
             this, icon,
-            if (active) palette.onAccentContainer else palette.keyText,
+            when {
+                active && solidActive -> palette.onAccent
+                active -> palette.onAccentContainer
+                else -> palette.keyText
+            },
             prefs.toolbarIconSizeDp.toFloat()
         ).apply {
             contentDescription = desc
-            background = if (active) rounded(palette.accentContainer, toolbarRadius())
-                else if (prefs.toolbarRoundChips)
+            background = when {
+                active && solidActive -> rounded(palette.accent, toolbarRadius())
+                active -> rounded(palette.accentContainer, toolbarRadius())
+                prefs.toolbarRoundChips ->
                     keyBackground(palette.specialKeyBackground, toolbarRadius())
-                else null
+                else -> null
+            }
             layoutParams = LinearLayout.LayoutParams(
                 dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 16)).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))

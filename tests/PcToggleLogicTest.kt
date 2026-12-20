@@ -3,12 +3,13 @@ package com.han.linka
 import java.io.File
 
 /**
- * Plain-JVM tests for the toolbar PC-layout toggle (v1.91).
- * Simulates tap sequences from English / မြန်မာ / PC (incl. the
- * layout-disabled and restart states) and checks the wiring that
- * makes the button pin-able: the "pc" id must exist in Prefs'
- * tool ids, the service catalog and the Settings pin list, with
- * no duplicate PC tile left in the ⋯ mode buttons.
+ * Plain-JVM tests for the toolbar PC-layout toggle (v1.91,
+ * always on the toolbar since v1.93: on = PC layout showing,
+ * off = normal keyboard). Simulates tap sequences from English /
+ * မြန်မာ / PC (incl. the layout-disabled and restart states),
+ * the always-on-toolbar row guarantee, and the wiring: the "pc"
+ * id in Prefs' tool ids, the service catalog and the Settings
+ * list, with no PC entry in the ⋯ overflow.
  * Run from the repo root:
  *   kotlinc app/src/main/java/com/han/linka/PcToggleLogic.kt \
  *           tests/PcToggleLogicTest.kt -include-runtime -d /tmp/t.jar
@@ -124,12 +125,14 @@ fun main() {
     check("Prefs TOOLBAR_TOOL_IDS contains pc id",
         prefs.contains("PcToggleLogic.TOOL_ID"))
     check("catalog has PC tool with toggle action",
-        service.contains("ToolbarTool(PcToggleLogic.TOOL_ID, \"PC layout\"") &&
+        service.contains("ToolbarTool(PcToggleLogic.TOOL_ID,") &&
+            service.contains("PcToggleLogic.buttonDescription(pcMode())") &&
             service.contains("togglePcLayout()"))
     check("catalog PC tool highlights while pc on",
         service.contains("active = { pcMode() }"))
-    check("Settings pin list labels PC layout",
-        settings.contains("PcToggleLogic.TOOL_ID to \"PC layout"))
+    check("Settings list labels PC layout always on toolbar",
+        settings.contains(
+            "PcToggleLogic.TOOL_ID to \"PC layout (on/off, always on toolbar)\""))
     check("no duplicate PC overflow mode tile",
         !service.contains("OverflowItem(Icon.MONITOR"))
     check("exactly one MONITOR toolbar entry",
@@ -162,6 +165,83 @@ fun main() {
     check("Prefs stores lastPcEvent", prefs.contains("lastPcEvent"))
     check("Settings shows last PC tap",
         settings.contains("Last PC button tap"))
+
+    // 11. v1.93 (Han: "pc button on toolbar is on show pc layout
+    //     and off [normal]"): the button is ALWAYS on the main
+    //     toolbar row — never only in ⋯ — within the max-8 row,
+    //     and its state description names on/off + tap result.
+    val catalog = listOf("clipboard", "edit", "ai", "voice", "saved",
+        "translate", "password", "read", "sticker", "emoji", "duck",
+        "pc", "settings")
+    // Default / typical pinned sets gain PC at the end.
+    check("empty pinned -> pc alone on toolbar",
+        PcToggleLogic.mainRowToolIds(emptyList(), 8) == listOf("pc"))
+    check("default pinned gains pc last",
+        PcToggleLogic.mainRowToolIds(
+            listOf("clipboard", "edit", "ai", "voice"), 8) ==
+            listOf("clipboard", "edit", "ai", "voice", "pc"))
+    // Already pinned: chosen position is kept, no duplicate.
+    check("pinned pc keeps position",
+        PcToggleLogic.mainRowToolIds(listOf("edit", "pc", "ai"), 8) ==
+            listOf("edit", "pc", "ai"))
+    check("duplicate pc deduped",
+        PcToggleLogic.mainRowToolIds(listOf("pc", "pc", "edit"), 8) ==
+            listOf("pc", "edit"))
+    // Max-8 rule: 8 others pinned -> last other drops to overflow,
+    // row stays 8 and PC is present.
+    val eight = listOf("clipboard", "edit", "ai", "voice", "saved",
+        "translate", "password", "read")
+    val row8 = PcToggleLogic.mainRowToolIds(eight, 8)
+    check("8 others -> row still 8 with pc",
+        row8.size == 8 && "pc" in row8 && "read" !in row8)
+    check("dropped tool lands in overflow, pc never does",
+        PcToggleLogic.overflowToolIds(catalog, row8).let {
+            "read" in it && "pc" !in it })
+    // Every pinned subset of the catalog: PC on the row, size
+    // capped, overflow never contains PC, row+overflow = catalog.
+    var subsetsOk = true
+    for (mask in 0 until (1 shl catalog.size)) {
+        val pinned = catalog.filterIndexed { i, _ -> mask shr i and 1 == 1 }
+        val row = PcToggleLogic.mainRowToolIds(pinned, 8)
+        val over = PcToggleLogic.overflowToolIds(catalog, row)
+        if ("pc" !in row || row.size > 8 || "pc" in over ||
+            (row + over).sorted() != catalog.sorted() ||
+            row.distinct().size != row.size) subsetsOk = false
+    }
+    check("all 8192 pinned subsets: pc on toolbar, max 8, no overflow pc",
+        subsetsOk)
+    // On/off semantics end to end: on shows pc, off normal, and
+    // the button description matches the state.
+    s = Session("my", true, "en")
+    check("off state described as off",
+        PcToggleLogic.buttonDescription(s.pcOn)
+            .startsWith("PC layout off"))
+    s.tapPc()
+    check("on state: pc layout showing + described on",
+        s.language == "pc" && s.pcOn &&
+            PcToggleLogic.buttonDescription(s.pcOn)
+                .startsWith("PC layout on"))
+    s.tapPc()
+    check("off again: normal my keyboard showing",
+        s.language == "my" && !s.pcOn)
+    // Wiring: service builds the row/overflow from the guarantee,
+    // PC renders solid-accent when on, Settings locks it on, and
+    // the default toolbar includes it.
+    for (needle in listOf(
+        "PcToggleLogic.mainRowToolIds(",
+        "PcToggleLogic.overflowToolIds(",
+        "solidActive = tool.id == PcToggleLogic.TOOL_ID",
+        "active && solidActive -> rounded(palette.accent")) {
+        check("always-on-toolbar wiring: $needle", service.contains(needle))
+    }
+    check("Settings locks PC switch on",
+        settings.contains("val isPc = id == PcToggleLogic.TOOL_ID") &&
+            settings.contains("!isPc &&"))
+    check("Settings shows normalized row",
+        settings.contains("val chosen = PcToggleLogic.mainRowToolIds("))
+    check("default toolbar includes pc",
+        prefs.contains("PcToggleLogic.TOOL_ID)") &&
+            prefs.contains("DEFAULT_TOOLBAR_TOOLS"))
 
     println()
     println("$checks checks, $failures failures")
