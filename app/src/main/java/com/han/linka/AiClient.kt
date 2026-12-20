@@ -140,11 +140,18 @@ object AiClient {
         Tone("natural", "Natural", "clearly and naturally, like a fluent native speaker"),
         Tone("formal", "Formal", "in a formal, respectful tone"),
         Tone("casual", "Casual", "in a relaxed, casual, everyday tone"),
+        Tone("genz", "Gen Z slang",
+            "in Gen Z slang style (natural words like fr, no cap, lowkey, " +
+                "highkey, vibe, bet, slay where they fit), keeping the " +
+                "meaning clear and not overdoing the slang"),
         Tone("friendly", "Friendly", "in a warm, friendly tone"),
         Tone("professional", "Professional", "in a polished professional tone suitable for work"),
         Tone("polite", "Polite", "in a very polite, courteous tone"),
         Tone("funny", "Funny", "in a funny, light-hearted tone with gentle humour"),
         Tone("romantic", "Romantic", "in a sweet, romantic tone"),
+        Tone("flirty", "Flirty",
+            "in a playful, flirty, charming tone with light teasing, " +
+                "keeping it tasteful and never explicit"),
         Tone("cute", "Cute", "in a cute, playful, affectionate tone"),
         Tone("angry", "Angry", "in a firm, angry tone that clearly shows frustration, " +
             "but with no profanity, threats, or insults"),
@@ -152,6 +159,11 @@ object AiClient {
         Tone("persuasive", "Persuasive", "in a persuasive, convincing tone"),
         Tone("apology", "Apology", "as a sincere apology, taking responsibility"),
         Tone("business", "Business", "in a concise business tone suitable for email or a report"),
+        Tone("social_post", "Social post",
+            "as an engaging social media post (Facebook / TikTok / " +
+                "Instagram style) with a catchy opening, natural emojis " +
+                "and a few fitting hashtags where they help, without " +
+                "overdoing them"),
         Tone("simple", "Simple", "in very simple, easy-to-understand words"),
         Tone("short", "Short", "as short as possible while keeping the full meaning"),
         Tone("detailed", "Detailed", "in more detail, expanding the points clearly " +
