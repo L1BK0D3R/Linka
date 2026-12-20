@@ -374,8 +374,19 @@ fun main() {
             svc.contains("restoreFloatingFrame") &&
             svc.contains("saveFloatingFrame") &&
             svc.contains("MotionEvent.ACTION_CANCEL -> {\n                // Cancel never commits"))
+    // Black-void fix wiring (v2.06): translucent surface format,
+    // no dim/blur, transparent decor/wrapper/overlay, diagnostic.
+    check("transparency wiring: format+dim+hierarchy+log",
+        svc.contains("lp.format = PixelFormat.TRANSLUCENT") &&
+            svc.contains("FLAG_DIM_BEHIND") &&
+            svc.contains("lp.dimAmount = 0f") &&
+            svc.contains("win.decorView.setBackgroundColor(Color.TRANSPARENT)") &&
+            svc.contains("overlay?.setBackgroundColor(Color.TRANSPARENT)") &&
+            svc.contains("win.statusBarColor = Color.TRANSPARENT") &&
+            svc.contains("logFloatingWindow()") &&
+            svc.contains("TOUCHABLE_INSETS_REGION"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.05\""))
+        .contains("versionName = \"2.06\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

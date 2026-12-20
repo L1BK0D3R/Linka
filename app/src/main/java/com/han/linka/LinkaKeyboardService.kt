@@ -13,6 +13,8 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.util.Log
 import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -517,6 +519,7 @@ class LinkaKeyboardService : InputMethodService() {
         // so it can never steal input focus (the old focusable PopupWindow
         // did exactly that and the keyboard vanished on long-press).
         val over = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
             isClickable = false
             isFocusable = false
             isFocusableInTouchMode = false
@@ -526,10 +529,12 @@ class LinkaKeyboardService : InputMethodService() {
         val wrap = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
-            // Same background as the keyboard all the way down, so
-            // the area behind/around the phone navigation bar reads
-            // as one continuous surface (Han, v1.97).
-            setBackgroundColor(palette.background)
+            // Docked: same background all the way down (nav bar
+            // seam, v1.97). Floating: fully transparent from the
+            // first frame, or the area outside the card flashes /
+            // stays a solid void over the app (Han, v2.06).
+            setBackgroundColor(if (prefs.floatingMode)
+                Color.TRANSPARENT else palette.background)
             // If the IME window extends behind the navigation bar,
             // pad the content up by exactly that inset: background
             // fills the nav area, keys never sit under the gesture
@@ -590,7 +595,11 @@ class LinkaKeyboardService : InputMethodService() {
                 .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             win.clearFlags(WindowManager.LayoutParams
                 .FLAG_TRANSLUCENT_NAVIGATION)
+            win.clearFlags(WindowManager.LayoutParams
+                .FLAG_TRANSLUCENT_STATUS)
             if (prefs.floatingMode) {
+                @Suppress("DEPRECATION")
+                win.statusBarColor = Color.TRANSPARENT
                 // The app shows around the floating card, including
                 // behind the navigation bar.
                 @Suppress("DEPRECATION")
@@ -808,24 +817,68 @@ class LinkaKeyboardService : InputMethodService() {
             val lp = win.attributes
             lp.flags = lp.flags or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            // No dim/blur behind the IME: either one paints the
+            // area outside the floating card as a dark void.
+            lp.flags = lp.flags and
+                (WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND).inv()
+            lp.dimAmount = 0f
+            // NOT FLAG_LAYOUT_IN_SCREEN: the system owns IME
+            // placement; forcing in-screen moved the window under
+            // the nav bar (v1.99). MATCH_PARENT already fills the
+            // IME area; transparency + touchable region do the rest.
             lp.flags = lp.flags and
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
             lp.width = WindowManager.LayoutParams.MATCH_PARENT
             lp.x = 0; lp.y = 0
             if (prefs.floatingMode) {
-                win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                // THE black-void fix (v2.06): a transparent
+                // background drawable is not enough — the window
+                // surface itself defaults to an opaque pixel
+                // format, so SurfaceFlinger composites the
+                // "transparent" area as solid black and the app
+                // behind never shows. TRANSLUCENT format + no
+                // background anywhere in the hierarchy (window,
+                // decor, wrapper, overlay) is what Gboard does.
+                lp.format = PixelFormat.TRANSLUCENT
+                win.setBackgroundDrawable(
+                    ColorDrawable(Color.TRANSPARENT))
+                win.decorView.setBackgroundColor(Color.TRANSPARENT)
+                wrapper?.setBackgroundColor(Color.TRANSPARENT)
+                overlay?.setBackgroundColor(Color.TRANSPARENT)
                 lp.height = WindowManager.LayoutParams.MATCH_PARENT
                 lp.gravity = Gravity.TOP or Gravity.START
             } else {
+                lp.format = PixelFormat.OPAQUE
                 lp.height = WindowManager.LayoutParams.WRAP_CONTENT
                 lp.gravity = Gravity.BOTTOM
                 win.setBackgroundDrawable(ColorDrawable(palette.background))
+                win.decorView.setBackgroundColor(palette.background)
             }
             win.attributes = lp
             win.setLayout(lp.width, lp.height)
+            logFloatingWindow()
         } catch (e: Exception) { /* window shape is best-effort */ }
         finally { applyingWindowMode = false }
         applyNavigationBarColor()
+    }
+
+    /** Diagnostic (logcat tag LinkaFloat): window attrs that
+     *  decide floating transparency. Called on dock/undock/show
+     *  only, never per drag MOVE. */
+    private fun logFloatingWindow() {
+        try {
+            val win = window?.window ?: return
+            val lp = win.attributes
+            Log.d("LinkaFloat", "floating=" + prefs.floatingMode +
+                " format=" + lp.format + " flags=0x" +
+                Integer.toHexString(lp.flags) + " dim=" + lp.dimAmount +
+                " w=" + lp.width + " h=" + lp.height +
+                " wrapper=" + (wrapper?.width ?: 0) + "x" +
+                (wrapper?.height ?: 0) + " card=" +
+                (root?.left ?: 0) + "," + (root?.top ?: 0) + "-" +
+                (root?.right ?: 0) + "," + (root?.bottom ?: 0))
+        } catch (e: Exception) { /* diagnostic only */ }
     }
 
     override fun onComputeInsets(outInsets: Insets) {
