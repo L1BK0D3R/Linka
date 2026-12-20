@@ -13,7 +13,6 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -473,13 +472,14 @@ class LinkaKeyboardService : InputMethodService() {
      *  for OEMs that never dispatch the inset. */
     private fun applyWrapperPadding() {
         val wrap = wrapper ?: return
-        val insetDp = if (navBottomInsetPx >= 0)
+        // Inset only (v1.97 known-good): with decor fitting system
+        // windows the system places the IME above the nav bar and
+        // the inset is 0; padding by the resource height as well
+        // (v1.99+) double-counted the bar.
+        val padDp = if (navBottomInsetPx >= 0)
             (navBottomInsetPx / resources.displayMetrics.density).toInt()
         else 0
-        val padDp = maxOf(insetDp,
-            minOf(systemBarResourceDp("navigation_bar_height"), 28)
-                .coerceAtLeast(0))
-        wrap.setPadding(0, 0, 0, dp(padDp))
+        wrap.setPadding(0, 0, 0, dp(padDp.coerceAtLeast(0)))
     }
 
     override fun onCreateInputView(): View {
@@ -490,7 +490,18 @@ class LinkaKeyboardService : InputMethodService() {
         }
         root = view
         applyRootPadding(view)
-        buildInto(view)
+        try {
+            buildInto(view)
+        } catch (e: Exception) {
+            // A build crash must never leave no keyboard at all:
+            // retry once with clean state, else show a bare board
+            // frame the next refresh() can rebuild into.
+            try {
+                view.removeAllViews()
+                panel = Panel.KEYBOARD
+                buildInto(view)
+            } catch (e2: Exception) { /* refresh() retries on show */ }
+        }
         // Overlay for key preview / long-press alternates.
         // It lives INSIDE the IME window and is not focusable or clickable,
         // so it can never steal input focus (the old focusable PopupWindow
@@ -609,28 +620,25 @@ class LinkaKeyboardService : InputMethodService() {
         applyingWindowMode = true
         try {
             val win = window?.window ?: return
+            // v2.09: restore framework IME window defaults.
+            // setDecorFitsSystemWindows(false) (v1.99, for floating)
+            // combined with the WRAP_CONTENT docked window left the
+            // keyboard not opening at all after floating removal
+            // (v2.08, Han). The system owns IME placement: decor
+            // fits system windows, no flag/format mutation.
             if (Build.VERSION.SDK_INT >= 30)
-                win.setDecorFitsSystemWindows(false)
+                win.setDecorFitsSystemWindows(true)
             val lp = win.attributes
-            lp.flags = lp.flags or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             lp.flags = lp.flags and
                 (WindowManager.LayoutParams.FLAG_DIM_BEHIND or
-                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND).inv()
+                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).inv()
             lp.dimAmount = 0f
-            // NOT FLAG_LAYOUT_IN_SCREEN: the system owns IME
-            // placement; forcing in-screen moved the window under
-            // the nav bar (v1.99).
-            lp.flags = lp.flags and
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
-            // Never NOT_FOCUSABLE: the IME itself must keep focus.
-            lp.flags = lp.flags and
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             lp.width = WindowManager.LayoutParams.MATCH_PARENT
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT
             lp.gravity = Gravity.BOTTOM
             lp.x = 0; lp.y = 0
-            lp.format = PixelFormat.OPAQUE
             win.setBackgroundDrawable(ColorDrawable(palette.background))
             win.decorView.setBackgroundColor(palette.background)
             wrapper?.setBackgroundColor(palette.background)
@@ -1088,6 +1096,18 @@ class LinkaKeyboardService : InputMethodService() {
     /** Rebuilds toolbar + current panel (theme/prefs may have changed). */
     private fun refresh() {
         val view = root ?: return
+        try { refreshInner(view) } catch (e: Exception) {
+            // Never let a rebuild crash kill the IME window;
+            // the next onStartInputView/onWindowShown retries.
+            try {
+                view.removeAllViews()
+                panel = Panel.KEYBOARD
+                buildInto(view)
+            } catch (e2: Exception) { /* keep window alive */ }
+        }
+    }
+
+    private fun refreshInner(view: LinearLayout) {
         extWords = try { ExtensionStore.dictionaryWords(this) }
             catch (e: Exception) { emptyList() }
         palette = Palette.of(prefs, this)
