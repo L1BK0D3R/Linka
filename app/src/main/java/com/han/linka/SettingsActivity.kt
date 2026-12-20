@@ -1297,6 +1297,11 @@ class SettingsActivity : Activity() {
             prefs.pcLayoutEnabled = it
             if (!it && prefs.language == "pc") prefs.language = "en"
         })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            setPadding(dp(16), 0, dp(16), dp(12))
+            addView(body("Last PC button tap: " +
+                prefs.lastPcEvent.ifEmpty { "—" }))
+        })
         addView(dividerView())
         addView(switchRow("PC function row (F1–F12)", null, prefs.pcFunctionRow) {
             prefs.pcFunctionRow = it

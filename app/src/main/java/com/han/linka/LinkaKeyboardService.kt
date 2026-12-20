@@ -962,6 +962,7 @@ class LinkaKeyboardService : InputMethodService() {
      * survives a keyboard restart while PC is up).
      */
     private fun togglePcLayout() {
+        val from = language
         val next = PcToggleLogic.toggledLanguage(
             language, prefs.pcLayoutEnabled, prefs.pcReturnLanguage)
         if (next == "pc") {
@@ -974,9 +975,26 @@ class LinkaKeyboardService : InputMethodService() {
         prefs.language = language
         symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
         shift = Shift.OFF; capsLock = false; ctrlState = 0; altState = 0
+        // Clear every capture/split mode (v1.92, Han: PC button did
+        // nothing): emoji-search / language-picker force English and
+        // remember a language to restore, so toggling PC from inside
+        // one left the search UI up over the board and the restore
+        // could later undo the toggle. The PC board is the whole
+        // keyboard; no capture mode survives switching to/from it.
+        emojiSearchMode = false; emojiSearchCapture = false
+        gifSearchCapture = false; translateCapture = false
+        langPickerSide = null; langQuery = ""
+        splitPrevLanguage = null
+        selecting = false
         panel = Panel.KEYBOARD
         toolbarExpanded = false
+        // Diagnostic (Settings -> Appearance) + visible feedback, so
+        // a tap that registers can never look like a dead button.
+        prefs.lastPcEvent = PcToggleLogic.eventLabel(from, next)
         refresh()
+        Toast.makeText(this,
+            if (next == "pc") "PC layout on" else "PC layout off",
+            Toast.LENGTH_SHORT).show()
     }
 
     private fun panelHeightDp(): Int {
@@ -1431,10 +1449,14 @@ class LinkaKeyboardService : InputMethodService() {
             }
             addView(IconView(this@LinkaKeyboardService, item.icon, tint,
                 prefs.toolbarIconSizeDp.toFloat()).apply {
+                // Icon is decoration only: it must never eat the
+                // tile's tap (v1.92).
+                isClickable = false; isFocusable = false
                 layoutParams = LinearLayout.LayoutParams(
                     dp(prefs.toolbarIconSizeDp + 12),
                     dp(prefs.toolbarIconSizeDp + 12))
             })
+            isClickable = true
             attachPressEffect(this)
             setOnClickListener { feedback(); item.action() }
         }
@@ -1458,6 +1480,7 @@ class LinkaKeyboardService : InputMethodService() {
                 dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 16)).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))
             }
+            isClickable = true
             attachPressEffect(this)
             setOnClickListener {
                 feedback()

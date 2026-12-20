@@ -53,4 +53,8 @@ object PcToggleLogic {
      */
     fun staysVisibleWhileTyping(toolId: String?): Boolean =
         toolId == "edit" || toolId == "more" || toolId == TOOL_ID
+
+    /** Diagnostic label for the last PC-button tap (Settings). */
+    fun eventLabel(from: String, to: String): String =
+        "$from -> $to"
 }

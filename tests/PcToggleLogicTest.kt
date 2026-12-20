@@ -142,6 +142,27 @@ fun main() {
     val catalogTools = service.split("ToolbarTool(").size - 1
     check("catalog has 13 tools (was 12 + pc)", catalogTools == 14)
 
+    // 10. v1.92 (Han: PC button did nothing on device): toggle
+    //     clears capture/split modes that could cover/undo it,
+    //     records a diagnostic, toasts, and click targets are
+    //     explicit (overflow icon child cannot eat the tile tap).
+    check("event label en->pc",
+        PcToggleLogic.eventLabel("en", "pc") == "en -> pc")
+    check("event label pc->my",
+        PcToggleLogic.eventLabel("pc", "my") == "pc -> my")
+    for (needle in listOf(
+        "emojiSearchMode = false; emojiSearchCapture = false",
+        "gifSearchCapture = false; translateCapture = false",
+        "langPickerSide = null", "splitPrevLanguage = null",
+        "prefs.lastPcEvent = PcToggleLogic.eventLabel(from, next)",
+        "\"PC layout on\"", "\"PC layout off\"",
+        "isClickable = false; isFocusable = false")) {
+        check("toggle/click wiring: $needle", service.contains(needle))
+    }
+    check("Prefs stores lastPcEvent", prefs.contains("lastPcEvent"))
+    check("Settings shows last PC tap",
+        settings.contains("Last PC button tap"))
+
     println()
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

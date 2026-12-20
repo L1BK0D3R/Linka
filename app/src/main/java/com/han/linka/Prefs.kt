@@ -174,6 +174,10 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(
             "pc_return_language", PcToggleLogic.normalizeReturn(v)).apply()
     /** Show the F1-F12 function row on the computer layout (Fn key toggles). */
+    /** Last toolbar PC-button tap, for the Settings diagnostic. */
+    var lastPcEvent: String
+        get() = sp.getString("pc_event", "") ?: ""
+        set(v) = sp.edit().putString("pc_event", v).apply()
     var pcFunctionRow: Boolean
         get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
 
