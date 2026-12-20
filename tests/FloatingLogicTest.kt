@@ -138,6 +138,21 @@ fun main() {
     check("pinch factor 1 is identity-ish",
         FloatingLogic.pinched(pinchBase, 1f, sw, sh, cardH) == pinchBase)
 
+    // 7d. Audit fixes (v2.02): touchable region, narrow pane, rounding.
+    val region = FloatingLogic.touchableRegionPx(
+        FloatingLogic.Frame(24, 400, 345, 100), 330, 2.625f)
+    check("touchable region matches card px",
+        region.contentEquals(intArrayOf(63, 1050, 969, 1916)))
+    check("touchable region non-empty at tiny density",
+        FloatingLogic.touchableRegionPx(
+            FloatingLogic.Frame(4, 4, 240, 100), 300, 0.01f)
+            .let { it[2] > it[0] && it[3] > it[1] })
+    check("split-screen narrow pane width fits",
+        FloatingLogic.clampWidth(345, 100) <= 92)
+    check("small pinch not truncated away",
+        FloatingLogic.pinched(pinchBase, 1.01f, sw, sh, cardH)
+            .scalePercent == 101)
+
     // 8. Wiring: toggle reachable, window handling present.
     val svc = File("app/src/main/java/com/han/linka/" +
         "LinkaKeyboardService.kt").readText()
@@ -183,8 +198,14 @@ fun main() {
             svc.contains("DecelerateInterpolator") &&
             svc.contains("onConfigurationChanged") &&
             svc.contains("configuration.screenWidthDp"))
+    check("audit: exact bounds, transient gesture, no config persist",
+        svc.contains("r.left, r.top, r.right, r.bottom") &&
+            svc.contains("transientFrame") &&
+            svc.contains("ACTION_POINTER_UP") &&
+            svc.contains("pinchStartHeightDp") &&
+            !svc.contains("if (prefs.floatingMode) persistFrame(floatingFrame())"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.01\""))
+        .contains("versionName = \"2.02\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

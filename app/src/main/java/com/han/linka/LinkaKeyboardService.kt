@@ -511,6 +511,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
         overlay = over
         val wrap = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
             // Same background as the keyboard all the way down, so
             // the area behind/around the phone navigation bar reads
             // as one continuous surface (Han, v1.97).
@@ -539,13 +541,12 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 applyWrapperPadding()
                 if (prefs.floatingMode && !applyingWindowMode) {
-                    // Re-clamp only if the card now overlaps a bar
+                    // floatingFrame() is always clamped, so testing
+                    // it for overlap never fired and the card kept
+                    // stale margins when insets arrived late. Apply
+                    // only when the resolved frame actually changed
                     // (guarded, so inset redispatch cannot loop).
-                    val f = floatingFrame()
-                    val rootH = floatingCardHeightDp()
-                    if (f.yDp < statusTopDp() + FloatingLogic.MARGIN_DP ||
-                        f.yDp + rootH > screenHeightDp() - navBottomDp() -
-                            FloatingLogic.MARGIN_DP)
+                    if (floatingFrame() != lastAppliedFrame)
                         applyFloatingLayout()
                 }
                 insets
@@ -637,7 +638,11 @@ class LinkaKeyboardService : InputMethodService() {
         super.onConfigurationChanged(newConfig)
         // Rotation / multi-window resize: re-clamp the saved frame
         // into the new bounds and rebuild at the new size.
-        if (prefs.floatingMode) persistFrame(floatingFrame())
+        // Do NOT persist here: resolve() clamps for the new bounds
+        // (and defaults a first-use frame); writing that back would
+        // destroy the portrait position / centred default. The
+        // saved frame is restored as-is when bounds allow again.
+        transientFrame = null
         refresh()
     }
 
@@ -655,13 +660,24 @@ class LinkaKeyboardService : InputMethodService() {
             if (inlineSuggestions.isNotEmpty()) 48 else 0
     }
 
+    // Live frame during a drag/pinch/resize: applied immediately,
+    // written to prefs once on release (persisting every MOVE was
+    // 4 pref writes + window relayout per event = jitter).
+    private var transientFrame: FloatingLogic.Frame? = null
+    private var lastAppliedFrame: FloatingLogic.Frame? = null
+
+    private fun floatingScalePercent(): Int =
+        transientFrame?.scalePercent ?: prefs.floatingScalePercent
+
     private fun floatingFrame(): FloatingLogic.Frame =
-        FloatingLogic.resolve(screenWidthDp(), screenHeightDp(),
+        transientFrame ?: FloatingLogic.resolve(
+            screenWidthDp(), screenHeightDp(),
             floatingCardHeightDp(), prefs.floatingWidthDp,
             prefs.floatingXDp, prefs.floatingYDp,
             prefs.floatingScalePercent, statusTopDp(), navBottomDp())
 
     private fun persistFrame(f: FloatingLogic.Frame) {
+        transientFrame = f
         prefs.floatingWidthDp = f.widthDp
         prefs.floatingXDp = f.xDp
         prefs.floatingYDp = f.yDp
@@ -684,6 +700,8 @@ class LinkaKeyboardService : InputMethodService() {
             wrapper?.setBackgroundColor(Color.TRANSPARENT)
             view.background = rounded(palette.background, 18, palette.outline)
             view.elevation = dp(10).toFloat()
+            view.clipToOutline = true
+            lastAppliedFrame = f
             view.layoutParams = FrameLayout.LayoutParams(
                 dp(f.widthDp), ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START).apply {
@@ -693,14 +711,17 @@ class LinkaKeyboardService : InputMethodService() {
             wrapper?.setBackgroundColor(palette.background)
             view.setBackgroundColor(palette.background)
             view.elevation = 0f
+            view.clipToOutline = false
+            lastAppliedFrame = null
             view.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         }
         applyWrapperPadding()
         view.requestLayout()
-        wrapper?.requestLayout()
-        applyWindowMode()
+        // Window shape only changes on dock/undock (toggleFloating /
+        // refresh / onWindowShown call applyWindowMode); doing it on
+        // every drag MOVE relaid out the whole IME window.
     }
 
     private var applyingWindowMode = false
@@ -746,22 +767,32 @@ class LinkaKeyboardService : InputMethodService() {
         // Floating: app is not resized (nothing obscured) and only
         // the card itself is touchable; touches outside it go to
         // the app behind, exactly like Gboard floating.
-        val full = resources.displayMetrics.heightPixels
+        // Window height, not display height (split-screen pane).
+        val full = wrapper?.height?.takeIf { it > 0 }
+            ?: resources.displayMetrics.heightPixels
         outInsets.contentTopInsets = full
         outInsets.visibleTopInsets = full
-        val f = floatingFrame()
-        val left = dp(f.xDp); val top = dp(f.yDp)
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(
-            left, top, left + dp(f.widthDp),
-            top + dp(floatingCardHeightDp()))
+        val r = root
+        if (r != null && r.width > 0 && r.height > 0) {
+            // Exact laid-out card bounds (handle included) — the
+            // estimated height could leave a dead strip or steal
+            // touches below the card when a panel changed height.
+            outInsets.touchableRegion.set(r.left, r.top, r.right, r.bottom)
+        } else {
+            val region = FloatingLogic.touchableRegionPx(
+                floatingFrame(), floatingCardHeightDp(),
+                resources.displayMetrics.density)
+            outInsets.touchableRegion.set(
+                region[0], region[1], region[2], region[3])
+        }
     }
 
     private fun toggleFloating() {
         prefs.floatingMode = !prefs.floatingMode
         toolbarExpanded = false
         hideOverlay()
-        if (prefs.floatingMode) persistFrame(floatingFrame())
+        transientFrame = null
         refresh()
         // Smooth dock/undock transition (v2.01): card settles in
         // from slightly small/offset instead of snapping.
@@ -770,9 +801,14 @@ class LinkaKeyboardService : InputMethodService() {
             alpha = 0.6f; scaleX = 0.96f; scaleY = 0.96f
             translationY = dp(if (prefs.floatingMode) 18 else -12)
                 .toFloat()
+            pivotX = width / 2f
+            pivotY = if (prefs.floatingMode) height / 2f else height.toFloat()
             animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .translationY(0f).setDuration(220)
-                .setInterpolator(DecelerateInterpolator()).start()
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction {
+                    alpha = 1f; scaleX = 1f; scaleY = 1f; translationY = 0f
+                }.start()
         }
         Toast.makeText(this,
             if (prefs.floatingMode)
@@ -824,21 +860,26 @@ class LinkaKeyboardService : InputMethodService() {
         // width + key height together, centre anchored. Pinch is
         // on the handle only so it can never fight key typing.
         var pinchStart: FloatingLogic.Frame? = null
+        var pinchStartHeightDp = 0
         var pinchFactor = 1f
         val pinch = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScaleBegin(
                     d: ScaleGestureDetector): Boolean {
                     pinchStart = floatingFrame(); pinchFactor = 1f
+                    pinchStartHeightDp = floatingCardHeightDp()
                     moved = true; return true
                 }
                 override fun onScale(d: ScaleGestureDetector): Boolean {
                     val from = pinchStart ?: return false
                     pinchFactor *= d.scaleFactor
-                    persistFrame(FloatingLogic.pinched(from, pinchFactor,
+                    // Height at pinch start: pinched() derives the
+                    // new height from it; feeding the live (already
+                    // scaled) height compounded the centre each event.
+                    transientFrame = FloatingLogic.pinched(from, pinchFactor,
                         screenWidthDp(), screenHeightDp(),
-                        floatingCardHeightDp(),
-                        statusTopDp(), navBottomDp()))
+                        pinchStartHeightDp,
+                        statusTopDp(), navBottomDp())
                     applyFloatingLayout()
                     contentFrame?.let { frame ->
                         frame.layoutParams = frame.layoutParams.apply {
@@ -849,7 +890,11 @@ class LinkaKeyboardService : InputMethodService() {
                     return true
                 }
                 override fun onScaleEnd(d: ScaleGestureDetector) {
-                    pinchStart = null; feedback(); refresh()
+                    pinchStart = null
+                    transientFrame?.let { persistFrame(it) }
+                    // No refresh(): a finger is still down and
+                    // rebuilding would kill its touch stream.
+                    feedback()
                 }
             })
         bar.setOnTouchListener { _, event ->
@@ -869,16 +914,26 @@ class LinkaKeyboardService : InputMethodService() {
                     if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > 4)
                         moved = true
                     if (moved) {
-                        persistFrame(FloatingLogic.moved(from, dx, dy,
+                        transientFrame = FloatingLogic.moved(from, dx, dy,
                             screenWidthDp(), screenHeightDp(),
                             floatingCardHeightDp(),
-                            statusTopDp(), navBottomDp()))
+                            statusTopDp(), navBottomDp())
                         applyFloatingLayout()
                     }
                     true
                 }
+                MotionEvent.ACTION_POINTER_DOWN,
+                MotionEvent.ACTION_POINTER_UP -> {
+                    // Finger count changed (pinch start/end): drop the
+                    // drag anchor or the remaining finger jumps the
+                    // card from the pre-pinch position.
+                    startFrame = null; moved = true; true
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (moved) feedback()
+                    if (moved) {
+                        transientFrame?.let { persistFrame(it) }
+                        feedback()
+                    }
                     else {
                         val now = System.currentTimeMillis()
                         if (now - lastTapMs < 350) {
@@ -886,6 +941,7 @@ class LinkaKeyboardService : InputMethodService() {
                             prefs.floatingWidthDp = 0
                             prefs.floatingXDp = -1; prefs.floatingYDp = -1
                             prefs.floatingScalePercent = 100
+                            transientFrame = null
                             persistFrame(floatingFrame())
                             lastTapMs = 0L
                             feedback(); refresh()
@@ -902,6 +958,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var resizeStartRawX = 0f
     private var resizeStartRawY = 0f
     private var resizeStartFrame: FloatingLogic.Frame? = null
+    private var resizeStartHeightDp = 0
 
     /** Resize grip drag: live width, key height settles on release
      *  (rebuilding mid-drag would kill the grip's touch stream). */
@@ -911,14 +968,15 @@ class LinkaKeyboardService : InputMethodService() {
             MotionEvent.ACTION_DOWN -> {
                 resizeStartRawX = event.rawX; resizeStartRawY = event.rawY
                 resizeStartFrame = floatingFrame()
+                resizeStartHeightDp = floatingCardHeightDp()
             }
             MotionEvent.ACTION_MOVE -> {
                 val from = resizeStartFrame ?: return false
                 val dx = ((event.rawX - resizeStartRawX) / density).toInt()
                 val dy = ((event.rawY - resizeStartRawY) / density).toInt()
-                persistFrame(FloatingLogic.resized(from, dx, dy,
+                transientFrame = FloatingLogic.resized(from, dx, dy,
                     screenWidthDp(), screenHeightDp(),
-                    floatingCardHeightDp(), statusTopDp(), navBottomDp()))
+                    resizeStartHeightDp, statusTopDp(), navBottomDp())
                 applyFloatingLayout()
                 contentFrame?.let { frame ->
                     frame.layoutParams = frame.layoutParams.apply {
@@ -928,6 +986,7 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                transientFrame?.let { persistFrame(it) }
                 feedback(); refresh()
             }
             else -> return false
@@ -1007,6 +1066,13 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        // Settings may have changed the frame while hidden; a stale
+        // transient/animation must not override it or leave alpha<1.
+        transientFrame = null
+        root?.apply {
+            animate().cancel(); alpha = 1f; scaleX = 1f; scaleY = 1f
+            translationY = 0f
+        }
         applyFloatingLayout()
         applyWindowMode()
         // Re-showing for the same field does not re-run
@@ -1470,7 +1536,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun panelHeightDp(): Int {
         val base = basePanelHeightDp()
         return if (prefs.floatingMode)
-            FloatingLogic.scaledHeight(base, prefs.floatingScalePercent)
+            FloatingLogic.scaledHeight(base, floatingScalePercent())
         else base
     }
 
@@ -1507,7 +1573,7 @@ class LinkaKeyboardService : InputMethodService() {
         val height = if (saved <= 0) panelHeightDp()
             else saved.coerceIn(emojiPanelMinDp(), emojiPanelMaxDp())
         return if (prefs.floatingMode && saved > 0)
-            FloatingLogic.scaledHeight(height, prefs.floatingScalePercent)
+            FloatingLogic.scaledHeight(height, floatingScalePercent())
         else height
     }
 
@@ -7512,5 +7578,5 @@ class LinkaKeyboardService : InputMethodService() {
     )
 
     private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+        kotlin.math.round(value * resources.displayMetrics.density).toInt()
 }

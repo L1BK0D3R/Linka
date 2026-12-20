@@ -8,6 +8,8 @@ package com.han.linka
  * with simulated gestures before pushing (Han: test properly).
  * All values are dp; -1 / 0 in prefs means "use the default".
  */
+import kotlin.math.roundToInt
+
 object FloatingLogic {
     const val MIN_WIDTH_DP = 240
     const val MAX_WIDTH_DP = 460
@@ -28,8 +30,10 @@ object FloatingLogic {
     fun clampScale(scale: Int): Int = scale.coerceIn(MIN_SCALE, MAX_SCALE)
 
     fun clampWidth(widthDp: Int, screenWidthDp: Int): Int {
-        val maxW = minOf(MAX_WIDTH_DP, screenWidthDp - MARGIN_DP * 2)
-            .coerceAtLeast(120)
+        // Never wider than the (possibly split-screen) window,
+        // even on a very narrow multi-window pane.
+        val maxW = minOf(MAX_WIDTH_DP,
+            (screenWidthDp - MARGIN_DP * 2).coerceAtLeast(1))
         val minW = minOf(MIN_WIDTH_DP, maxW)
         return widthDp.coerceIn(minW, maxW)
     }
@@ -111,7 +115,7 @@ object FloatingLogic {
             yDp = clampY(frame.yDp, cardHeightDp, screenHeightDp,
                 safeTopDp, safeBottomDp),
             widthDp = width,
-            scalePercent = clampScale(frame.scalePercent + dyDp / 2)
+            scalePercent = clampScale(frame.scalePercent + (dyDp / 2f).roundToInt())
         )
     }
 
@@ -128,9 +132,9 @@ object FloatingLogic {
         safeTopDp: Int = 0, safeBottomDp: Int = 0
     ): Frame {
         val f = factor.coerceIn(0.5f, 2f)
-        val width = clampWidth((frame.widthDp * f).toInt(), screenWidthDp)
+        val width = clampWidth((frame.widthDp * f).roundToInt(), screenWidthDp)
         val scale = clampScale(
-            (frame.scalePercent * f).toInt().coerceAtLeast(1))
+            (frame.scalePercent * f).roundToInt().coerceAtLeast(1))
         val newHeight = cardHeightDp * scale /
             frame.scalePercent.coerceAtLeast(1)
         val centreX = frame.xDp + frame.widthDp / 2
@@ -140,6 +144,22 @@ object FloatingLogic {
             yDp = clampY(centreY - newHeight / 2, newHeight,
                 screenHeightDp, safeTopDp, safeBottomDp),
             widthDp = width, scalePercent = scale)
+    }
+
+    /**
+     * Touchable region (px, window coords) exactly over the card,
+     * drag handle included: left/top/right/bottom. Rounded, not
+     * truncated, so it matches the laid-out card at any density;
+     * always non-empty so the card can never become untappable.
+     */
+    fun touchableRegionPx(frame: Frame, cardHeightDp: Int,
+                          density: Float): IntArray {
+        val left = (frame.xDp * density).roundToInt()
+        val top = (frame.yDp * density).roundToInt()
+        val right = ((frame.xDp + frame.widthDp) * density).roundToInt()
+        val bottom = ((frame.yDp + cardHeightDp) * density).roundToInt()
+        return intArrayOf(left, top, maxOf(right, left + 1),
+            maxOf(bottom, top + 1))
     }
 
     /** Panel/key height under the floating scale. */
