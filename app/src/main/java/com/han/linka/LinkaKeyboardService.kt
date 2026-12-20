@@ -1514,11 +1514,12 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Small round icon button used inside panels. */
     private fun iconButton(
-        icon: Icon, desc: String, tint: Int = palette.mutedText, onClick: () -> Unit
+        icon: Icon, desc: String, tint: Int = palette.mutedText,
+        sizeDp: Int = 44, onClick: () -> Unit
     ): View = IconView(this, icon, tint).apply {
         contentDescription = desc
         background = keyBackground(palette.background, 10)
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
     }
@@ -3697,17 +3698,19 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.HEADER_HEIGHT_DP)
             )
         }
         if (icon != null) {
             row.addView(IconView(this, icon, palette.accent).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(38))
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(PanelMetrics.HEADER_ICON_W_DP),
+                    dp(PanelMetrics.HEADER_ICON_H_DP))
             })
         }
         row.addView(TextView(this).apply {
             text = title
-            textSize = 15f
+            textSize = PanelMetrics.HEADER_TITLE_SP
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.keyText)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -3718,7 +3721,9 @@ class LinkaKeyboardService : InputMethodService() {
             row.addView(IconView(this, actionIcon, palette.accent, 22f).apply {
                 contentDescription = actionDesc
                 background = rounded(palette.accentContainer, 16)
-                layoutParams = LinearLayout.LayoutParams(dp(46), dp(38))
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(PanelMetrics.HEADER_ACTION_W_DP),
+                    dp(PanelMetrics.HEADER_ACTION_H_DP))
                     .apply { setMargins(dp(3), 0, dp(3), 0) }
                 attachPressEffect(this)
                 setOnClickListener { feedback(); onAction() }
@@ -3840,47 +3845,56 @@ class LinkaKeyboardService : InputMethodService() {
                 text = "Copied text and photos will appear here. Tap an entry to paste it."
                 textSize = 14f
                 setTextColor(palette.mutedText)
-                setPadding(dp(12), dp(16), dp(12), dp(16))
+                setPadding(dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP), dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP))
             })
         }
         for (entry in entries) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = rounded(palette.keyBackground, 12, palette.outline)
+                background = rounded(palette.keyBackground,
+                    PanelMetrics.LIST_ROW_RADIUS_DP, palette.outline)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) }
-                setPadding(dp(10), dp(8), dp(4), dp(8))
+                ).apply { setMargins(dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP)) }
+                setPadding(dp(PanelMetrics.LIST_ROW_PAD_L_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_R_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP))
             }
             if (entry.imageUri != null) {
                 row.addView(android.widget.ImageView(this).apply {
                     // Sampled thumbnail: setImageURI decoded the full
                     // photo (slow / OOM-prone) and blanked on URIs
                     // whose grant had expired.
-                    val thumb = clipboardThumb(entry.imageUri, dp(56))
+                    val thumb = clipboardThumb(entry.imageUri, dp(PanelMetrics.LIST_PHOTO_THUMB_DP))
                     if (thumb != null) setImageBitmap(thumb)
                     else setImageURI(Uri.parse(entry.imageUri))
                     scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                     background = rounded(palette.specialKeyBackground, 8)
                     clipToOutline = true
-                    layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+                    layoutParams = LinearLayout.LayoutParams(
+                        dp(PanelMetrics.LIST_PHOTO_THUMB_DP),
+                        dp(PanelMetrics.LIST_PHOTO_THUMB_DP))
                     attachPressEffect(this)
                     setOnClickListener { feedback(); insertClipboardImage(entry.imageUri) }
                 })
                 row.addView(TextView(this).apply {
                     text = "Photo — tap to paste"
-                    textSize = 14f
+                    textSize = PanelMetrics.LIST_TEXT_SP
                     setTextColor(palette.keyText)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    setPadding(dp(10), 0, 0, 0)
+                    setPadding(dp(8), 0, 0, 0)
                     attachPressEffect(this)
                     setOnClickListener { feedback(); insertClipboardImage(entry.imageUri) }
                 })
             } else {
             row.addView(TextView(this).apply {
                 text = entry.text
-                textSize = 14f
+                textSize = PanelMetrics.LIST_TEXT_SP
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(palette.keyText)
@@ -3894,19 +3908,22 @@ class LinkaKeyboardService : InputMethodService() {
             })
             }
             if (entry.imageUri == null) {
-                row.addView(iconButton(Icon.BOOKMARK, "Save text") {
+                row.addView(iconButton(Icon.BOOKMARK, "Save text",
+                    sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
                     savedStore.add(entry.text)
                     Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
                 })
             }
             row.addView(iconButton(
                 Icon.PUSH_PIN, if (entry.pinned) "Unpin" else "Pin",
-                if (entry.pinned) palette.accent else palette.mutedText
+                if (entry.pinned) palette.accent else palette.mutedText,
+                PanelMetrics.LIST_ROW_BUTTON_DP
             ) {
                 clipboardStore.togglePinEntry(entry)
                 showPanel(Panel.CLIPBOARD)
             })
-            row.addView(iconButton(Icon.CLOSE, "Delete") {
+            row.addView(iconButton(Icon.CLOSE, "Delete",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
                 // Deleting the top/current entry (v1.86): suppress
                 // unconditionally (60s TTL + clip-timestamp guard
                 // makes it safe for old entries) and, when it is
@@ -4145,22 +4162,29 @@ class LinkaKeyboardService : InputMethodService() {
                     "with the bookmark button, or add in Settings. Tap to insert."
                 textSize = 14f
                 setTextColor(palette.mutedText)
-                setPadding(dp(12), dp(16), dp(12), dp(16))
+                setPadding(dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP), dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP))
             })
         }
         for (entry in entries) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = rounded(palette.keyBackground, 12, palette.outline)
+                background = rounded(palette.keyBackground,
+                    PanelMetrics.LIST_ROW_RADIUS_DP, palette.outline)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) }
-                setPadding(dp(10), dp(8), dp(4), dp(8))
+                ).apply { setMargins(dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP)) }
+                setPadding(dp(PanelMetrics.LIST_ROW_PAD_L_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_R_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP))
             }
             row.addView(TextView(this).apply {
                 text = entry.text
-                textSize = 14f
+                textSize = PanelMetrics.LIST_TEXT_SP
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(palette.keyText)
@@ -4174,12 +4198,14 @@ class LinkaKeyboardService : InputMethodService() {
             })
             row.addView(iconButton(
                 Icon.PUSH_PIN, if (entry.pinned) "Unpin" else "Pin",
-                if (entry.pinned) palette.accent else palette.mutedText
+                if (entry.pinned) palette.accent else palette.mutedText,
+                PanelMetrics.LIST_ROW_BUTTON_DP
             ) {
                 savedStore.togglePin(entry.text)
                 showPanel(Panel.SAVED)
             })
-            row.addView(iconButton(Icon.CLOSE, "Delete") {
+            row.addView(iconButton(Icon.CLOSE, "Delete",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
                 savedStore.remove(entry.text)
                 showPanel(Panel.SAVED)
             })
@@ -4701,7 +4727,9 @@ class LinkaKeyboardService : InputMethodService() {
                 if (index == -1) emojiTypeface()?.let { typeface = it }
                 textSize = if (index == -4) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(PanelMetrics.EMOJI_TAB_W_DP),
+                    dp(PanelMetrics.EMOJI_TAB_H_DP))
                 background = rounded(
                     if (index == emojiCategory) palette.accentContainer
                     else palette.background, 12)
@@ -4717,7 +4745,9 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiTypeface()?.let { typeface = it }
                 textSize = 20f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(PanelMetrics.EMOJI_TAB_W_DP),
+                    dp(PanelMetrics.EMOJI_TAB_H_DP))
                 background = rounded(
                     if (index == emojiCategory) palette.accentContainer
                     else palette.background, 12
@@ -4738,7 +4768,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
         tabRow.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                0, dp(PanelMetrics.EMOJI_TAB_H_DP), 1f)
             addView(tabs)
         })
         tabRow.addView(iconButton(Icon.BACKSPACE, "Backspace") { deleteOne() })
@@ -4790,15 +4821,15 @@ class LinkaKeyboardService : InputMethodService() {
             }
             val emojiScale = prefs.emojiSizePercent / 100f
             textSize = when (category) {
-                -2 -> 14f * emojiScale
-                -3 -> 22f * emojiScale
-                else -> 24f * emojiScale
+                -2 -> PanelMetrics.EMOJI_KAOMOJI_SP * emojiScale
+                -3 -> PanelMetrics.EMOJI_SPECIAL_SP * emojiScale
+                else -> PanelMetrics.EMOJI_GLYPH_SP * emojiScale
             }
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
-                0, dp((52 * emojiScale).toInt().coerceIn(40, 76)), 1f)
+                0, dp(PanelMetrics.emojiCellDp(prefs.emojiSizePercent)), 1f)
             if (emoji != null) {
                 attachPressEffect(this)
                 setOnClickListener {
@@ -4829,7 +4860,8 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(PanelMetrics.EMOJI_SEARCH_HEADER_DP))
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         if (emojiSearchMode) {
@@ -4849,7 +4881,8 @@ class LinkaKeyboardService : InputMethodService() {
             textSize = 14.5f
             background = rounded(palette.keyBackground, 21, palette.outline)
             setPadding(dp(14), 0, dp(8), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                0, dp(PanelMetrics.EMOJI_SEARCH_FIELD_DP), 1f)
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
@@ -4928,7 +4961,8 @@ class LinkaKeyboardService : InputMethodService() {
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(PanelMetrics.EMOJI_CHIPS_ROW_DP))
             addView(chips)
         }
     }
@@ -5000,7 +5034,7 @@ class LinkaKeyboardService : InputMethodService() {
                     "in Settings → Stickers."
                 textSize = 14f
                 setTextColor(palette.mutedText)
-                setPadding(dp(14), dp(16), dp(14), dp(8))
+                setPadding(dp(14), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP), dp(14), dp(6))
             })
             return container
         }
@@ -5014,8 +5048,12 @@ class LinkaKeyboardService : InputMethodService() {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     background = rounded(palette.keyBackground, 12)
                     contentDescription = "Sticker"
-                    layoutParams = LinearLayout.LayoutParams(0, dp(84), 1f)
-                        .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, dp(PanelMetrics.STICKER_CELL_DP), 1f)
+                        .apply { setMargins(dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP)) }
                     if (file != null) {
                         setImageBitmap(
                             android.graphics.BitmapFactory.decodeFile(file.absolutePath))
@@ -5825,7 +5863,7 @@ class LinkaKeyboardService : InputMethodService() {
                     textSize = 12f
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(palette.mutedText)
-                    setPadding(dp(16), dp(10), dp(16), dp(2))
+                    setPadding(dp(14), dp(PanelMetrics.LANG_SECTION_PAD_TOP_DP), dp(14), dp(1))
                 })
             }
             box.addView(langRow(lang, lang.code == selectedCode,
@@ -5840,8 +5878,9 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
-            setPadding(dp(16), 0, dp(4), 0)
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(PanelMetrics.LANG_ROW_DP))
+            setPadding(dp(14), 0, dp(2), 0)
             if (selected) background = rounded(palette.accentContainer, 12)
             attachPressEffect(this)
             setOnClickListener { feedback(); pickLanguage(lang) }
@@ -5853,7 +5892,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         labels.addView(TextView(this).apply {
             text = lang.native + if (selected) "  ✓" else ""
-            textSize = 16f
+            textSize = PanelMetrics.LANG_TITLE_SP
             setTextColor(palette.keyText)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -5861,7 +5900,7 @@ class LinkaKeyboardService : InputMethodService() {
         labels.addView(TextView(this).apply {
             text = if (lang.code == TranslateLanguage.AUTO_CODE)
                 "Detect language" else "${lang.english} · ${lang.code}"
-            textSize = 12.5f
+            textSize = PanelMetrics.LANG_SUB_SP
             setTextColor(palette.mutedText)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -5876,7 +5915,9 @@ class LinkaKeyboardService : InputMethodService() {
                 alpha = if (pinned) 1f else 0.4f
                 contentDescription =
                     if (pinned) "Unpin ${lang.english}" else "Pin ${lang.english}"
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(PanelMetrics.LANG_PIN_DP),
+                    dp(PanelMetrics.LANG_PIN_DP))
                 attachPressEffect(this)
                 setOnClickListener { feedback(); togglePinLanguage(lang) }
             })
@@ -5950,8 +5991,9 @@ class LinkaKeyboardService : InputMethodService() {
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(12), 0, dp(12), 0)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
-            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(PanelMetrics.GIF_SEARCH_DP)
+            ).apply { setMargins(dp(6), dp(3), dp(6), dp(3)) }
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
@@ -6023,8 +6065,13 @@ class LinkaKeyboardService : InputMethodService() {
                             scaleType = ImageView.ScaleType.CENTER_CROP
                             background = rounded(palette.keyBackground, 10)
                             contentDescription = item?.title ?: ""
-                            layoutParams = LinearLayout.LayoutParams(0, dp(92), 1f)
-                                .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                            layoutParams = LinearLayout.LayoutParams(
+                                0, dp(PanelMetrics.GIF_CELL_DP), 1f)
+                                .apply { setMargins(
+                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP)) }
                             if (item != null) {
                                 loadGifPreview(this, item)
                                 attachPressEffect(this)
@@ -6281,7 +6328,7 @@ class LinkaKeyboardService : InputMethodService() {
                     setTextColor(palette.onAccentContainer)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     background = rounded(palette.accentContainer, 12)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
                         .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
                     attachPressEffect(this)
                     setOnClickListener { feedback(); runAi(action) }
@@ -6358,7 +6405,7 @@ class LinkaKeyboardService : InputMethodService() {
                     textSize = 24f
                     gravity = Gravity.CENTER
                     background = rounded(palette.keyBackground, 12, palette.outline)
-                    layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
                         .apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
                     attachPressEffect(this)
                     setOnClickListener {
