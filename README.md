@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.90**
+- Package: `com.han.linka` · Current version: **1.91**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -26,7 +26,12 @@ inline password autofill, translate, and optional Gemini AI actions.
   ိ⇄ီ, ့⇄ံ, ်⇄္), grapheme-aware delete, **auto ာ/ါ selection**
   (either aa key inserts tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ
   otherwise incl. medials; same for ော/ေါ; toggle in Settings → Typing).
-- **PC / computer** — full QWERTY in the globe cycle (EN → မြန်မာ → PC):
+- **PC / computer** — full QWERTY in the globe cycle (EN → မြန်မာ → PC),
+  plus a **PC layout toolbar tool** (v1.91) that toggles it on/off in
+  one tap — pin it to the main toolbar row in Settings → Appearance →
+  Toolbar tools, or use it from ⋯; turning off returns to the
+  language in use before PC (logic in PcToggleLogic.kt, tested by
+  tests/PcToggleLogicTest.kt):
   F1–F12, Tab, Caps Lock, sticky/locking Ctrl & Alt, Esc, arrows,
   Home/End/PgUp/PgDn, Del; function/Ctrl combos are sent as real
   `KeyEvent`s for terminal/remote apps. Autocorrect is off here.
@@ -68,7 +73,7 @@ number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · Duck email
 DuckDuckGo Email token from Settings → Duck email; token
 stored on-device only, tap address to insert or copy) · ⋯ More menu
 (Saved / Emoji / Translate / Password / Read / Sticker /
-Settings, then incognito / height / PC modes). Toolbar and panel
+Settings / PC layout on-off, then incognito / height modes). Toolbar and panel
 actions are **icon-only** (drawn line icons, no text labels —
 incognito, height −/+, hide, PC, edit/copy/cut/paste,
 insert/copy/discard, …); names remain as accessibility

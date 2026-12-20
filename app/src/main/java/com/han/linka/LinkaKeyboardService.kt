@@ -950,7 +950,34 @@ class LinkaKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
-    private fun pcMode(): Boolean = language == "pc" && prefs.pcLayoutEnabled
+    private fun pcMode(): Boolean =
+        PcToggleLogic.isOn(language, prefs.pcLayoutEnabled)
+
+    /**
+     * Toolbar PC button (v1.91): one tap turns the PC board on/off
+     * from wherever the button lives (pinned main row or ⋯).
+     * Turning on enables the layout even if the globe cycle had it
+     * switched off in Settings; turning off returns to the language
+     * in use before PC (English or မြန်မာ, remembered in Prefs so it
+     * survives a keyboard restart while PC is up).
+     */
+    private fun togglePcLayout() {
+        val next = PcToggleLogic.toggledLanguage(
+            language, prefs.pcLayoutEnabled, prefs.pcReturnLanguage)
+        if (next == "pc") {
+            PcToggleLogic.rememberReturn(language)?.let {
+                prefs.pcReturnLanguage = it
+            }
+            prefs.pcLayoutEnabled = true
+        }
+        language = next
+        prefs.language = language
+        symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
+        shift = Shift.OFF; capsLock = false; ctrlState = 0; altState = 0
+        panel = Panel.KEYBOARD
+        toolbarExpanded = false
+        refresh()
+    }
 
     private fun panelHeightDp(): Int {
         if (pcMode()) {
@@ -1133,7 +1160,8 @@ class LinkaKeyboardService : InputMethodService() {
         val toolViews = mutableListOf<View>()
         for (tool in toolbarCatalog().filter { it.id in prefs.toolbarTools }
             .sortedBy { prefs.toolbarTools.indexOf(it.id) }) {
-            val button = toolbarButton(tool.icon, tool.label, tool.panel, tool.action)
+            val button = toolbarButton(tool.icon, tool.label, tool.panel,
+                tool.isActive(panel), tool.action)
             button.tag = tool.id
             toolViews.add(button)
             row.addView(button)
@@ -1234,7 +1262,13 @@ class LinkaKeyboardService : InputMethodService() {
 
     private data class ToolbarTool(
         val id: String, val label: String, val icon: Icon,
-        val panel: Panel?, val action: (() -> Unit)? = null)
+        val panel: Panel?, val active: (() -> Boolean)? = null,
+        val action: (() -> Unit)? = null) {
+
+        /** Highlighted in the main row / ⋯ grid / ⋯ button. */
+        fun isActive(currentPanel: Panel): Boolean =
+            active?.invoke() ?: (panel != null && panel == currentPanel)
+    }
 
     /** Every customizable toolbar tool (Settings → Appearance picks/order). */
     private fun toolbarCatalog(): List<ToolbarTool> = listOf(
@@ -1251,12 +1285,19 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("duck", "Duck email", Icon.MAIL, Panel.DUCK) {
             openDuckPanel()
         },
+        // PC layout on/off (Han, v1.91): a pin-able toolbar tool like
+        // the rest — pinned it toggles from the main row, unpinned it
+        // sits in ⋯ (no duplicate mode tile there any more).
+        ToolbarTool(PcToggleLogic.TOOL_ID, "PC layout", Icon.MONITOR, null,
+            active = { pcMode() }) { togglePcLayout() },
         ToolbarTool("settings", "Settings", Icon.GEAR, null) { openSettings() })
 
-    /** Open panel lives in overflow (not pinned to main row). */
+    /** Active tool lives in overflow (not pinned to main row), so
+     *  the ⋯ button itself carries the highlight (open panel, or
+     *  PC layout on while its button is unpinned). */
     private fun overflowPanelActive(): Boolean =
         toolbarCatalog().any {
-            it.panel == panel && it.id !in prefs.toolbarTools }
+            it.isActive(panel) && it.id !in prefs.toolbarTools }
 
     /** Toolbar chip corner radius: round-chip mode is fully pill. */
     private fun toolbarRadius(): Int = (prefs.toolbarIconSizeDp + 16) / 2
@@ -1296,10 +1337,10 @@ class LinkaKeyboardService : InputMethodService() {
     /**
      * ⋯ overflow as one compact, professional tile grid (v1.89,
      * Han: the old panel looked scattered). Unpinned tools and the
-     * mode buttons (incognito / height −/+ / hide / PC) share the
+     * mode buttons (incognito / height −/+ / hide) share the
      * same columns instead of 4 stretched tools, a half-empty row,
-     * then 5 modes on different columns. Columns are balanced via
-     * PanelMetrics (Han's 6 unpinned + 5 modes = 11 -> 6+5 in two
+     * then the modes on different columns. Columns are balanced via
+     * PanelMetrics (Han's 6 unpinned + modes = 11 -> 6+5 in two
      * rows, was three), every cell is a rounded tile like the main
      * toolbar chips, and the short last row is padded with invisible
      * spacers so columns stay aligned. Icon-only, as Han chose;
@@ -1309,8 +1350,7 @@ class LinkaKeyboardService : InputMethodService() {
         val items = mutableListOf<OverflowItem>()
         for (tool in tools) {
             items.add(OverflowItem(
-                tool.icon, tool.label,
-                tool.panel != null && panel == tool.panel) {
+                tool.icon, tool.label, tool.isActive(panel)) {
                 // Picking a tool collapses the grid again, giving the
                 // height back to the keyboard/panel.
                 toolbarExpanded = false
@@ -1334,20 +1374,6 @@ class LinkaKeyboardService : InputMethodService() {
         items.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
             toolbarExpanded = false
             requestHideSelf(0)
-        })
-        items.add(OverflowItem(Icon.MONITOR, "PC layout", pcMode()) {
-            toolbarExpanded = false
-            if (pcMode()) {
-                language = "en"
-            } else {
-                prefs.pcLayoutEnabled = true
-                language = "pc"
-            }
-            prefs.language = language
-            symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
-            shift = Shift.OFF; capsLock = false; ctrlState = 0; altState = 0
-            panel = Panel.KEYBOARD
-            refresh()
         })
 
         val screenDp = (resources.displayMetrics.widthPixels /
@@ -1415,9 +1441,9 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun toolbarButton(
-        icon: Icon, desc: String, target: Panel?, onClick: (() -> Unit)? = null
+        icon: Icon, desc: String, target: Panel?, active: Boolean,
+        onClick: (() -> Unit)? = null
     ): View {
-        val active = target != null && panel == target
         return IconView(
             this, icon,
             if (active) palette.onAccentContainer else palette.keyText,
@@ -1445,15 +1471,16 @@ class LinkaKeyboardService : InputMethodService() {
 
     /**
      * Shows/hides the main-row tool buttons (not the strip).
-     * While typing, Edit and ⋯ stay visible (Han): with the cursor
-     * mid-word the text-editing panel must remain one tap away, and
-     * ⋯ keeps overflow tools (incl. Edit when unpinned) reachable.
+     * While typing, Edit, PC and ⋯ stay visible (Han): with the
+     * cursor mid-word the text-editing panel and the PC on/off
+     * toggle must remain one tap away (a pinned PC button is not in
+     * ⋯ to fall back on), and ⋯ keeps overflow tools reachable.
      * Suggestions shrink to the remaining strip width.
      */
     private fun applyToolbarToolsVisibility() {
         for (view in toolbarToolViews) {
             view.visibility = if (!toolbarToolsHidden ||
-                view.tag == "edit" || view.tag == "more") {
+                PcToggleLogic.staysVisibleWhileTyping(view.tag as? String)) {
                 View.VISIBLE
             } else View.GONE
         }
@@ -2616,6 +2643,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun switchLanguage() {
         // Globe key / long-press Space / Space flick cycle:
         // English -> မြန်မာ -> Computer (PC) -> English …
+        PcToggleLogic.rememberReturn(language)?.let {
+            prefs.pcReturnLanguage = it
+        }
         language = when (language) {
             "en" -> "my"
             "my" -> if (prefs.pcLayoutEnabled) "pc" else "en"

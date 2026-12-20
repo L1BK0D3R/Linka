@@ -166,6 +166,13 @@ class Prefs(context: Context) {
     /** Computer (PC) layout included in the globe-key cycle EN/မြန်မာ/PC. */
     var pcLayoutEnabled: Boolean
         get() = sp.getBoolean("pc_layout", true); set(v) = sp.edit().putBoolean("pc_layout", v).apply()
+    /** Language the toolbar PC button returns to when toggled off
+     *  ("en" or "my"; anything else reads back as "en"). */
+    var pcReturnLanguage: String
+        get() = PcToggleLogic.normalizeReturn(
+            sp.getString("pc_return_language", "en"))
+        set(v) = sp.edit().putString(
+            "pc_return_language", PcToggleLogic.normalizeReturn(v)).apply()
     /** Show the F1-F12 function row on the computer layout (Fn key toggles). */
     var pcFunctionRow: Boolean
         get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
@@ -302,7 +309,8 @@ class Prefs(context: Context) {
         /** All customizable toolbar tools, in catalog order. */
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
             "clipboard", "edit", "ai", "voice", "saved", "translate",
-            "password", "read", "sticker", "emoji", "duck", "settings")
+            "password", "read", "sticker", "emoji", "duck",
+            PcToggleLogic.TOOL_ID, "settings")
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
             listOf("clipboard", "edit", "ai", "voice")
         const val MAX_TOOLBAR_TOOLS = 8

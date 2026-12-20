@@ -1220,6 +1220,7 @@ class SettingsActivity : Activity() {
             "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
+            PcToggleLogic.TOOL_ID to "PC layout (on/off)",
             "settings" to "Settings")
         val chosen = prefs.toolbarTools
         // Chosen first (in order), then the rest in catalog order.
@@ -1290,7 +1291,8 @@ class SettingsActivity : Activity() {
         })
         addView(dividerView())
         addView(switchRow("Computer (PC) layout",
-            "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC)",
+            "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
+                "the PC layout toolbar tool toggles it on/off directly",
             prefs.pcLayoutEnabled) {
             prefs.pcLayoutEnabled = it
             if (!it && prefs.language == "pc") prefs.language = "en"
