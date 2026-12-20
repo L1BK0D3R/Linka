@@ -969,8 +969,11 @@ class LinkaKeyboardService : InputMethodService() {
             PcToggleLogic.rememberReturn(language)?.let {
                 prefs.pcReturnLanguage = it
             }
-            prefs.pcLayoutEnabled = true
         }
+        // Off removes the layout's active state entirely (v1.94,
+        // Han): pcLayoutEnabled=false, so PC also leaves the globe
+        // cycle and the Settings switch shows off. On re-enables.
+        prefs.pcLayoutEnabled = PcToggleLogic.layoutEnabledAfter(next)
         language = next
         prefs.language = language
         symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false

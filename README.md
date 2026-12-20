@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.93**
+- Package: `com.han.linka` · Current version: **1.94**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -30,7 +30,9 @@ inline password autofill, translate, and optional Gemini AI actions.
   plus a **PC button always on the toolbar** (v1.91, always-visible
   since v1.93): **on** (solid accent) shows the PC layout, **off**
   shows the normal keyboard, one tap flips between them and turning
-  off returns to the language in use before PC. It counts within
+  off returns to the language in use before PC and removes the PC
+  layout's active state entirely (v1.94: it leaves the globe cycle
+  and the Settings switch turns off; tapping on re-enables it). It counts within
   the max-8 toolbar row, can be reordered in Settings → Appearance →
   Toolbar tools, and cannot be unpinned or hidden in ⋯
   (logic in PcToggleLogic.kt, tested by tests/PcToggleLogicTest.kt):

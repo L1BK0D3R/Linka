@@ -1302,7 +1302,7 @@ class SettingsActivity : Activity() {
         addView(switchRow("Computer (PC) layout",
             "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
                 "the PC button on the toolbar toggles it: on shows the " +
-                "PC layout, off shows the normal keyboard",
+                "PC layout, off shows the normal keyboard and turns this off",
             prefs.pcLayoutEnabled) {
             prefs.pcLayoutEnabled = it
             if (!it && prefs.language == "pc") prefs.language = "en"

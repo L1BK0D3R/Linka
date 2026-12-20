@@ -48,6 +48,18 @@ object PcToggleLogic {
         else "pc"
 
     /**
+     * Whether the PC layout stays enabled/active after a tap lands
+     * on [nextLanguage] (v1.94, Han: "button offရင် layout activeပါ
+     * ဖယ်လိုက်" — off removes the layout's active state too).
+     * ON keeps it enabled; OFF disables it entirely, so the PC
+     * board also leaves the globe-key cycle and the Settings
+     * "Computer (PC) layout" switch turns off — not just the
+     * button highlight. Tapping ON again re-enables it.
+     */
+    fun layoutEnabledAfter(nextLanguage: String): Boolean =
+        nextLanguage == "pc"
+
+    /**
      * Toolbar buttons that stay visible while typing (suggestions
      * own the rest of the strip): Edit, ⋯, and now PC — the toggle
      * must stay one tap away mid-word, and when pinned it is not in

@@ -32,8 +32,8 @@ private class Session(var language: String, var enabled: Boolean,
             language, enabled, returnLanguage)
         if (next == "pc") {
             PcToggleLogic.rememberReturn(language)?.let { returnLanguage = it }
-            enabled = true
         }
+        enabled = PcToggleLogic.layoutEnabledAfter(next)
         language = next
     }
     val pcOn: Boolean get() = PcToggleLogic.isOn(language, enabled)
@@ -224,6 +224,21 @@ fun main() {
     s.tapPc()
     check("off again: normal my keyboard showing",
         s.language == "my" && !s.pcOn)
+    // v1.94 (Han: button off -> layout active removed too): off
+    // disables the layout entirely (globe cycle skips PC, Settings
+    // switch off), on re-enables it.
+    check("off removes layout active state (enabled=false)",
+        !s.enabled)
+    check("layoutEnabledAfter: pc on, en/my off",
+        PcToggleLogic.layoutEnabledAfter("pc") &&
+            !PcToggleLogic.layoutEnabledAfter("en") &&
+            !PcToggleLogic.layoutEnabledAfter("my"))
+    s.tapPc()
+    check("on again re-enables layout",
+        s.language == "pc" && s.enabled && s.pcOn)
+    s.tapPc()
+    check("off again disables again, back to my",
+        s.language == "my" && !s.enabled && !s.pcOn)
     // Wiring: service builds the row/overflow from the guarantee,
     // PC renders solid-accent when on, Settings locks it on, and
     // the default toolbar includes it.
@@ -231,6 +246,7 @@ fun main() {
         "PcToggleLogic.mainRowToolIds(",
         "PcToggleLogic.overflowToolIds(",
         "solidActive = tool.id == PcToggleLogic.TOOL_ID",
+        "prefs.pcLayoutEnabled = PcToggleLogic.layoutEnabledAfter(next)",
         "active && solidActive -> rounded(palette.accent")) {
         check("always-on-toolbar wiring: $needle", service.contains(needle))
     }
