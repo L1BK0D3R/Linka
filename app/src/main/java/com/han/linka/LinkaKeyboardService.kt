@@ -450,6 +450,45 @@ class LinkaKeyboardService : InputMethodService() {
                 cp in 0x3030..0x303D || cp == 0x3297 || cp == 0x3299
         }
 
+    // System bar insets (px), captured from the wrapper listener;
+    // -1 = not dispatched yet (resource fallback then applies).
+    private var navBottomInsetPx = -1
+    private var statusTopInsetPx = -1
+
+    private fun systemBarResourceDp(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        if (id == 0) return 0
+        return (resources.getDimensionPixelSize(id) /
+            resources.displayMetrics.density).toInt()
+    }
+
+    private fun navBottomDp(): Int =
+        if (navBottomInsetPx >= 0)
+            (navBottomInsetPx / resources.displayMetrics.density).toInt()
+        else systemBarResourceDp("navigation_bar_height")
+
+    private fun statusTopDp(): Int =
+        if (statusTopInsetPx >= 0)
+            (statusTopInsetPx / resources.displayMetrics.density).toInt()
+        else systemBarResourceDp("status_bar_height")
+
+    /** Wrapper padding: shadow room while floating; nav-bar room
+     *  (background-filled) while docked so keys stay above the bar. */
+    private fun applyWrapperPadding() {
+        val wrap = wrapper ?: return
+        if (prefs.floatingMode) {
+            val sh = dp(FloatingLogic.SHADOW_DP)
+            wrap.setPadding(sh, sh, sh, sh)
+        } else {
+            val insetDp = if (navBottomInsetPx >= 0)
+                (navBottomInsetPx / resources.displayMetrics.density).toInt()
+            else 0
+            val padDp = FloatingLogic.dockedBottomPaddingDp(
+                insetDp, systemBarResourceDp("navigation_bar_height"))
+            wrap.setPadding(0, 0, 0, dp(padDp))
+        }
+    }
+
     override fun onCreateInputView(): View {
         palette = Palette.of(prefs, this)
         val view = LinearLayout(this).apply {
@@ -479,18 +518,39 @@ class LinkaKeyboardService : InputMethodService() {
             // fills the nav area, keys never sit under the gesture
             // bar. When the system already places the IME above the
             // bar the inset is 0 and nothing changes.
-            setOnApplyWindowInsetsListener { v, insets ->
-                // Floating: the card is positioned absolutely in a
-                // full-screen transparent window, so no nav padding.
-                val bottom = if (prefs.floatingMode) 0
-                else if (Build.VERSION.SDK_INT >= 30)
-                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-                else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
-                v.setPadding(0, 0, 0, bottom)
+            setOnApplyWindowInsetsListener { _, insets ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    // Gesture bar: tappableElement can be taller than
+                    // navigationBars; keys must clear both.
+                    navBottomInsetPx = maxOf(
+                        insets.getInsets(
+                            WindowInsets.Type.navigationBars()).bottom,
+                        insets.getInsets(
+                            WindowInsets.Type.tappableElement()).bottom)
+                    statusTopInsetPx = insets.getInsets(
+                        WindowInsets.Type.statusBars()).top
+                } else {
+                    @Suppress("DEPRECATION")
+                    navBottomInsetPx = insets.systemWindowInsetBottom
+                    @Suppress("DEPRECATION")
+                    statusTopInsetPx = insets.systemWindowInsetTop
+                }
+                applyWrapperPadding()
+                if (prefs.floatingMode) {
+                    // Re-clamp only if the card now overlaps a bar
+                    // (guarded, so inset redispatch cannot loop).
+                    val f = floatingFrame()
+                    val rootH = floatingCardHeightDp()
+                    if (f.yDp < statusTopDp() + FloatingLogic.MARGIN_DP ||
+                        f.yDp + rootH > screenHeightDp() - navBottomDp() -
+                            FloatingLogic.MARGIN_DP)
+                        applyFloatingLayout()
+                }
                 insets
             }
             addView(view, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             addView(over, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
@@ -550,13 +610,13 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ---------------------------------------------------- floating mode
     /**
-     * Gboard-style floating keyboard (Han, v1.98). The IME window
-     * becomes full-screen and transparent and the keyboard is a
-     * rounded card positioned inside it (drag handle on top, resize
-     * grip, double-tap handle resets). onComputeInsets reports no
-     * obscured area and a touchable region of just the card, so the
-     * app behind keeps its full size and receives touches outside
-     * the card. Docked mode restores the exact v1.97 window.
+     * Gboard-style floating keyboard (Han, v1.98; one-layer window
+     * v1.99). The IME window itself shrinks to the rounded card and
+     * is moved by window x/y (drag handle, resize grip, double-tap
+     * resets), clamped between status and navigation bars. No
+     * overlay/other permission is needed — it is the IME window.
+     * onComputeInsets reports no obscured area, so the app behind
+     * keeps its full size and receives touches outside the card.
      * On/off: ⋯ overflow tile, Settings -> Appearance, or the
      * floating icon on the drag handle itself.
      */
@@ -586,7 +646,7 @@ class LinkaKeyboardService : InputMethodService() {
         FloatingLogic.resolve(screenWidthDp(), screenHeightDp(),
             floatingCardHeightDp(), prefs.floatingWidthDp,
             prefs.floatingXDp, prefs.floatingYDp,
-            prefs.floatingScalePercent)
+            prefs.floatingScalePercent, statusTopDp(), navBottomDp())
 
     private fun persistFrame(f: FloatingLogic.Frame) {
         prefs.floatingWidthDp = f.widthDp
@@ -595,59 +655,67 @@ class LinkaKeyboardService : InputMethodService() {
         prefs.floatingScalePercent = f.scalePercent
     }
 
-    /** Position/size the card (floating) or restore full-width dock. */
+    /** Card inside its window (floating) or full-width dock.
+     *  Floating is ONE layer like Gboard: the IME window itself is
+     *  exactly card-sized and moved by its window x/y — no
+     *  full-screen transparent window, no overlay permission. */
     private fun applyFloatingLayout() {
         val view = root ?: return
         if (prefs.floatingMode) {
-            val f = floatingFrame()
             wrapper?.setBackgroundColor(Color.TRANSPARENT)
             view.background = rounded(palette.background, 18, palette.outline)
             view.elevation = dp(10).toFloat()
             view.layoutParams = FrameLayout.LayoutParams(
-                dp(f.widthDp), ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START
-            ).apply { leftMargin = dp(f.xDp); topMargin = dp(f.yDp) }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         } else {
             wrapper?.setBackgroundColor(palette.background)
             view.setBackgroundColor(palette.background)
             view.elevation = 0f
             view.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT)
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         }
+        applyWrapperPadding()
         view.requestLayout()
+        applyWindowMode()
     }
 
-    /** IME window shape: full-screen transparent vs docked bottom. */
+    /** IME window shape: card-sized floating vs docked bottom.
+     *  Docked extends behind the nav bar (background fills it,
+     *  wrapper padding lifts the keys above it); floating window
+     *  is only the card, so touches outside reach the app. */
     private fun applyWindowMode() {
         try {
             val win = window?.window ?: return
+            // Insets must reach our wrapper, not be consumed/padded
+            // by the decor (that left keys under the nav bar).
+            if (Build.VERSION.SDK_INT >= 30)
+                win.setDecorFitsSystemWindows(false)
             val lp = win.attributes
+            lp.flags = lp.flags or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            lp.flags = lp.flags and
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
             if (prefs.floatingMode) {
+                val f = floatingFrame()
+                val sh = FloatingLogic.SHADOW_DP
                 win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                lp.width = WindowManager.LayoutParams.MATCH_PARENT
-                lp.height = WindowManager.LayoutParams.MATCH_PARENT
+                lp.width = dp(f.widthDp + sh * 2)
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
                 lp.gravity = Gravity.TOP or Gravity.START
-                lp.x = 0; lp.y = 0
-                lp.flags = lp.flags or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                win.attributes = lp
-                win.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT)
+                lp.x = dp((f.xDp - sh).coerceAtLeast(0))
+                lp.y = dp((f.yDp - sh).coerceAtLeast(0))
             } else {
                 lp.width = WindowManager.LayoutParams.MATCH_PARENT
                 lp.height = WindowManager.LayoutParams.WRAP_CONTENT
                 lp.gravity = Gravity.BOTTOM
                 lp.x = 0; lp.y = 0
-                lp.flags = lp.flags and
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv() and
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
-                win.attributes = lp
-                win.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT)
                 win.setBackgroundDrawable(ColorDrawable(palette.background))
             }
+            win.attributes = lp
+            win.setLayout(lp.width, lp.height)
+            win.decorView.requestApplyInsets()
         } catch (e: Exception) { /* window shape is best-effort */ }
         applyNavigationBarColor()
     }
@@ -655,23 +723,11 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         if (!prefs.floatingMode) return
-        // Floating: the app is not resized (nothing is "obscured")
-        // and only the card itself takes touches; taps outside it
-        // go to the app behind, like Gboard.
+        // Floating: app is not resized (nothing obscured); the
+        // window is only the card, so no touchable-region hack.
         val full = resources.displayMetrics.heightPixels
         outInsets.contentTopInsets = full
         outInsets.visibleTopInsets = full
-        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        val view = root
-        if (view != null && view.width > 0 && view.height > 0) {
-            outInsets.touchableRegion.set(
-                view.left, view.top, view.right, view.bottom)
-        } else {
-            val f = floatingFrame()
-            outInsets.touchableRegion.set(dp(f.xDp), dp(f.yDp),
-                dp(f.xDp + f.widthDp),
-                dp(f.yDp + floatingCardHeightDp()))
-        }
     }
 
     private fun toggleFloating() {
@@ -742,7 +798,8 @@ class LinkaKeyboardService : InputMethodService() {
                     if (moved) {
                         persistFrame(FloatingLogic.moved(from, dx, dy,
                             screenWidthDp(), screenHeightDp(),
-                            floatingCardHeightDp()))
+                            floatingCardHeightDp(),
+                            statusTopDp(), navBottomDp()))
                         applyFloatingLayout()
                     }
                     true
@@ -788,7 +845,7 @@ class LinkaKeyboardService : InputMethodService() {
                 val dy = ((event.rawY - resizeStartRawY) / density).toInt()
                 persistFrame(FloatingLogic.resized(from, dx, dy,
                     screenWidthDp(), screenHeightDp(),
-                    floatingCardHeightDp()))
+                    floatingCardHeightDp(), statusTopDp(), navBottomDp()))
                 applyFloatingLayout()
                 contentFrame?.let { frame ->
                     frame.layoutParams = frame.layoutParams.apply {

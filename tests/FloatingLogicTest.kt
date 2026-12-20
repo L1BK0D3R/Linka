@@ -93,6 +93,29 @@ fun main() {
     check("scale clamped in height",
         FloatingLogic.scaledHeight(300, 999) == 390)
 
+    // 7b. System bars: card never under status/nav bar (v1.99).
+    val nav = 24; val status = 28
+    f = FloatingLogic.resolve(sw, sh, cardH, 0, -1, -1, 100, status, nav)
+    check("default rests above nav bar",
+        f.yDp + cardH == sh - nav - 16)
+    f = FloatingLogic.moved(f, 0, 5000, sw, sh, cardH, status, nav)
+    check("drag down stops above nav bar",
+        f.yDp + cardH == sh - nav - FloatingLogic.MARGIN_DP)
+    f = FloatingLogic.moved(f, 0, -5000, sw, sh, cardH, status, nav)
+    check("drag up stops below status bar",
+        f.yDp == status + FloatingLogic.MARGIN_DP)
+    f = FloatingLogic.resolve(sw, sh, cardH, 320, 30, 800, 100, status, nav)
+    check("saved frame under nav bar re-clamped",
+        f.yDp + cardH <= sh - nav)
+    check("docked padding uses real inset",
+        FloatingLogic.dockedBottomPaddingDp(48, 24) == 48)
+    check("docked padding falls back when inset missing",
+        FloatingLogic.dockedBottomPaddingDp(0, 24) == 24)
+    check("docked padding fallback capped",
+        FloatingLogic.dockedBottomPaddingDp(0, 48) == 28)
+    check("docked padding zero-safe",
+        FloatingLogic.dockedBottomPaddingDp(0, 0) == 0)
+
     // 8. Wiring: toggle reachable, window handling present.
     val svc = File("app/src/main/java/com/han/linka/" +
         "LinkaKeyboardService.kt").readText()
@@ -107,10 +130,20 @@ fun main() {
         svc.contains("buildFloatingHandle") &&
             svc.contains("FloatingLogic.moved") &&
             svc.contains("FloatingLogic.resized"))
-    check("floating window transparent + touchable region",
-        svc.contains("onComputeInsets") &&
-            svc.contains("TOUCHABLE_INSETS_REGION") &&
-            svc.contains("FLAG_NOT_TOUCH_MODAL"))
+    check("floating window is one card-sized layer (no fullscreen)",
+        svc.contains("lp.width = dp(f.widthDp") &&
+            svc.contains("lp.x = dp(") &&
+            !svc.contains("TOUCHABLE_INSETS_REGION") &&
+            !svc.contains("FLAG_NOT_TOUCH_MODAL or"))
+    check("nav bar: decor insets + tappable + padding",
+        svc.contains("setDecorFitsSystemWindows(false)") &&
+            svc.contains("tappableElement") &&
+            svc.contains("dockedBottomPaddingDp") &&
+            svc.contains("requestApplyInsets"))
+    check("no overlay permission anywhere",
+        !File("app/src/main/AndroidManifest.xml").readText()
+            .contains("SYSTEM_ALERT_WINDOW") &&
+            settings.contains("No permission needed"))
     check("docked window restored",
         svc.contains("WRAP_CONTENT") && svc.contains("Gravity.BOTTOM"))
     check("prefs persist floating state",
@@ -122,7 +155,7 @@ fun main() {
     check("floating + resize icons drawn",
         icons.contains("FLOATING") && icons.contains("RESIZE"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"1.98\""))
+        .contains("versionName = \"1.99\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

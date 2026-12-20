@@ -1324,7 +1324,8 @@ class SettingsActivity : Activity() {
             "Gboard-style: keyboard floats over the app — drag the " +
                 "handle on top to move it, drag the corner grip to " +
                 "resize, double-tap the handle to reset. Also on/off " +
-                "from ⋯ More on the keyboard.",
+                "from ⋯ More on the keyboard. No extra permission " +
+                "needed — it floats in the keyboard window itself.",
             prefs.floatingMode) {
             prefs.floatingMode = it
         })
@@ -1570,6 +1571,24 @@ class SettingsActivity : Activity() {
                 setTextColor(primary)
                 setPadding(dp(12), dp(8), 0, dp(8))
                 if (!photosOk) setOnClickListener { requestPhotos() }
+            })
+        })
+        addView(dividerView())
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(rowLabel("Floating keyboard"))
+                addView(body("No permission needed — it floats " +
+                    "inside the keyboard window, not over other apps."))
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = "Done"; textSize = 14f; setTextColor(primary)
+                setPadding(dp(12), dp(8), 0, dp(8))
             })
         })
         addView(dividerView())

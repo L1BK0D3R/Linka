@@ -16,6 +16,9 @@ object FloatingLogic {
     const val MARGIN_DP = 4
     /** Drag-handle bar height shown above the toolbar while floating. */
     const val HANDLE_DP = 30
+    /** Transparent margin around the card inside its own window so
+     *  the card shadow is not clipped (Gboard-like). */
+    const val SHADOW_DP = 8
 
     data class Frame(
         val xDp: Int, val yDp: Int,
@@ -39,9 +42,23 @@ object FloatingLogic {
         xDp.coerceIn(MARGIN_DP,
             (screenWidthDp - widthDp - MARGIN_DP).coerceAtLeast(MARGIN_DP))
 
-    fun clampY(yDp: Int, heightDp: Int, screenHeightDp: Int): Int =
-        yDp.coerceIn(MARGIN_DP,
-            (screenHeightDp - heightDp - MARGIN_DP).coerceAtLeast(MARGIN_DP))
+    fun clampY(yDp: Int, heightDp: Int, screenHeightDp: Int,
+               safeTopDp: Int = 0, safeBottomDp: Int = 0): Int {
+        val top = safeTopDp + MARGIN_DP
+        val bottom = screenHeightDp - safeBottomDp - heightDp - MARGIN_DP
+        return yDp.coerceIn(top, bottom.coerceAtLeast(top))
+    }
+
+    /**
+     * Bottom padding for the docked keyboard so keys never sit
+     * under the system navigation/gesture bar. The real inset wins;
+     * when the system reports 0 (some OEM/Android-15 IME windows
+     * never dispatch it) fall back to the framework nav-bar height,
+     * capped so a 3-button bar height cannot leave a huge gap when
+     * the IME was already placed above the bar.
+     */
+    fun dockedBottomPaddingDp(insetDp: Int, resourceNavDp: Int): Int =
+        maxOf(insetDp, minOf(resourceNavDp, 28).coerceAtLeast(0))
 
     /**
      * Resolve saved prefs into a concrete frame. Unset width (->
@@ -52,25 +69,29 @@ object FloatingLogic {
      */
     fun resolve(
         screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int,
-        savedWidthDp: Int, savedXDp: Int, savedYDp: Int, savedScale: Int
+        savedWidthDp: Int, savedXDp: Int, savedYDp: Int, savedScale: Int,
+        safeTopDp: Int = 0, safeBottomDp: Int = 0
     ): Frame {
         val width = if (savedWidthDp > 0) clampWidth(savedWidthDp, screenWidthDp)
             else defaultWidth(screenWidthDp)
         val x = if (savedXDp >= 0) clampX(savedXDp, width, screenWidthDp)
             else clampX((screenWidthDp - width) / 2, width, screenWidthDp)
-        val y = if (savedYDp >= 0) clampY(savedYDp, cardHeightDp, screenHeightDp)
-            else clampY(screenHeightDp - cardHeightDp - 16,
-                cardHeightDp, screenHeightDp)
+        val y = if (savedYDp >= 0)
+            clampY(savedYDp, cardHeightDp, screenHeightDp, safeTopDp, safeBottomDp)
+            else clampY(screenHeightDp - safeBottomDp - cardHeightDp - 16,
+                cardHeightDp, screenHeightDp, safeTopDp, safeBottomDp)
         return Frame(x, y, width, clampScale(savedScale))
     }
 
     /** Drag the handle by (dxDp, dyDp); card stays fully on screen. */
     fun moved(
         frame: Frame, dxDp: Int, dyDp: Int,
-        screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int
+        screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int,
+        safeTopDp: Int = 0, safeBottomDp: Int = 0
     ): Frame = frame.copy(
         xDp = clampX(frame.xDp + dxDp, frame.widthDp, screenWidthDp),
-        yDp = clampY(frame.yDp + dyDp, cardHeightDp, screenHeightDp)
+        yDp = clampY(frame.yDp + dyDp, cardHeightDp, screenHeightDp,
+            safeTopDp, safeBottomDp)
     )
 
     /**
@@ -81,12 +102,14 @@ object FloatingLogic {
      */
     fun resized(
         frame: Frame, dxDp: Int, dyDp: Int,
-        screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int
+        screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int,
+        safeTopDp: Int = 0, safeBottomDp: Int = 0
     ): Frame {
         val width = clampWidth(frame.widthDp + dxDp, screenWidthDp)
         return Frame(
             xDp = clampX(frame.xDp, width, screenWidthDp),
-            yDp = clampY(frame.yDp, cardHeightDp, screenHeightDp),
+            yDp = clampY(frame.yDp, cardHeightDp, screenHeightDp,
+                safeTopDp, safeBottomDp),
             widthDp = width,
             scalePercent = clampScale(frame.scalePercent + dyDp / 2)
         )
