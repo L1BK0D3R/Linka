@@ -72,8 +72,8 @@ fun main() {
     check("resize min width", r.widthDp == FloatingLogic.MIN_WIDTH_DP)
     check("resize min scale follows min width", r.scalePercent == 87)
     r = FloatingLogic.resized(base, 1000, 1000, sw, sh, cardH)
-    check("resize max width = screen - margins",
-        r.widthDp == sw - FloatingLogic.MARGIN_DP * 2)
+    check("resize max: scale cap pulls width to same ratio",
+        r.widthDp == 375)
     check("resize max scale", r.scalePercent == FloatingLogic.MAX_SCALE)
     check("growing near right edge shifts card left, not off screen",
         r.xDp + r.widthDp <= sw - FloatingLogic.MARGIN_DP + 1)
@@ -137,7 +137,7 @@ fun main() {
         p.xDp + p.widthDp / 2 == pinchBase.xDp + pinchBase.widthDp / 2)
     p = FloatingLogic.pinched(pinchBase, 0.5f, sw, sh, cardH)
     check("pinch in min width", p.widthDp == FloatingLogic.MIN_WIDTH_DP)
-    check("pinch in min scale", p.scalePercent == FloatingLogic.MIN_SCALE)
+    check("pinch in scale follows min width (proportional)", p.scalePercent == 87)
     p = FloatingLogic.pinched(pinchBase, 10f, sw, sh, cardH)
     check("wild pinch clamped on screen",
         p.widthDp <= sw - 16 && p.xDp >= FloatingLogic.MARGIN_DP &&
@@ -182,7 +182,7 @@ fun main() {
     check("floating: transparent window, card by margins, touchable region",
         svc.contains("TOUCHABLE_INSETS_REGION") &&
             svc.contains("touchableRegion.set(") &&
-            svc.contains("leftMargin = dp(f.xDp)") &&
+            svc.contains("cardLp.leftMargin = dp(f.xDp)") &&
             svc.contains("FLAG_NOT_TOUCH_MODAL") &&
             !svc.contains("lp.width = dp(f.widthDp"))
     check("nav bar: decor insets + tappable + padding, no inset loop",
@@ -269,8 +269,113 @@ fun main() {
             svc.contains("FloatingLogic.isDockDrop") &&
             svc.contains("applyFloatingToggle") &&
             svc.contains("anchorRight = left"))
+
+    // 7f. Audit (v2.05): pinch/resize limits, drift, cancel, state.
+    // Pinch at max width: scale must NOT keep growing alone.
+    val maxBase = FloatingLogic.Frame(8, 300, sw - 16, 100)
+    p = FloatingLogic.pinched(maxBase, 1.5f, sw, sh, cardH)
+    check("pinch at max width keeps width", p.widthDp == sw - 16)
+    check("pinch at max width keeps scale (no drift apart)",
+        p.scalePercent == 100)
+    // Pinch at min width: scale follows actual width, not factor.
+    val minBase = FloatingLogic.Frame(60, 300, FloatingLogic.MIN_WIDTH_DP, 87)
+    p = FloatingLogic.pinched(minBase, 0.6f, sw, sh, cardH)
+    check("pinch at min width keeps both",
+        p.widthDp == FloatingLogic.MIN_WIDTH_DP && p.scalePercent == 87)
+    // Scale limit bites first: width pulled back to same ratio.
+    val hotBase = FloatingLogic.Frame(60, 300, 260, 120)
+    p = FloatingLogic.pinched(hotBase, 1.4f, sw, sh, cardH)
+    check("pinch scale cap pulls width back proportionally",
+        p.scalePercent == FloatingLogic.MAX_SCALE &&
+            kotlin.math.abs(p.widthDp - 271) <= 1)
+    r = FloatingLogic.resized(hotBase, 200, 0, sw, sh, cardH)
+    check("resize scale cap pulls width back proportionally",
+        r.scalePercent == FloatingLogic.MAX_SCALE &&
+            kotlin.math.abs(r.widthDp - 271) <= 1)
+    // Proportional ratio preserved across a pinch (within rounding).
+    p = FloatingLogic.pinched(pinchBase, 1.13f, sw, sh, cardH)
+    check("pinch width/scale ratio preserved",
+        kotlin.math.abs(p.widthDp.toFloat() / p.scalePercent -
+            pinchBase.widthDp.toFloat() / pinchBase.scalePercent) < 0.03f)
+    // Repeated pinch out/in returns home without drift.
+    var drift = pinchBase
+    repeat(10) {
+        drift = FloatingLogic.pinched(drift, 1.1f, sw, sh, cardH)
+        drift = FloatingLogic.pinched(drift, 1f / 1.1f, sw, sh, cardH)
+    }
+    check("repeated pinch no drift",
+        kotlin.math.abs(drift.widthDp - pinchBase.widthDp) <= 2 &&
+            kotlin.math.abs(drift.scalePercent - pinchBase.scalePercent) <= 1 &&
+            kotlin.math.abs(drift.xDp - pinchBase.xDp) <= 2)
+    check("pinch NaN factor is identity",
+        FloatingLogic.pinched(pinchBase, Float.NaN, sw, sh, cardH) == pinchBase)
+    // Gesture release state machine: cancel/dock rules.
+    check("drag cancel restores, never docks",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.DRAGGING,
+            cancelled = true, moved = true, dockDrop = true) ==
+            FloatingLogic.GestureRelease.RESTORE)
+    check("resize cancel restores",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.RESIZING,
+            cancelled = true, moved = true, dockDrop = false) ==
+            FloatingLogic.GestureRelease.RESTORE)
+    check("pinch cancel restores",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.PINCHING,
+            cancelled = true, moved = true, dockDrop = false) ==
+            FloatingLogic.GestureRelease.RESTORE)
+    check("pinch release commits, never docks",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.PINCHING,
+            cancelled = false, moved = true, dockDrop = true) ==
+            FloatingLogic.GestureRelease.COMMIT)
+    check("pinch-to-drag transition: unmoved release is none",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.PINCHING,
+            cancelled = false, moved = false, dockDrop = true) ==
+            FloatingLogic.GestureRelease.NONE)
+    check("multi-pointer cancelled state restores",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.CANCELLED,
+            cancelled = false, moved = true, dockDrop = true) ==
+            FloatingLogic.GestureRelease.RESTORE)
+    check("idle release is none (no duplicate persist)",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.IDLE,
+            cancelled = false, moved = true, dockDrop = true) ==
+            FloatingLogic.GestureRelease.NONE)
+    check("real drag to bottom still docks",
+        FloatingLogic.releaseAction(FloatingLogic.GestureState.DRAGGING,
+            cancelled = false, moved = true, dockDrop = true) ==
+            FloatingLogic.GestureRelease.DOCK)
+    // Four-corner anchor logic (left grip = right-edge anchor is
+    // the shipped two-grip behaviour; top grips not shipped).
+    r = FloatingLogic.resized(baseR, -30, 0, sw, sh, cardH,
+        anchorRight = true)
+    check("left grip shrink anchors right edge",
+        r.xDp + r.widthDp == baseR.xDp + baseR.widthDp && r.widthDp == 270)
+    // Rotation / multi-window restoration + invalid saves.
+    f = FloatingLogic.resolve(873, 393, 300, 322, 35, 500, 100, status, nav)
+    check("rotation to landscape re-clamps saved frame",
+        f.yDp + 300 <= 393 - nav && f.xDp + f.widthDp <= 873)
+    f = FloatingLogic.resolve(200, 400, 300, 322, 35, 500, 100)
+    check("split-screen pane frame fits pane",
+        f.widthDp <= 184 && f.xDp + f.widthDp <= 200)
+    f = FloatingLogic.resolve(sw, sh, cardH, 99999, 99999, 99999, 99999)
+    check("invalid huge saved coords clamped on screen",
+        f.xDp + f.widthDp <= sw && f.yDp + cardH <= sh &&
+            f.scalePercent == FloatingLogic.MAX_SCALE)
+    f = FloatingLogic.resolve(sw, sh, cardH, 300, -999, -999, -50)
+    check("invalid negative saved coords default/clamp",
+        f.xDp == (sw - 300) / 2 && f.scalePercent == FloatingLogic.MIN_SCALE)
+    // Touch region bounds track frame exactly (incl. handle top).
+    val reg2 = FloatingLogic.touchableRegionPx(
+        FloatingLogic.Frame(10, 20, 300, 100), 330, 3f)
+    check("touch region bounds exact",
+        reg2.contentEquals(intArrayOf(30, 60, 930, 1050)))
+    // Wiring: state machine, cancel split, single persist edit.
+    check("audit wiring: gesture state + cancel + one-edit persist",
+        svc.contains("FloatingLogic.GestureState") &&
+            svc.contains("pinchCancelled = true") &&
+            svc.contains("restoreFloatingFrame") &&
+            svc.contains("saveFloatingFrame") &&
+            svc.contains("MotionEvent.ACTION_CANCEL -> {\n                // Cancel never commits"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.04\""))
+        .contains("versionName = \"2.05\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

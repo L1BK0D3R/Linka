@@ -180,7 +180,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("pc_event", v).apply()
     /** Gboard-style floating keyboard (v1.98): card floats over the
      *  app, drag handle moves it, grip resizes. Position/size persist;
-     *  0/-1 = default (88% wide, centred, near the bottom). */
+     *  0/-1 = default (82% wide, centred, near the bottom). */
     var floatingMode: Boolean
         get() = sp.getBoolean("floating_mode", false)
         set(v) = sp.edit().putBoolean("floating_mode", v).apply()
@@ -197,6 +197,16 @@ class Prefs(context: Context) {
         get() = FloatingLogic.clampScale(sp.getInt("floating_scale", 100))
         set(v) = sp.edit().putInt(
             "floating_scale", FloatingLogic.clampScale(v)).apply()
+    /** Persist a whole floating frame in ONE edit (audit: four
+     *  separate apply() calls per gesture release). Same keys. */
+    fun saveFloatingFrame(widthDp: Int, xDp: Int, yDp: Int, scale: Int) {
+        sp.edit()
+            .putInt("floating_width_dp", widthDp.coerceAtLeast(0))
+            .putInt("floating_x_dp", xDp)
+            .putInt("floating_y_dp", yDp)
+            .putInt("floating_scale", FloatingLogic.clampScale(scale))
+            .apply()
+    }
     var pcFunctionRow: Boolean
         get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
 

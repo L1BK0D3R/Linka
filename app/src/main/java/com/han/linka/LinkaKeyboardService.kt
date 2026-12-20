@@ -182,6 +182,12 @@ class LinkaKeyboardService : InputMethodService() {
     private var gripLeft: View? = null
     private var gripRight: View? = null
     private var floatingAnimating = false
+    // One floating gesture owns a touch sequence at a time
+    // (audit): drag/pinch/resize release logic cannot overlap,
+    // and a pinch can never fall through into drag-to-dock.
+    private var floatingGesture = FloatingLogic.GestureState.IDLE
+    private var pinchCancelled = false
+    private var lastFloatingBg: Int? = null
 
     private var panel = Panel.KEYBOARD
     private var backConsumed = false
@@ -667,6 +673,7 @@ class LinkaKeyboardService : InputMethodService() {
         // destroy the portrait position / centred default. The
         // saved frame is restored as-is when bounds allow again.
         transientFrame = null
+        floatingGesture = FloatingLogic.GestureState.IDLE
         refresh()
     }
 
@@ -714,10 +721,21 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun persistFrame(f: FloatingLogic.Frame) {
         transientFrame = f
-        prefs.floatingWidthDp = f.widthDp
-        prefs.floatingXDp = f.xDp
-        prefs.floatingYDp = f.yDp
-        prefs.floatingScalePercent = f.scalePercent
+        prefs.saveFloatingFrame(f.widthDp, f.xDp, f.yDp, f.scalePercent)
+    }
+
+    /** Cancelled gesture: back to the pre-gesture frame, no
+     *  persist/feedback/snap/dock (audit ACTION_CANCEL). */
+    private fun restoreFloatingFrame(f: FloatingLogic.Frame?) {
+        transientFrame = f
+        floatingGesture = FloatingLogic.GestureState.IDLE
+        applyFloatingLayout()
+        contentFrame?.let { frame ->
+            frame.layoutParams = frame.layoutParams.apply {
+                height = dp(contentHeightDp())
+            }
+            frame.requestLayout()
+        }
     }
 
     /** Floating card inside a full-screen transparent IME window.
@@ -735,19 +753,27 @@ class LinkaKeyboardService : InputMethodService() {
             val f = floatingFrame()
             wrapper?.setBackgroundColor(Color.TRANSPARENT)
             // Gboard card: generous radius, soft shadow, hairline
-            // edge only (the old 18dp + solid outline read as a
-            // bordered box, not a floating keyboard).
-            view.background = rounded(palette.background, 24,
-                (palette.outline and 0x00FFFFFF) or (0x55 shl 24))
-            view.elevation = dp(16).toFloat()
-            view.clipToOutline = true
-            lastAppliedFrame = f
-            view.layoutParams = FrameLayout.LayoutParams(
-                dp(f.widthDp), ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START).apply {
-                leftMargin = dp(f.xDp); topMargin = dp(f.yDp)
+            // edge only. Rebuilt only when the palette changes:
+            // allocating a drawable + elevation on every drag MOVE
+            // was pure jitter (audit performance).
+            if (lastFloatingBg != palette.background) {
+                lastFloatingBg = palette.background
+                view.background = rounded(palette.background, 24,
+                    (palette.outline and 0x00FFFFFF) or (0x55 shl 24))
+                view.elevation = dp(16).toFloat()
+                view.clipToOutline = true
             }
+            lastAppliedFrame = f
+            val cardLp = (view.layoutParams as? FrameLayout.LayoutParams)
+                ?: FrameLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT)
+            cardLp.width = dp(f.widthDp)
+            cardLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            cardLp.gravity = Gravity.TOP or Gravity.START
+            cardLp.leftMargin = dp(f.xDp); cardLp.topMargin = dp(f.yDp)
+            view.layoutParams = cardLp
         } else {
+            lastFloatingBg = null
             wrapper?.setBackgroundColor(palette.background)
             view.setBackgroundColor(palette.background)
             view.elevation = 0f
@@ -840,7 +866,7 @@ class LinkaKeyboardService : InputMethodService() {
                         (0xB0 shl 24), 18)
                 if (left) scaleX = -1f
                 visibility = View.GONE
-                layoutParams = FrameLayout.LayoutParams(dp(36), dp(36))
+                layoutParams = FrameLayout.LayoutParams(dp(32), dp(32))
                 setOnTouchListener { _, event ->
                     resizeTouch(event, left)
                 }
@@ -858,13 +884,15 @@ class LinkaKeyboardService : InputMethodService() {
         val f = floatingFrame()
         val h = floatingCardHeightDp()
         l.visibility = View.VISIBLE; r.visibility = View.VISIBLE
-        l.layoutParams = FrameLayout.LayoutParams(dp(36), dp(36)).apply {
-            leftMargin = dp(f.xDp + 2)
-            topMargin = dp(f.yDp + h - 38)
+        // 32dp grips tucked into the very corners (was 36dp
+        // reaching 38dp in, over the bottom-row corner keys).
+        // Params mutated, not reallocated per MOVE.
+        (l.layoutParams as FrameLayout.LayoutParams).apply {
+            leftMargin = dp(f.xDp + 1); topMargin = dp(f.yDp + h - 33)
         }
-        r.layoutParams = FrameLayout.LayoutParams(dp(36), dp(36)).apply {
-            leftMargin = dp(f.xDp + f.widthDp - 38)
-            topMargin = dp(f.yDp + h - 38)
+        (r.layoutParams as FrameLayout.LayoutParams).apply {
+            leftMargin = dp(f.xDp + f.widthDp - 33)
+            topMargin = dp(f.yDp + h - 33)
         }
         l.requestLayout(); r.requestLayout()
     }
@@ -940,11 +968,19 @@ class LinkaKeyboardService : InputMethodService() {
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScaleBegin(
                     d: ScaleGestureDetector): Boolean {
+                    // Resize owns its sequence; drag hands over to
+                    // pinch (second finger on the handle/toolbar).
+                    if (floatingGesture ==
+                        FloatingLogic.GestureState.RESIZING) return false
+                    floatingGesture = FloatingLogic.GestureState.PINCHING
+                    pinchCancelled = false
                     pinchStart = floatingFrame(); pinchFactor = 1f
                     pinchStartHeightDp = floatingCardHeightDp()
                     return true
                 }
                 override fun onScale(d: ScaleGestureDetector): Boolean {
+                    if (floatingGesture !=
+                        FloatingLogic.GestureState.PINCHING) return false
                     val from = pinchStart ?: return false
                     pinchFactor *= d.scaleFactor
                     transientFrame = FloatingLogic.pinched(from, pinchFactor,
@@ -961,9 +997,30 @@ class LinkaKeyboardService : InputMethodService() {
                     return true
                 }
                 override fun onScaleEnd(d: ScaleGestureDetector) {
-                    pinchStart = null
-                    transientFrame?.let { persistFrame(it) }
-                    feedback()
+                    // ScaleGestureDetector also ends on ACTION_CANCEL;
+                    // pinchCancelled (set by the toolbar container
+                    // before feeding the event) tells them apart.
+                    // Guarded by state so a second detector/end can
+                    // never persist or buzz twice.
+                    if (floatingGesture !=
+                        FloatingLogic.GestureState.PINCHING) return
+                    val from = pinchStart; pinchStart = null
+                    val current = transientFrame
+                    val changed = current != null && current != from
+                    when (FloatingLogic.releaseAction(
+                        FloatingLogic.GestureState.PINCHING,
+                        pinchCancelled, changed, dockDrop = false)) {
+                        FloatingLogic.GestureRelease.RESTORE ->
+                            restoreFloatingFrame(from)
+                        FloatingLogic.GestureRelease.COMMIT -> {
+                            floatingGesture = FloatingLogic.GestureState.IDLE
+                            current?.let { persistFrame(it) }
+                            feedback()
+                        }
+                        else -> floatingGesture =
+                            FloatingLogic.GestureState.IDLE
+                    }
+                    pinchCancelled = false
                 }
             })
     }
@@ -1004,19 +1061,28 @@ class LinkaKeyboardService : InputMethodService() {
         var startRawX = 0f; var startRawY = 0f
         var startFrame: FloatingLogic.Frame? = null
         var moved = false; var lastTapMs = 0L
-        val pinch = makePinchDetector()
+        // No pinch detector here: the handle lives inside the
+        // toolbar container, which intercepts the second finger
+        // and owns pinch. A second detector on the handle raced
+        // it (duplicate persist/feedback, dock-after-pinch).
         bar.setOnTouchListener { _, event ->
-            pinch.onTouchEvent(event)
-            if (event.pointerCount > 1 || pinch.isInProgress)
-                return@setOnTouchListener true
             val density = resources.displayMetrics.density
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (floatingGesture ==
+                        FloatingLogic.GestureState.RESIZING)
+                        return@setOnTouchListener false
+                    floatingGesture = FloatingLogic.GestureState.DRAGGING
                     startRawX = event.rawX; startRawY = event.rawY
                     startFrame = floatingFrame(); moved = false; true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val from = startFrame ?: return@setOnTouchListener false
+                    // After a pinch the anchor is gone: the remaining
+                    // finger must not resume the pre-pinch drag.
+                    val from = startFrame ?: return@setOnTouchListener true
+                    if (floatingGesture !=
+                        FloatingLogic.GestureState.DRAGGING)
+                        return@setOnTouchListener true
                     val dx = kotlin.math.round(
                         (event.rawX - startRawX) / density).toInt()
                     val dy = kotlin.math.round(
@@ -1034,46 +1100,70 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_POINTER_DOWN,
                 MotionEvent.ACTION_POINTER_UP -> {
-                    // Finger count changed (pinch start/end): drop the
-                    // drag anchor or the remaining finger jumps the
-                    // card from the pre-pinch position.
+                    // Pinch start/end: drop the drag anchor so the
+                    // remaining finger cannot jump or dock the card.
                     startFrame = null; moved = true; true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_CANCEL -> {
+                    // Intercepted for pinch (2+ pointers) is not a
+                    // cancellation: pinch owns the sequence now.
+                    if (event.pointerCount > 1) {
+                        startFrame = null; return@setOnTouchListener true
+                    }
+                    val from = startFrame; startFrame = null
+                    if (moved && from != null) restoreFloatingFrame(from)
+                    else floatingGesture = FloatingLogic.GestureState.IDLE
+                    moved = false; true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val from = startFrame; startFrame = null
+                    // UP after pinch: pinch already committed; this
+                    // release must not snap/dock/persist again.
+                    if (from == null) {
+                        if (floatingGesture ==
+                            FloatingLogic.GestureState.DRAGGING)
+                            floatingGesture = FloatingLogic.GestureState.IDLE
+                        moved = false; return@setOnTouchListener true
+                    }
+                    floatingGesture = FloatingLogic.GestureState.IDLE
                     if (moved) {
                         val dy = kotlin.math.round(
                             (event.rawY - startRawY) / density).toInt()
                         val f = transientFrame
-                        if (f != null && FloatingLogic.isDockDrop(
-                                f, dy, screenHeightDp(),
-                                floatingCardHeightDp(), navBottomDp())) {
-                            // Dragged hard to the bottom: dock.
-                            transientFrame = null
-                            feedback(); toggleFloating()
-                        } else if (f != null) {
-                            // Edge/centre magnet snap, then persist.
-                            val snapped = FloatingLogic.snapped(
-                                f, screenWidthDp())
-                            transientFrame = snapped
-                            applyFloatingLayout()
-                            persistFrame(snapped)
-                            feedback()
+                        val dock = f != null && FloatingLogic.isDockDrop(
+                            f, dy, screenHeightDp(),
+                            floatingCardHeightDp(), navBottomDp())
+                        when (FloatingLogic.releaseAction(
+                            FloatingLogic.GestureState.DRAGGING,
+                            cancelled = false, moved = true, dockDrop = dock)) {
+                            FloatingLogic.GestureRelease.DOCK -> {
+                                transientFrame = null
+                                feedback(); toggleFloating()
+                            }
+                            else -> if (f != null) {
+                                val snapped = FloatingLogic.snapped(
+                                    f, screenWidthDp())
+                                transientFrame = snapped
+                                applyFloatingLayout()
+                                persistFrame(snapped)
+                                feedback()
+                            }
                         }
-                    }
-                    else {
+                    } else {
                         val now = System.currentTimeMillis()
                         if (now - lastTapMs < 350) {
-                            // Double-tap: default size/position again.
-                            prefs.floatingWidthDp = 0
-                            prefs.floatingXDp = -1; prefs.floatingYDp = -1
-                            prefs.floatingScalePercent = 100
-                            transientFrame = null
-                            persistFrame(floatingFrame())
+                            // Double-tap: default size/position, one
+                            // persist (was 4 pref writes + persist).
                             lastTapMs = 0L
+                            transientFrame = null
+                            persistFrame(FloatingLogic.resolve(
+                                screenWidthDp(), screenHeightDp(),
+                                floatingCardHeightDp(), 0, -1, -1, 100,
+                                statusTopDp(), navBottomDp()))
                             feedback(); refresh()
                         } else lastTapMs = now
                     }
-                    true
+                    moved = false; true
                 }
                 else -> false
             }
@@ -1104,15 +1194,28 @@ class LinkaKeyboardService : InputMethodService() {
         val density = resources.displayMetrics.density
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (floatingGesture != FloatingLogic.GestureState.IDLE)
+                    return false
+                floatingGesture = FloatingLogic.GestureState.RESIZING
                 resizeStartRawX = event.rawX
                 resizeStartRawY = event.rawY
                 resizeStartFrame = floatingFrame()
                 resizeStartHeightDp = floatingCardHeightDp()
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Second finger on a grip: cancel safely, restore
+                // the pre-gesture frame instead of jumping.
+                val from = resizeStartFrame; resizeStartFrame = null
+                floatingGesture = FloatingLogic.GestureState.CANCELLED
+                if (from != null) restoreFloatingFrame(from)
+                else floatingGesture = FloatingLogic.GestureState.IDLE
+            }
             MotionEvent.ACTION_MOVE -> {
                 val from = resizeStartFrame ?: return false
-                val dx = ((event.rawX - resizeStartRawX) / density).toInt()
-                val dy = ((event.rawY - resizeStartRawY) / density).toInt()
+                val dx = kotlin.math.round(
+                    (event.rawX - resizeStartRawX) / density).toInt()
+                val dy = kotlin.math.round(
+                    (event.rawY - resizeStartRawY) / density).toInt()
                 // Pure logic first, then margins/width only.
                 // Left grip drags outward to the left: mirror dx.
                 val newFrame = FloatingLogic.resized(
@@ -1123,14 +1226,15 @@ class LinkaKeyboardService : InputMethodService() {
                 transientFrame = newFrame
                 lastAppliedFrame = newFrame
                 val view = root ?: return false
-                view.layoutParams = FrameLayout.LayoutParams(
-                    dp(newFrame.widthDp),
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.START
-                ).apply {
-                    leftMargin = dp(newFrame.xDp)
-                    topMargin = dp(newFrame.yDp)
-                }
+                val lp = (view.layoutParams as? FrameLayout.LayoutParams)
+                    ?: FrameLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT)
+                lp.width = dp(newFrame.widthDp)
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.gravity = Gravity.TOP or Gravity.START
+                lp.leftMargin = dp(newFrame.xDp)
+                lp.topMargin = dp(newFrame.yDp)
+                view.layoutParams = lp
                 view.requestLayout()
                 // Keys scale LIVE with the corner (Gboard), not in
                 // a jump on release: content height follows the
@@ -1143,11 +1247,14 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 positionFloatingGrips()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
                 val from = resizeStartFrame ?: return false
                 resizeStartFrame = null
-                val dx = ((event.rawX - resizeStartRawX) / density).toInt()
-                val dy = ((event.rawY - resizeStartRawY) / density).toInt()
+                floatingGesture = FloatingLogic.GestureState.IDLE
+                val dx = kotlin.math.round(
+                    (event.rawX - resizeStartRawX) / density).toInt()
+                val dy = kotlin.math.round(
+                    (event.rawY - resizeStartRawY) / density).toInt()
                 // Final frame from the gesture start (not the last
                 // transient), persist once, then safely rebuild the
                 // whole keyboard at the new scale/width.
@@ -1158,6 +1265,14 @@ class LinkaKeyboardService : InputMethodService() {
                     anchorRight = left)
                 persistFrame(finalFrame)
                 feedback(); refresh()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                // Cancel never commits: restore pre-gesture frame,
+                // no persist/feedback/rebuild.
+                val from = resizeStartFrame; resizeStartFrame = null
+                floatingGesture = FloatingLogic.GestureState.CANCELLED
+                if (from != null) restoreFloatingFrame(from)
+                else floatingGesture = FloatingLogic.GestureState.IDLE
             }
             else -> return false
         }
@@ -1239,6 +1354,8 @@ class LinkaKeyboardService : InputMethodService() {
         // Settings may have changed the frame while hidden; a stale
         // transient/animation must not override it or leave alpha<1.
         transientFrame = null
+        floatingGesture = FloatingLogic.GestureState.IDLE
+        floatingAnimating = false
         root?.apply {
             animate().cancel(); alpha = 1f; scaleX = 1f; scaleY = 1f
             translationY = 0f
@@ -1863,6 +1980,8 @@ class LinkaKeyboardService : InputMethodService() {
                 (pinch != null && ev.pointerCount > 1) ||
                     super.onInterceptTouchEvent(ev)
             override fun onTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_CANCEL)
+                    pinchCancelled = true
                 pinch?.onTouchEvent(ev)
                 return pinch != null || super.onTouchEvent(ev)
             }

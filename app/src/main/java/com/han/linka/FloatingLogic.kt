@@ -31,6 +31,51 @@ object FloatingLogic {
         val widthDp: Int, val scalePercent: Int
     )
 
+    /** Floating gesture state machine (audit): exactly one of
+     *  drag / pinch / resize owns a touch sequence, so release
+     *  logic can never run twice or dock after a pinch. */
+    enum class GestureState { IDLE, DRAGGING, PINCHING, RESIZING, CANCELLED }
+    enum class GestureRelease { COMMIT, RESTORE, DOCK, NONE }
+
+    /**
+     * What releasing a gesture may do. Cancellation always
+     * restores the pre-gesture frame (never snap/dock/persist);
+     * only a real drag can dock; pinch/resize only commit.
+     */
+    fun releaseAction(state: GestureState, cancelled: Boolean,
+                      moved: Boolean, dockDrop: Boolean): GestureRelease =
+        when {
+            state == GestureState.IDLE -> GestureRelease.NONE
+            cancelled || state == GestureState.CANCELLED ->
+                GestureRelease.RESTORE
+            state == GestureState.DRAGGING && moved && dockDrop ->
+                GestureRelease.DOCK
+            moved -> GestureRelease.COMMIT
+            else -> GestureRelease.NONE
+        }
+
+    /**
+     * Proportional width+scale for a desired width: whichever
+     * limit bites first (width bounds or scale bounds) wins and
+     * the other dimension follows the ACTUAL ratio granted, so
+     * width and key height can never drift apart at the limits
+     * (the old pinch scaled keys even when width was clamped).
+     */
+    fun proportional(frame: Frame, desiredWidthDp: Int,
+                     screenWidthDp: Int): Pair<Int, Int> {
+        val baseW = frame.widthDp.coerceAtLeast(1)
+        val baseS = frame.scalePercent.coerceAtLeast(1)
+        var width = clampWidth(desiredWidthDp, screenWidthDp)
+        var scale = clampScale((baseS * width.toFloat() / baseW).roundToInt())
+        // Scale limit bit first: pull width back to the same ratio.
+        val widthForScale = (baseW * scale.toFloat() / baseS).roundToInt()
+        if (widthForScale < width) {
+            width = clampWidth(widthForScale, screenWidthDp)
+            scale = clampScale((baseS * width.toFloat() / baseW).roundToInt())
+        }
+        return width to scale
+    }
+
     fun clampScale(scale: Int): Int = scale.coerceIn(MIN_SCALE, MAX_SCALE)
 
     fun clampWidth(widthDp: Int, screenWidthDp: Int): Int {
@@ -71,7 +116,7 @@ object FloatingLogic {
 
     /**
      * Resolve saved prefs into a concrete frame. Unset width (->
-     * 88% of screen), x (-> centred) and y (-> resting just above
+     * 82% of screen), x (-> centred) and y (-> resting just above
      * the bottom, like Gboard) get defaults; everything is clamped
      * so rotation / a smaller screen can never strand the card
      * off-screen where it cannot be dragged back.
@@ -126,13 +171,8 @@ object FloatingLogic {
             dxDp != 0 -> fx
             else -> fy
         }
-        val width = clampWidth(
+        val (width, scale) = proportional(frame,
             (frame.widthDp * (1f + grow)).roundToInt(), screenWidthDp)
-        // Scale follows the width actually granted (clamps incl.),
-        // so width and key height can never drift apart.
-        val scale = clampScale(
-            (frame.scalePercent * width.toFloat() /
-                frame.widthDp.coerceAtLeast(1)).roundToInt())
         val newHeight = cardHeightDp * scale /
             frame.scalePercent.coerceAtLeast(1)
         val x = if (anchorRight)
@@ -191,18 +231,20 @@ object FloatingLogic {
         screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int,
         safeTopDp: Int = 0, safeBottomDp: Int = 0
     ): Frame {
-        val f = factor.coerceIn(0.5f, 2f)
-        val width = clampWidth((frame.widthDp * f).roundToInt(), screenWidthDp)
-        val scale = clampScale(
-            (frame.scalePercent * f).roundToInt().coerceAtLeast(1))
-        val newHeight = cardHeightDp * scale /
-            frame.scalePercent.coerceAtLeast(1)
-        val centreX = frame.xDp + frame.widthDp / 2
-        val centreY = frame.yDp + cardHeightDp / 2
+        val f = if (factor.isFinite()) factor.coerceIn(0.5f, 2f) else 1f
+        val (width, scale) = proportional(frame,
+            (frame.widthDp * f).roundToInt(), screenWidthDp)
+        val newHeight = (cardHeightDp * scale.toFloat() /
+            frame.scalePercent.coerceAtLeast(1)).roundToInt()
+        // Float centre: int division truncated odd widths/heights
+        // and repeated pinches walked the card by 1dp each time.
+        val centreX = frame.xDp + frame.widthDp / 2f
+        val centreY = frame.yDp + cardHeightDp / 2f
         return Frame(
-            xDp = clampX(centreX - width / 2, width, screenWidthDp),
-            yDp = clampY(centreY - newHeight / 2, newHeight,
-                screenHeightDp, safeTopDp, safeBottomDp),
+            xDp = clampX((centreX - width / 2f).roundToInt(),
+                width, screenWidthDp),
+            yDp = clampY((centreY - newHeight / 2f).roundToInt(),
+                newHeight, screenHeightDp, safeTopDp, safeBottomDp),
             widthDp = width, scalePercent = scale)
     }
 
@@ -224,6 +266,6 @@ object FloatingLogic {
 
     /** Panel/key height under the floating scale. */
     fun scaledHeight(baseHeightDp: Int, scalePercent: Int): Int =
-        (baseHeightDp * clampScale(scalePercent) / 100f).toInt()
+        (baseHeightDp * clampScale(scalePercent) / 100f).roundToInt()
             .coerceAtLeast(120)
 }
