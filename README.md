@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **2.03**
+- Package: `com.han.linka` · Current version: **2.04**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -14,12 +14,14 @@ inline password autofill, translate, and optional Gemini AI actions.
 
 ### Layouts & typing
 
-- **Floating mode** (v1.98, typing fixed v2.00, pinch v2.02, resize-defer v2.03) —
-  Gboard-style: on/off from ⋯ More, Settings → Appearance, or the
-  icon on the drag handle, with a smooth dock/undock animation;
-  drag the handle to move the card anywhere, pinch the handle or
-  drag the corner grip to resize (width + key height together),
-  double-tap the handle to reset. Rotation/multi-window re-clamps
+- **Floating mode** (v1.98; Gboard redo v2.04) — on/off from
+  ⋯ More, Settings → Appearance, or the icon on the drag pill.
+  Slim pill handle on a rounded shadow card (~82% width default);
+  drag the pill to move (edge/centre snap on release, drag hard
+  to the bottom to dock with a glide-to-full-width animation),
+  pinch on the pill/toolbar strip or drag either bottom corner
+  grip to resize proportionally with keys scaling live,
+  double-tap the pill to reset. Rotation/multi-window re-clamps
   the card. Position/size/mode persist; touches outside the
   card go to the app behind. One rounded card inside a
   transparent IME window with a touchable region over the card

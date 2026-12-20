@@ -11,13 +11,17 @@ package com.han.linka
 import kotlin.math.roundToInt
 
 object FloatingLogic {
-    const val MIN_WIDTH_DP = 240
-    const val MAX_WIDTH_DP = 460
+    const val MIN_WIDTH_DP = 260
+    const val MAX_WIDTH_DP = 430
     const val MIN_SCALE = 70
-    const val MAX_SCALE = 130
-    const val MARGIN_DP = 4
-    /** Drag-handle bar height shown above the toolbar while floating. */
-    const val HANDLE_DP = 30
+    const val MAX_SCALE = 125
+    const val MARGIN_DP = 8
+    /** Slim drag strip above the toolbar (Gboard pill, v2.04 redo:
+     *  the old 30dp bar with dock+resize icons read as a second
+     *  toolbar, not as Gboard's floating card). */
+    const val HANDLE_DP = 22
+    /** Edge magnet distance on drag release (Gboard snap). */
+    const val SNAP_DP = 20
     /** Transparent margin around the card inside its own window so
      *  the card shadow is not clipped (Gboard-like). */
     const val SHADOW_DP = 8
@@ -38,9 +42,10 @@ object FloatingLogic {
         return widthDp.coerceIn(minW, maxW)
     }
 
-    /** First-time width: most of the screen, like Gboard's default. */
+    /** First-time width: Gboard floats at roughly four fifths of
+     *  the screen, not nearly full width (v2.04). */
     fun defaultWidth(screenWidthDp: Int): Int =
-        clampWidth((screenWidthDp * 0.88f).toInt(), screenWidthDp)
+        clampWidth((screenWidthDp * 0.82f).toInt(), screenWidthDp)
 
     fun clampX(xDp: Int, widthDp: Int, screenWidthDp: Int): Int =
         xDp.coerceIn(MARGIN_DP,
@@ -99,24 +104,79 @@ object FloatingLogic {
     )
 
     /**
-     * Drag the resize grip by (dxDp, dyDp): horizontal drag sets
-     * the card width, vertical drag scales key height (2dp of drag
-     * = 1%). Growing wider near the right edge shifts the card
-     * left instead of pushing it off screen.
+     * Drag a bottom corner grip by (dxDp, dyDp) (v2.04 redo):
+     * Gboard corner resize is proportional — width and key-height
+     * scale move together (aspect kept), whichever way the corner
+     * is dragged. The old independent dx=width / dy=scale meant a
+     * diagonal drag distorted the card and a pure horizontal drag
+     * widened keys without growing them. [anchorRight] is the
+     * bottom-left grip: the right edge stays put. Growing past an
+     * edge shifts the card instead of pushing it off screen.
      */
     fun resized(
         frame: Frame, dxDp: Int, dyDp: Int,
         screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int,
-        safeTopDp: Int = 0, safeBottomDp: Int = 0
+        safeTopDp: Int = 0, safeBottomDp: Int = 0,
+        anchorRight: Boolean = false
     ): Frame {
-        val width = clampWidth(frame.widthDp + dxDp, screenWidthDp)
+        val fx = dxDp.toFloat() / frame.widthDp.coerceAtLeast(1)
+        val fy = dyDp.toFloat() / cardHeightDp.coerceAtLeast(1)
+        val grow = when {
+            dxDp != 0 && dyDp != 0 -> (fx + fy) / 2f
+            dxDp != 0 -> fx
+            else -> fy
+        }
+        val width = clampWidth(
+            (frame.widthDp * (1f + grow)).roundToInt(), screenWidthDp)
+        // Scale follows the width actually granted (clamps incl.),
+        // so width and key height can never drift apart.
+        val scale = clampScale(
+            (frame.scalePercent * width.toFloat() /
+                frame.widthDp.coerceAtLeast(1)).roundToInt())
+        val newHeight = cardHeightDp * scale /
+            frame.scalePercent.coerceAtLeast(1)
+        val x = if (anchorRight)
+            clampX(frame.xDp + frame.widthDp - width, width, screenWidthDp)
+        else clampX(frame.xDp, width, screenWidthDp)
         return Frame(
-            xDp = clampX(frame.xDp, width, screenWidthDp),
-            yDp = clampY(frame.yDp, cardHeightDp, screenHeightDp,
+            xDp = x,
+            yDp = clampY(frame.yDp, newHeight, screenHeightDp,
                 safeTopDp, safeBottomDp),
-            widthDp = width,
-            scalePercent = clampScale(frame.scalePercent + (dyDp / 2f).roundToInt())
-        )
+            widthDp = width, scalePercent = scale)
+    }
+
+    /**
+     * Gboard edge snap on drag release (v2.04): within [SNAP_DP]
+     * of the left/right margin or of horizontal centre, the card
+     * settles exactly there instead of resting a few dp off.
+     */
+    fun snapped(
+        frame: Frame, screenWidthDp: Int
+    ): Frame {
+        val centre = (screenWidthDp - frame.widthDp) / 2
+        val right = screenWidthDp - frame.widthDp - MARGIN_DP
+        val x = when {
+            kotlin.math.abs(frame.xDp - MARGIN_DP) <= SNAP_DP -> MARGIN_DP
+            kotlin.math.abs(frame.xDp - right) <= SNAP_DP ->
+                right.coerceAtLeast(MARGIN_DP)
+            kotlin.math.abs(frame.xDp - centre) <= SNAP_DP -> centre
+            else -> frame.xDp
+        }
+        return frame.copy(xDp = clampX(x, frame.widthDp, screenWidthDp))
+    }
+
+    /**
+     * Drag-to-dock (v2.04): releasing the card hard against the
+     * bottom after a real downward drag docks it, like Gboard.
+     * A small nudge near the bottom (where the card normally
+     * rests) must not dock by accident, hence [dragDyDp].
+     */
+    fun isDockDrop(
+        frame: Frame, dragDyDp: Int, screenHeightDp: Int,
+        cardHeightDp: Int, safeBottomDp: Int = 0
+    ): Boolean {
+        val maxY = screenHeightDp - safeBottomDp - cardHeightDp - MARGIN_DP
+        return dragDyDp >= 48 && frame.yDp >= maxY - 2
     }
 
     /**

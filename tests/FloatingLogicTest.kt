@@ -26,16 +26,16 @@ fun main() {
     // Han's phone-ish portrait screen, typical card height.
     val sw = 393; val sh = 873; val cardH = 330
 
-    // 1. First time on: default width ~88%, centred, near bottom.
+    // 1. First time on: default width ~82% (Gboard), centred.
     var f = FloatingLogic.resolve(sw, sh, cardH, 0, -1, -1, 100)
-    check("default width 88% of screen", f.widthDp == 345)
+    check("default width 82% of screen", f.widthDp == 322)
     check("default x centred", f.xDp == (sw - f.widthDp) / 2)
     check("default y rests near bottom", f.yDp == sh - cardH - 16)
     check("default scale 100", f.scalePercent == 100)
 
     // 2. Drag up/left moves the card by exactly the drag.
     val start = f
-    f = FloatingLogic.moved(f, -20, -200, sw, sh, cardH)
+    f = FloatingLogic.moved(f, -40, -200, sw, sh, cardH)
     check("drag left moves x", f.xDp == FloatingLogic.MARGIN_DP)
     check("drag up moves y", f.yDp == start.yDp - 200)
 
@@ -50,15 +50,27 @@ fun main() {
     check("card fully on screen after wild drags",
         f.xDp + f.widthDp <= sw && f.yDp + cardH <= sh)
 
-    // 4. Resize grip: wider + taller keys; narrower + shorter.
+    // 4. Corner resize is proportional (v2.04): width and key
+    // scale move together whichever way the corner is dragged.
     val base = FloatingLogic.resolve(sw, sh, cardH, 300, 20, 400, 100)
-    var r = FloatingLogic.resized(base, 60, 40, sw, sh, cardH)
+    var r = FloatingLogic.resized(base, 60, 0, sw, sh, cardH)
     check("resize wider", r.widthDp == 360)
-    check("resize taller keys (+20%)", r.scalePercent == 120)
+    check("resize scales keys with width (+20%)", r.scalePercent == 120)
     check("resize keeps x when it fits", r.xDp == 20)
+    r = FloatingLogic.resized(base, 0, 66, sw, sh, cardH)
+    check("vertical corner drag also proportional",
+        r.widthDp == 360 && r.scalePercent == 120)
+    r = FloatingLogic.resized(base, 60, 66, sw, sh, cardH)
+    check("diagonal drag does not double-grow",
+        r.widthDp == 360 && r.scalePercent == 120)
+    val baseR = FloatingLogic.resolve(sw, sh, cardH, 300, 60, 400, 100)
+    r = FloatingLogic.resized(baseR, 30, 0, sw, sh, cardH,
+        anchorRight = true)
+    check("left grip anchors right edge",
+        r.xDp + r.widthDp == baseR.xDp + baseR.widthDp)
     r = FloatingLogic.resized(base, -1000, -1000, sw, sh, cardH)
     check("resize min width", r.widthDp == FloatingLogic.MIN_WIDTH_DP)
-    check("resize min scale", r.scalePercent == FloatingLogic.MIN_SCALE)
+    check("resize min scale follows min width", r.scalePercent == 87)
     r = FloatingLogic.resized(base, 1000, 1000, sw, sh, cardH)
     check("resize max width = screen - margins",
         r.widthDp == sw - FloatingLogic.MARGIN_DP * 2)
@@ -77,7 +89,7 @@ fun main() {
             f.yDp + cardH <= 640 && f.scalePercent == FloatingLogic.MAX_SCALE)
     f = FloatingLogic.resolve(sw, sh, cardH, -5, -9, -9, 0)
     check("negative/garbage prefs fall back to defaults",
-        f.widthDp == 345 && f.scalePercent == FloatingLogic.MIN_SCALE)
+        f.widthDp == 322 && f.scalePercent == FloatingLogic.MIN_SCALE)
 
     // 6. Landscape: wide short screen still fits.
     f = FloatingLogic.resolve(873, 393, 300, 0, -1, -1, 100)
@@ -89,9 +101,9 @@ fun main() {
     // 7. Scaled heights.
     check("scale 100 = base", FloatingLogic.scaledHeight(300, 100) == 300)
     check("scale 70 shrinks", FloatingLogic.scaledHeight(300, 70) == 210)
-    check("scale 130 grows", FloatingLogic.scaledHeight(300, 130) == 390)
+    check("scale 125 grows", FloatingLogic.scaledHeight(300, 125) == 375)
     check("scale clamped in height",
-        FloatingLogic.scaledHeight(300, 999) == 390)
+        FloatingLogic.scaledHeight(300, 999) == 375)
 
     // 7b. System bars: card never under status/nav bar (v1.99).
     val nav = 24; val status = 28
@@ -128,7 +140,7 @@ fun main() {
     check("pinch in min scale", p.scalePercent == FloatingLogic.MIN_SCALE)
     p = FloatingLogic.pinched(pinchBase, 10f, sw, sh, cardH)
     check("wild pinch clamped on screen",
-        p.widthDp <= sw - 8 && p.xDp >= FloatingLogic.MARGIN_DP &&
+        p.widthDp <= sw - 16 && p.xDp >= FloatingLogic.MARGIN_DP &&
             p.scalePercent == FloatingLogic.MAX_SCALE)
     p = FloatingLogic.pinched(
         FloatingLogic.resolve(sw, sh, cardH, 300, 46, 500, 100, status, nav),
@@ -215,7 +227,7 @@ fun main() {
             moveBody.contains("topMargin = dp(newFrame.yDp)") &&
             !moveBody.contains("applyFloatingLayout") &&
             !moveBody.contains("applyWindowMode") &&
-            !moveBody.contains("contentFrame") &&
+            moveBody.contains("contentHeightDp()") &&
             !moveBody.contains("refresh()") &&
             !moveBody.contains("persistFrame"))
     check("resize UP: final frame, persist once, rebuild",
@@ -227,8 +239,38 @@ fun main() {
     check("resize height frozen at DOWN (no live-height compound)",
         resizeBody.contains("resizeStartHeightDp = floatingCardHeightDp()") &&
             !resizeBody.contains("floatingCardHeightDp(), statusTopDp"))
+    // 7e. Gboard redo (v2.04): snap, dock-drop, slim handle.
+    check("handle is slim pill strip", FloatingLogic.HANDLE_DP == 22)
+    check("snap to left margin",
+        FloatingLogic.snapped(FloatingLogic.Frame(20, 400, 300, 100), sw)
+            .xDp == FloatingLogic.MARGIN_DP)
+    check("snap to centre",
+        FloatingLogic.snapped(FloatingLogic.Frame(60, 400, 300, 100), sw)
+            .xDp == (sw - 300) / 2)
+    check("no snap when far from edges/centre",
+        FloatingLogic.snapped(FloatingLogic.Frame(40, 400, 260, 100), sw)
+            .xDp == 40)
+    val bottomY = sh - cardH - FloatingLogic.MARGIN_DP
+    check("hard drag to bottom docks",
+        FloatingLogic.isDockDrop(
+            FloatingLogic.Frame(40, bottomY, 300, 100), 120, sh, cardH))
+    check("small nudge at bottom does not dock",
+        !FloatingLogic.isDockDrop(
+            FloatingLogic.Frame(40, bottomY, 300, 100), 10, sh, cardH))
+    check("drag ending mid-screen does not dock",
+        !FloatingLogic.isDockDrop(
+            FloatingLogic.Frame(40, 300, 300, 100), 300, sh, cardH))
+    check("redo wiring: grips, toolbar pinch, snap, dock glide",
+        svc.contains("buildFloatingGrips") &&
+            svc.contains("positionFloatingGrips") &&
+            svc.contains("makePinchDetector") &&
+            svc.contains("onInterceptTouchEvent") &&
+            svc.contains("FloatingLogic.snapped") &&
+            svc.contains("FloatingLogic.isDockDrop") &&
+            svc.contains("applyFloatingToggle") &&
+            svc.contains("anchorRight = left"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.03\""))
+        .contains("versionName = \"2.04\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
