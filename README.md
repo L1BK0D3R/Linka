@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **2.02**
+- Package: `com.han.linka` · Current version: **2.03**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -14,7 +14,7 @@ inline password autofill, translate, and optional Gemini AI actions.
 
 ### Layouts & typing
 
-- **Floating mode** (v1.98, typing fixed v2.00, pinch v2.02) —
+- **Floating mode** (v1.98, typing fixed v2.00, pinch v2.02, resize-defer v2.03) —
   Gboard-style: on/off from ⋯ More, Settings → Appearance, or the
   icon on the drag handle, with a smooth dock/undock animation;
   drag the handle to move the card anywhere, pinch the handle or

@@ -204,8 +204,31 @@ fun main() {
             svc.contains("ACTION_POINTER_UP") &&
             svc.contains("pinchStartHeightDp") &&
             !svc.contains("if (prefs.floatingMode) persistFrame(floatingFrame())"))
+    // Resize deferral (v2.03, Han's snippet): MOVE touches only
+    // root margins/width; persist+rebuild happen on ACTION_UP.
+    val resizeBody = svc.substringAfter("private fun resizeTouch")
+        .substringBefore("private fun applyRootPadding")
+    val moveBody = resizeBody.substringAfter("MotionEvent.ACTION_MOVE")
+        .substringBefore("MotionEvent.ACTION_UP")
+    check("resize MOVE: margins only, no window/layout rebuild",
+        moveBody.contains("leftMargin = dp(newFrame.xDp)") &&
+            moveBody.contains("topMargin = dp(newFrame.yDp)") &&
+            !moveBody.contains("applyFloatingLayout") &&
+            !moveBody.contains("applyWindowMode") &&
+            !moveBody.contains("contentFrame") &&
+            !moveBody.contains("refresh()") &&
+            !moveBody.contains("persistFrame"))
+    check("resize UP: final frame, persist once, rebuild",
+        resizeBody.substringAfter("MotionEvent.ACTION_UP")
+            .let { it.contains("val finalFrame = FloatingLogic.resized") &&
+                it.contains("persistFrame(finalFrame)") &&
+                it.contains("feedback(); refresh()") &&
+                it.contains("resizeStartFrame = null") })
+    check("resize height frozen at DOWN (no live-height compound)",
+        resizeBody.contains("resizeStartHeightDp = floatingCardHeightDp()") &&
+            !resizeBody.contains("floatingCardHeightDp(), statusTopDp"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.02\""))
+        .contains("versionName = \"2.03\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

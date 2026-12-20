@@ -960,13 +960,26 @@ class LinkaKeyboardService : InputMethodService() {
     private var resizeStartFrame: FloatingLogic.Frame? = null
     private var resizeStartHeightDp = 0
 
-    /** Resize grip drag: live width, key height settles on release
-     *  (rebuilding mid-drag would kill the grip's touch stream). */
+    /**
+     * Resize grip drag (Han's snippet, adapted): live width/margin
+     * update for smooth visual feedback, but heavy layout/scale
+     * rebuild deferred to ACTION_UP to prevent crashes. MOVE only
+     * rewrites the root card's LayoutParams — no applyFloatingLayout
+     * / applyWindowMode / content-height change per event (window
+     * attribute churn at 60Hz and rebuilding mid-drag kill the
+     * grip's touch stream). Adaptations vs the snippet: card height
+     * is frozen at ACTION_DOWN (resizeStartHeightDp; the live height
+     * grows with scale and would compound the clamp, v2.02), and
+     * transientFrame/lastAppliedFrame track the live frame so
+     * onComputeInsets and the inset listener stay consistent
+     * without re-applying layout mid-drag.
+     */
     private fun resizeTouch(event: MotionEvent): Boolean {
         val density = resources.displayMetrics.density
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                resizeStartRawX = event.rawX; resizeStartRawY = event.rawY
+                resizeStartRawX = event.rawX
+                resizeStartRawY = event.rawY
                 resizeStartFrame = floatingFrame()
                 resizeStartHeightDp = floatingCardHeightDp()
             }
@@ -974,19 +987,37 @@ class LinkaKeyboardService : InputMethodService() {
                 val from = resizeStartFrame ?: return false
                 val dx = ((event.rawX - resizeStartRawX) / density).toInt()
                 val dy = ((event.rawY - resizeStartRawY) / density).toInt()
-                transientFrame = FloatingLogic.resized(from, dx, dy,
+                // Pure logic first, then margins/width only.
+                val newFrame = FloatingLogic.resized(
+                    from, dx, dy,
                     screenWidthDp(), screenHeightDp(),
                     resizeStartHeightDp, statusTopDp(), navBottomDp())
-                applyFloatingLayout()
-                contentFrame?.let { frame ->
-                    frame.layoutParams = frame.layoutParams.apply {
-                        height = dp(contentHeightDp())
-                    }
-                    frame.requestLayout()
+                transientFrame = newFrame
+                lastAppliedFrame = newFrame
+                val view = root ?: return false
+                view.layoutParams = FrameLayout.LayoutParams(
+                    dp(newFrame.widthDp),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    leftMargin = dp(newFrame.xDp)
+                    topMargin = dp(newFrame.yDp)
                 }
+                view.requestLayout()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                transientFrame?.let { persistFrame(it) }
+                val from = resizeStartFrame ?: return false
+                resizeStartFrame = null
+                val dx = ((event.rawX - resizeStartRawX) / density).toInt()
+                val dy = ((event.rawY - resizeStartRawY) / density).toInt()
+                // Final frame from the gesture start (not the last
+                // transient), persist once, then safely rebuild the
+                // whole keyboard at the new scale/width.
+                val finalFrame = FloatingLogic.resized(
+                    from, dx, dy,
+                    screenWidthDp(), screenHeightDp(),
+                    resizeStartHeightDp, statusTopDp(), navBottomDp())
+                persistFrame(finalFrame)
                 feedback(); refresh()
             }
             else -> return false
