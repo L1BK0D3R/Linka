@@ -68,6 +68,43 @@ object PanelMetrics {
     const val LANG_PIN_DP = 40
     const val LANG_SECTION_PAD_TOP_DP = 7
 
+    // Toolbar ⋯ overflow grid (v1.89). One unified grid for the
+    // unpinned tools AND the mode buttons (incognito / height /
+    // hide / PC): the old layout stretched 4 tools across the full
+    // width, left a half-empty second row, then put the 5 modes on
+    // different columns again — icons looked scattered. Now every
+    // item shares the same columns, rows are balanced (11 items ->
+    // 6+5, not 4+4+3 scattered rows), and each cell is a tile.
+    const val OVERFLOW_MAX_COLUMNS = 6
+    const val OVERFLOW_CELL_MARGIN_DP = 2
+    const val OVERFLOW_GRID_PAD_H_DP = 6
+
+    /** Tile height for an overflow cell at [iconDp] icon size. */
+    fun overflowCellHeightDp(iconDp: Int): Int = iconDp + 18
+
+    /**
+     * Columns for [totalItems] overflow items on a [screenDp]-wide
+     * screen. Balanced: at most 2 rows while that fits the column
+     * cap (ceil(total/2)), never more columns than fit at a usable
+     * cell width (icon + 22dp) or than there are items.
+     */
+    fun overflowColumns(totalItems: Int, screenDp: Int, iconDp: Int): Int {
+        if (totalItems <= 0) return 1
+        val fit = ((screenDp - OVERFLOW_GRID_PAD_H_DP * 2) /
+            (iconDp + 22)).coerceIn(4, OVERFLOW_MAX_COLUMNS)
+        // Fewest rows that fit, then spread items evenly over
+        // them: 11 -> 6+5, 14 -> 5+5+4 (never 6+6+2).
+        val rows = (totalItems + fit - 1) / fit
+        return ((totalItems + rows - 1) / rows).coerceAtLeast(1)
+    }
+
+    /** Rows the overflow grid occupies for [totalItems]. */
+    fun overflowRows(totalItems: Int, screenDp: Int, iconDp: Int): Int {
+        if (totalItems <= 0) return 0
+        val cols = overflowColumns(totalItems, screenDp, iconDp)
+        return (totalItems + cols - 1) / cols
+    }
+
     /** Whole rows of [rowDp] that fit in [availableDp]. */
     fun rowsVisible(availableDp: Int, rowDp: Int): Int =
         if (rowDp <= 0) 0 else availableDp / rowDp

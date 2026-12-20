@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.88**
+- Package: `com.han.linka` · Current version: **1.89**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -160,7 +160,7 @@ black) +
 accent colours, key height/label size/borders, toolbar **round
 chips** toggle, **toolbar icon size** slider (14–40 dp, button/strip scale with it; applies to main-row, ⋯ overflow and mode icons alike), **toolbar customize** (Settings → Appearance:
 choose up to 8 main-row tools and reorder with ↑/↓; the rest
-stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active highlight, no divider, icon-over-label expanded grid); before typing the strip shows no suggestion text, tools only; while typing a word the toolbar buttons disappear and suggestions take the full strip, Gboard-style, returning when the word ends), **suggestion soft-wave animation**, tasteful
+stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active highlight, no divider, compact balanced tile grid in ⋯ overflow (v1.89: unpinned tools + mode buttons share aligned columns, e.g. 11 items = 6+5 in two rows)); before typing the strip shows no suggestion text, tools only; while typing a word the toolbar buttons disappear and suggestions take the full strip, Gboard-style, returning when the word ends), **suggestion soft-wave animation**, tasteful
 **key-press effect on all keys** (key dip + accent ring; main keys, toolbar, chips, suggestions, emoji and panel keys and held-key repeats), **emoji size** slider,
 **key-sound volume slider** with a test button (built-in clicks
 voiced per key family), vibration
