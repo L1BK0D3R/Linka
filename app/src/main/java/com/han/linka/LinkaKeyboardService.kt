@@ -13,6 +13,8 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Region
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
@@ -122,6 +124,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var extWords: List<String> = emptyList()
 
     private var root: LinearLayout? = null
+    private var wrapper: FrameLayout? = null
     private var overlay: FrameLayout? = null
     private val keyViews = mutableListOf<Pair<View, KeyDef>>()
     private lateinit var bigrams: BigramStore
@@ -466,8 +469,7 @@ class LinkaKeyboardService : InputMethodService() {
             isFocusableInTouchMode = false
         }
         overlay = over
-        applyNavigationBarColor()
-        return FrameLayout(this).apply {
+        val wrap = FrameLayout(this).apply {
             // Same background as the keyboard all the way down, so
             // the area behind/around the phone navigation bar reads
             // as one continuous surface (Han, v1.97).
@@ -478,7 +480,10 @@ class LinkaKeyboardService : InputMethodService() {
             // bar. When the system already places the IME above the
             // bar the inset is 0 and nothing changes.
             setOnApplyWindowInsetsListener { v, insets ->
-                val bottom = if (Build.VERSION.SDK_INT >= 30)
+                // Floating: the card is positioned absolutely in a
+                // full-screen transparent window, so no nav padding.
+                val bottom = if (prefs.floatingMode) 0
+                else if (Build.VERSION.SDK_INT >= 30)
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
                 v.setPadding(0, 0, 0, bottom)
@@ -489,6 +494,10 @@ class LinkaKeyboardService : InputMethodService() {
             addView(over, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+        wrapper = wrap
+        applyFloatingLayout()
+        applyWindowMode()
+        return wrap
     }
 
     /**
@@ -505,6 +514,16 @@ class LinkaKeyboardService : InputMethodService() {
                 .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             win.clearFlags(WindowManager.LayoutParams
                 .FLAG_TRANSLUCENT_NAVIGATION)
+            if (prefs.floatingMode) {
+                // The app shows around the floating card, including
+                // behind the navigation bar.
+                @Suppress("DEPRECATION")
+                win.navigationBarColor = Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= 29)
+                    win.isNavigationBarContrastEnforced = false
+                win.decorView.setBackgroundColor(Color.TRANSPARENT)
+                return
+            }
             @Suppress("DEPRECATION")
             win.navigationBarColor = palette.background
             if (Build.VERSION.SDK_INT >= 29)
@@ -527,6 +546,263 @@ class LinkaKeyboardService : InputMethodService() {
                         View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             }
         } catch (e: Exception) { /* nav colour is cosmetic */ }
+    }
+
+    // ---------------------------------------------------- floating mode
+    /**
+     * Gboard-style floating keyboard (Han, v1.98). The IME window
+     * becomes full-screen and transparent and the keyboard is a
+     * rounded card positioned inside it (drag handle on top, resize
+     * grip, double-tap handle resets). onComputeInsets reports no
+     * obscured area and a touchable region of just the card, so the
+     * app behind keeps its full size and receives touches outside
+     * the card. Docked mode restores the exact v1.97 window.
+     * On/off: ⋯ overflow tile, Settings -> Appearance, or the
+     * floating icon on the drag handle itself.
+     */
+    private fun screenWidthDp(): Int =
+        (resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density).toInt()
+
+    private fun screenHeightDp(): Int =
+        (resources.displayMetrics.heightPixels /
+            resources.displayMetrics.density).toInt()
+
+    /** Width the toolbar/panels must fit: card width while floating. */
+    private fun keyboardWidthDp(): Int = if (!prefs.floatingMode)
+        screenWidthDp()
+    else floatingFrame().widthDp
+
+    private fun floatingCardHeightDp(): Int {
+        val laidOut = root?.height ?: 0
+        if (laidOut > 0) return (laidOut /
+            resources.displayMetrics.density).toInt()
+        return FloatingLogic.HANDLE_DP + toolbarStripHeightDp() +
+            contentHeightDp() + 10 +
+            if (inlineSuggestions.isNotEmpty()) 48 else 0
+    }
+
+    private fun floatingFrame(): FloatingLogic.Frame =
+        FloatingLogic.resolve(screenWidthDp(), screenHeightDp(),
+            floatingCardHeightDp(), prefs.floatingWidthDp,
+            prefs.floatingXDp, prefs.floatingYDp,
+            prefs.floatingScalePercent)
+
+    private fun persistFrame(f: FloatingLogic.Frame) {
+        prefs.floatingWidthDp = f.widthDp
+        prefs.floatingXDp = f.xDp
+        prefs.floatingYDp = f.yDp
+        prefs.floatingScalePercent = f.scalePercent
+    }
+
+    /** Position/size the card (floating) or restore full-width dock. */
+    private fun applyFloatingLayout() {
+        val view = root ?: return
+        if (prefs.floatingMode) {
+            val f = floatingFrame()
+            wrapper?.setBackgroundColor(Color.TRANSPARENT)
+            view.background = rounded(palette.background, 18, palette.outline)
+            view.elevation = dp(10).toFloat()
+            view.layoutParams = FrameLayout.LayoutParams(
+                dp(f.widthDp), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply { leftMargin = dp(f.xDp); topMargin = dp(f.yDp) }
+        } else {
+            wrapper?.setBackgroundColor(palette.background)
+            view.setBackgroundColor(palette.background)
+            view.elevation = 0f
+            view.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        view.requestLayout()
+    }
+
+    /** IME window shape: full-screen transparent vs docked bottom. */
+    private fun applyWindowMode() {
+        try {
+            val win = window?.window ?: return
+            val lp = win.attributes
+            if (prefs.floatingMode) {
+                win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                lp.width = WindowManager.LayoutParams.MATCH_PARENT
+                lp.height = WindowManager.LayoutParams.MATCH_PARENT
+                lp.gravity = Gravity.TOP or Gravity.START
+                lp.x = 0; lp.y = 0
+                lp.flags = lp.flags or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                win.attributes = lp
+                win.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT)
+            } else {
+                lp.width = WindowManager.LayoutParams.MATCH_PARENT
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+                lp.gravity = Gravity.BOTTOM
+                lp.x = 0; lp.y = 0
+                lp.flags = lp.flags and
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv() and
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
+                win.attributes = lp
+                win.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT)
+                win.setBackgroundDrawable(ColorDrawable(palette.background))
+            }
+        } catch (e: Exception) { /* window shape is best-effort */ }
+        applyNavigationBarColor()
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        if (!prefs.floatingMode) return
+        // Floating: the app is not resized (nothing is "obscured")
+        // and only the card itself takes touches; taps outside it
+        // go to the app behind, like Gboard.
+        val full = resources.displayMetrics.heightPixels
+        outInsets.contentTopInsets = full
+        outInsets.visibleTopInsets = full
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        val view = root
+        if (view != null && view.width > 0 && view.height > 0) {
+            outInsets.touchableRegion.set(
+                view.left, view.top, view.right, view.bottom)
+        } else {
+            val f = floatingFrame()
+            outInsets.touchableRegion.set(dp(f.xDp), dp(f.yDp),
+                dp(f.xDp + f.widthDp),
+                dp(f.yDp + floatingCardHeightDp()))
+        }
+    }
+
+    private fun toggleFloating() {
+        prefs.floatingMode = !prefs.floatingMode
+        toolbarExpanded = false
+        hideOverlay()
+        if (prefs.floatingMode) persistFrame(floatingFrame())
+        refresh()
+        Toast.makeText(this,
+            if (prefs.floatingMode)
+                "Floating keyboard on — drag handle to move"
+            else "Floating keyboard off",
+            Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Drag bar on top of the floating card: drag anywhere on it to
+     * move, double-tap resets position/size, left icon docks the
+     * keyboard again, right grip resizes (width + key height).
+     */
+    private fun buildFloatingHandle(): View {
+        val bar = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(FloatingLogic.HANDLE_DP))
+            contentDescription =
+                "Drag to move floating keyboard. Double tap to reset."
+            addView(View(this@LinkaKeyboardService).apply {
+                background = rounded(palette.mutedText, 3)
+                layoutParams = FrameLayout.LayoutParams(dp(48), dp(5)).apply {
+                    gravity = Gravity.CENTER
+                }
+            })
+            addView(IconView(this@LinkaKeyboardService, Icon.FLOATING,
+                palette.mutedText, 18f).apply {
+                contentDescription = "Floating keyboard off (dock)"
+                layoutParams = FrameLayout.LayoutParams(dp(36), dp(30),
+                    Gravity.START or Gravity.CENTER_VERTICAL)
+                attachPressEffect(this)
+                setOnClickListener { feedback(); toggleFloating() }
+            })
+            addView(IconView(this@LinkaKeyboardService, Icon.RESIZE,
+                palette.mutedText, 16f).apply {
+                contentDescription = "Drag to resize floating keyboard"
+                layoutParams = FrameLayout.LayoutParams(dp(36), dp(30),
+                    Gravity.END or Gravity.CENTER_VERTICAL)
+                setOnTouchListener { _, event ->
+                    resizeTouch(event)
+                }
+            })
+        }
+        var startRawX = 0f; var startRawY = 0f
+        var startFrame: FloatingLogic.Frame? = null
+        var moved = false; var lastTapMs = 0L
+        bar.setOnTouchListener { _, event ->
+            val density = resources.displayMetrics.density
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX; startRawY = event.rawY
+                    startFrame = floatingFrame(); moved = false; true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val from = startFrame ?: return@setOnTouchListener false
+                    val dx = ((event.rawX - startRawX) / density).toInt()
+                    val dy = ((event.rawY - startRawY) / density).toInt()
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > 4)
+                        moved = true
+                    if (moved) {
+                        persistFrame(FloatingLogic.moved(from, dx, dy,
+                            screenWidthDp(), screenHeightDp(),
+                            floatingCardHeightDp()))
+                        applyFloatingLayout()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) feedback()
+                    else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapMs < 350) {
+                            // Double-tap: default size/position again.
+                            prefs.floatingWidthDp = 0
+                            prefs.floatingXDp = -1; prefs.floatingYDp = -1
+                            prefs.floatingScalePercent = 100
+                            persistFrame(floatingFrame())
+                            lastTapMs = 0L
+                            feedback(); refresh()
+                        } else lastTapMs = now
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        return bar
+    }
+
+    private var resizeStartRawX = 0f
+    private var resizeStartRawY = 0f
+    private var resizeStartFrame: FloatingLogic.Frame? = null
+
+    /** Resize grip drag: live width, key height settles on release
+     *  (rebuilding mid-drag would kill the grip's touch stream). */
+    private fun resizeTouch(event: MotionEvent): Boolean {
+        val density = resources.displayMetrics.density
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                resizeStartRawX = event.rawX; resizeStartRawY = event.rawY
+                resizeStartFrame = floatingFrame()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val from = resizeStartFrame ?: return false
+                val dx = ((event.rawX - resizeStartRawX) / density).toInt()
+                val dy = ((event.rawY - resizeStartRawY) / density).toInt()
+                persistFrame(FloatingLogic.resized(from, dx, dy,
+                    screenWidthDp(), screenHeightDp(),
+                    floatingCardHeightDp()))
+                applyFloatingLayout()
+                contentFrame?.let { frame ->
+                    frame.layoutParams = frame.layoutParams.apply {
+                        height = dp(contentHeightDp())
+                    }
+                    frame.requestLayout()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                feedback(); refresh()
+            }
+            else -> return false
+        }
+        return true
     }
 
     private fun applyRootPadding(view: LinearLayout) {
@@ -601,7 +877,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
-        applyNavigationBarColor()
+        applyFloatingLayout()
+        applyWindowMode()
         // Re-showing for the same field does not re-run
         // onStartInputView, so a photo copied while the keyboard
         // was hidden was never re-checked and no chip appeared.
@@ -966,9 +1243,8 @@ class LinkaKeyboardService : InputMethodService() {
         extWords = try { ExtensionStore.dictionaryWords(this) }
             catch (e: Exception) { emptyList() }
         palette = Palette.of(prefs, this)
-        view.setBackgroundColor(palette.background)
-        (view.parent as? View)?.setBackgroundColor(palette.background)
-        applyNavigationBarColor()
+        applyFloatingLayout()
+        applyWindowMode()
         applyRootPadding(view)
         hideOverlay()
         // Never detach the autofill row: chip views are
@@ -1062,6 +1338,13 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun panelHeightDp(): Int {
+        val base = basePanelHeightDp()
+        return if (prefs.floatingMode)
+            FloatingLogic.scaledHeight(base, prefs.floatingScalePercent)
+        else base
+    }
+
+    private fun basePanelHeightDp(): Int {
         if (pcMode()) {
             // 6 rows, or 7 with the F1-F12 row. Keys are smaller than the
             // phone layouts so the full PC board fits portrait, and
@@ -1091,8 +1374,11 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun emojiPanelHeightDp(): Int {
         val saved = prefs.emojiPanelHeightDp
-        return if (saved <= 0) panelHeightDp()
+        val height = if (saved <= 0) panelHeightDp()
             else saved.coerceIn(emojiPanelMinDp(), emojiPanelMaxDp())
+        return if (prefs.floatingMode && saved > 0)
+            FloatingLogic.scaledHeight(height, prefs.floatingScalePercent)
+        else height
     }
 
     /** Height of the content frame for the currently shown panel. */
@@ -1217,6 +1503,7 @@ class LinkaKeyboardService : InputMethodService() {
                 dp(toolbarStripHeightDp())
             )
         }
+        if (prefs.floatingMode) container.addView(buildFloatingHandle())
         // While voice typing, every other toolbar item hides — the
         // waveform fills the whole toolbar width with Stop pinned at
         // the right over it (Gboard-style), so nothing else can be
@@ -1235,8 +1522,7 @@ class LinkaKeyboardService : InputMethodService() {
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val pinnedCount = mainRowIds.size
-        val screenDp = resources.displayMetrics.widthPixels /
-            resources.displayMetrics.density
+        val screenDp = keyboardWidthDp().toFloat()
         // Exact fit: root padding (5+5) + row padding (6+6) = 22dp,
         // each button also carries 1+1dp margins. The old formula
         // ignored the padding, so with 8 pinned tools the row
@@ -1457,6 +1743,11 @@ class LinkaKeyboardService : InputMethodService() {
             refresh()
         })
         items.add(OverflowItem(
+            Icon.FLOATING, "Floating keyboard on/off",
+            prefs.floatingMode) {
+            toggleFloating()
+        })
+        items.add(OverflowItem(
             Icon.COMPRESS_VERTICAL, "Keyboard height smaller", false) {
             prefs.keyHeightDp -= 4; refresh()
         })
@@ -1469,8 +1760,7 @@ class LinkaKeyboardService : InputMethodService() {
             requestHideSelf(0)
         })
 
-        val screenDp = (resources.displayMetrics.widthPixels /
-            resources.displayMetrics.density).toInt()
+        val screenDp = keyboardWidthDp()
         val columns = PanelMetrics.overflowColumns(
             items.size, screenDp, prefs.toolbarIconSizeDp)
         val cellH = PanelMetrics.overflowCellHeightDp(prefs.toolbarIconSizeDp)

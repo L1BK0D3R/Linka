@@ -19,7 +19,8 @@ enum class Icon {
     CHEVRON_LEFT, CHEVRON_RIGHT, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT,
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
-    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL
+    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL,
+    FLOATING, RESIZE
 }
 
 class IconView(
@@ -379,6 +380,19 @@ class IconView(
                 roundRect(c, 3f, 4.5f, 21f, 16.5f, 2f)
                 line(c, 12f, 16.5f, 12f, 20f)
                 line(c, 8f, 20.5f, 16f, 20.5f)
+            }
+            Icon.FLOATING -> {
+                // Floating window: card lifted off the docked bar.
+                roundRect(c, 5f, 3.5f, 19f, 15.5f, 2.4f)
+                line(c, 8.5f, 9.5f, 15.5f, 9.5f)
+                line(c, 3.5f, 20f, 20.5f, 20f)
+                path(c) { moveTo(9.5f, 18.2f); lineTo(12f, 16.4f); lineTo(14.5f, 18.2f) }
+            }
+            Icon.RESIZE -> {
+                // Diagonal resize grip.
+                path(c) { moveTo(20f, 4f); lineTo(4f, 20f) }
+                path(c) { moveTo(20f, 10f); lineTo(10f, 20f) }
+                path(c) { moveTo(20f, 16f); lineTo(16f, 20f) }
             }
             Icon.MAIL -> {
                 roundRect(c, 3f, 5.5f, 21f, 18.5f, 2f)

@@ -264,7 +264,7 @@ class SettingsActivity : Activity() {
                 "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
-                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
+                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size floating keyboard drag resize") { listOf(appearanceCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
                 "auto correct suggestions vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
             Page("Voice", Icon.MIC,
@@ -1318,6 +1318,15 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), 0, dp(16), dp(12))
             addView(body("Ctrl/Alt: tap to latch, again to lock, " +
                 "again for off."))
+        })
+        addView(dividerView())
+        addView(switchRow("Floating keyboard",
+            "Gboard-style: keyboard floats over the app — drag the " +
+                "handle on top to move it, drag the corner grip to " +
+                "resize, double-tap the handle to reset. Also on/off " +
+                "from ⋯ More on the keyboard.",
+            prefs.floatingMode) {
+            prefs.floatingMode = it
         })
     }
 

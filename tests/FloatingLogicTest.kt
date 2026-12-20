@@ -1,0 +1,129 @@
+package com.han.linka
+
+import java.io.File
+
+/**
+ * Plain-JVM tests for floating mode (v1.98): simulated drag and
+ * resize gestures, defaults, clamping (incl. rotation to a
+ * smaller screen), and wiring checks that the toggle exists in
+ * the ⋯ overflow, Settings, Prefs and the IME window handling
+ * (transparent full-screen window + touchable region, restored
+ * when docked). Run from the repo root:
+ *   kotlinc app/src/main/java/com/han/linka/FloatingLogic.kt \
+ *           tests/FloatingLogicTest.kt -include-runtime -d /tmp/t.jar
+ *   java -jar /tmp/t.jar
+ */
+private var failures = 0
+private var checks = 0
+
+private fun check(name: String, cond: Boolean) {
+    checks++
+    if (cond) println("PASS  $name")
+    else { failures++; println("FAIL  $name") }
+}
+
+fun main() {
+    // Han's phone-ish portrait screen, typical card height.
+    val sw = 393; val sh = 873; val cardH = 330
+
+    // 1. First time on: default width ~88%, centred, near bottom.
+    var f = FloatingLogic.resolve(sw, sh, cardH, 0, -1, -1, 100)
+    check("default width 88% of screen", f.widthDp == 345)
+    check("default x centred", f.xDp == (sw - f.widthDp) / 2)
+    check("default y rests near bottom", f.yDp == sh - cardH - 16)
+    check("default scale 100", f.scalePercent == 100)
+
+    // 2. Drag up/left moves the card by exactly the drag.
+    val start = f
+    f = FloatingLogic.moved(f, -20, -200, sw, sh, cardH)
+    check("drag left moves x", f.xDp == FloatingLogic.MARGIN_DP)
+    check("drag up moves y", f.yDp == start.yDp - 200)
+
+    // 3. Dragging past every edge clamps, card never leaves screen.
+    f = FloatingLogic.moved(f, -5000, -5000, sw, sh, cardH)
+    check("drag past top-left clamps",
+        f.xDp == FloatingLogic.MARGIN_DP && f.yDp == FloatingLogic.MARGIN_DP)
+    f = FloatingLogic.moved(f, 5000, 5000, sw, sh, cardH)
+    check("drag past bottom-right clamps",
+        f.xDp == sw - f.widthDp - FloatingLogic.MARGIN_DP &&
+            f.yDp == sh - cardH - FloatingLogic.MARGIN_DP)
+    check("card fully on screen after wild drags",
+        f.xDp + f.widthDp <= sw && f.yDp + cardH <= sh)
+
+    // 4. Resize grip: wider + taller keys; narrower + shorter.
+    val base = FloatingLogic.resolve(sw, sh, cardH, 300, 20, 400, 100)
+    var r = FloatingLogic.resized(base, 60, 40, sw, sh, cardH)
+    check("resize wider", r.widthDp == 360)
+    check("resize taller keys (+20%)", r.scalePercent == 120)
+    check("resize keeps x when it fits", r.xDp == 20)
+    r = FloatingLogic.resized(base, -1000, -1000, sw, sh, cardH)
+    check("resize min width", r.widthDp == FloatingLogic.MIN_WIDTH_DP)
+    check("resize min scale", r.scalePercent == FloatingLogic.MIN_SCALE)
+    r = FloatingLogic.resized(base, 1000, 1000, sw, sh, cardH)
+    check("resize max width = screen - margins",
+        r.widthDp == sw - FloatingLogic.MARGIN_DP * 2)
+    check("resize max scale", r.scalePercent == FloatingLogic.MAX_SCALE)
+    check("growing near right edge shifts card left, not off screen",
+        r.xDp + r.widthDp <= sw - FloatingLogic.MARGIN_DP + 1)
+
+    // 5. Saved frame round-trips; stale/oversized saves are clamped
+    //    (rotation, smaller screen, corrupt prefs).
+    f = FloatingLogic.resolve(sw, sh, cardH, 320, 30, 300, 110)
+    check("saved frame restored",
+        f == FloatingLogic.Frame(30, 300, 320, 110))
+    f = FloatingLogic.resolve(360, 640, cardH, 460, 300, 800, 999)
+    check("oversized save clamped to smaller screen",
+        f.widthDp <= 360 && f.xDp + f.widthDp <= 360 &&
+            f.yDp + cardH <= 640 && f.scalePercent == FloatingLogic.MAX_SCALE)
+    f = FloatingLogic.resolve(sw, sh, cardH, -5, -9, -9, 0)
+    check("negative/garbage prefs fall back to defaults",
+        f.widthDp == 345 && f.scalePercent == FloatingLogic.MIN_SCALE)
+
+    // 6. Landscape: wide short screen still fits.
+    f = FloatingLogic.resolve(873, 393, 300, 0, -1, -1, 100)
+    check("landscape default width capped",
+        f.widthDp == FloatingLogic.MAX_WIDTH_DP)
+    check("landscape card on screen",
+        f.xDp + f.widthDp <= 873 && f.yDp + 300 <= 393)
+
+    // 7. Scaled heights.
+    check("scale 100 = base", FloatingLogic.scaledHeight(300, 100) == 300)
+    check("scale 70 shrinks", FloatingLogic.scaledHeight(300, 70) == 210)
+    check("scale 130 grows", FloatingLogic.scaledHeight(300, 130) == 390)
+    check("scale clamped in height",
+        FloatingLogic.scaledHeight(300, 999) == 390)
+
+    // 8. Wiring: toggle reachable, window handling present.
+    val svc = File("app/src/main/java/com/han/linka/" +
+        "LinkaKeyboardService.kt").readText()
+    val prefs = File("app/src/main/java/com/han/linka/Prefs.kt").readText()
+    val settings = File("app/src/main/java/com/han/linka/" +
+        "SettingsActivity.kt").readText()
+    val icons = File("app/src/main/java/com/han/linka/Icons.kt").readText()
+    check("overflow has floating toggle",
+        svc.contains("\"Floating keyboard on/off\"") &&
+            svc.contains("toggleFloating()"))
+    check("drag handle + resize grip built",
+        svc.contains("buildFloatingHandle") &&
+            svc.contains("FloatingLogic.moved") &&
+            svc.contains("FloatingLogic.resized"))
+    check("floating window transparent + touchable region",
+        svc.contains("onComputeInsets") &&
+            svc.contains("TOUCHABLE_INSETS_REGION") &&
+            svc.contains("FLAG_NOT_TOUCH_MODAL"))
+    check("docked window restored",
+        svc.contains("WRAP_CONTENT") && svc.contains("Gravity.BOTTOM"))
+    check("prefs persist floating state",
+        prefs.contains("floatingMode") && prefs.contains("floatingWidthDp") &&
+            prefs.contains("floatingXDp") && prefs.contains("floatingScalePercent"))
+    check("settings toggle present",
+        settings.contains("\"Floating keyboard\"") &&
+            settings.contains("prefs.floatingMode"))
+    check("floating + resize icons drawn",
+        icons.contains("FLOATING") && icons.contains("RESIZE"))
+    check("version bumped", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"1.98\""))
+
+    println("\n$checks checks, $failures failures")
+    if (failures > 0) kotlin.system.exitProcess(1)
+}

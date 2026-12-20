@@ -113,8 +113,8 @@ fun main() {
             panel.contains("scrollTo(maxOf(0, chip.left - dp(12)), 0)"))
 
     // --- Version / docs ---
-    check("versionName 1.97", gradle.contains("versionName = \"1.97\""))
-    check("README version 1.97", readme.contains("Current version: **1.97**"))
+    check("versionName 1.98", gradle.contains("versionName = \"1.98\""))
+    check("README version 1.98", readme.contains("Current version: **1.98**"))
     check("README no Formal action",
         !readme.contains("Translate / Formal / Shorten"))
     check("README seamless nav note",

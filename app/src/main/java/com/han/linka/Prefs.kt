@@ -178,6 +178,25 @@ class Prefs(context: Context) {
     var lastPcEvent: String
         get() = sp.getString("pc_event", "") ?: ""
         set(v) = sp.edit().putString("pc_event", v).apply()
+    /** Gboard-style floating keyboard (v1.98): card floats over the
+     *  app, drag handle moves it, grip resizes. Position/size persist;
+     *  0/-1 = default (88% wide, centred, near the bottom). */
+    var floatingMode: Boolean
+        get() = sp.getBoolean("floating_mode", false)
+        set(v) = sp.edit().putBoolean("floating_mode", v).apply()
+    var floatingWidthDp: Int
+        get() = sp.getInt("floating_width_dp", 0)
+        set(v) = sp.edit().putInt("floating_width_dp", v.coerceAtLeast(0)).apply()
+    var floatingXDp: Int
+        get() = sp.getInt("floating_x_dp", -1)
+        set(v) = sp.edit().putInt("floating_x_dp", v).apply()
+    var floatingYDp: Int
+        get() = sp.getInt("floating_y_dp", -1)
+        set(v) = sp.edit().putInt("floating_y_dp", v).apply()
+    var floatingScalePercent: Int
+        get() = FloatingLogic.clampScale(sp.getInt("floating_scale", 100))
+        set(v) = sp.edit().putInt(
+            "floating_scale", FloatingLogic.clampScale(v)).apply()
     var pcFunctionRow: Boolean
         get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
 
