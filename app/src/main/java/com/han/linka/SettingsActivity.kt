@@ -1211,9 +1211,8 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(4))
             addView(rowLabel("Toolbar tools"))
             addView(body("Shown in the main toolbar row, in this order " +
-                "(max ${Prefs.MAX_TOOLBAR_TOOLS}). The rest stay in ⋯ More. " +
-                "PC layout is always on the toolbar: on shows the PC " +
-                "layout, off shows the normal keyboard."))
+                "(max ${Prefs.MAX_TOOLBAR_TOOLS}). The rest stay in ⋯ More, " +
+                "including PC layout until you pin it here."))
         })
         val toolLabels = linkedMapOf(
             "clipboard" to "Clipboard", "edit" to "Text editing",
@@ -1222,10 +1221,10 @@ class SettingsActivity : Activity() {
             "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
-            PcToggleLogic.TOOL_ID to "PC layout (on/off, always on toolbar)",
+            PcToggleLogic.TOOL_ID to "PC layout (on/off)",
             "settings" to "Settings")
-        // PC is always on the toolbar (v1.93): show the normalized
-        // row (PC included) so order/arrows match what renders.
+        // Exactly the pinned tools (v1.95): PC shows as unpinned
+        // unless Han pinned it, so he can pin/move it himself.
         val chosen = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         // Chosen first (in order), then the rest in catalog order.
@@ -1261,12 +1260,11 @@ class SettingsActivity : Activity() {
                     val tmp = list[index + 1]; list[index + 1] = list[index]
                     list[index] = tmp; prefs.toolbarTools = list
                 }
-                // PC switch is locked on: it always sits on the
-                // toolbar (on = PC layout, off = normal keyboard).
-                val isPc = id == PcToggleLogic.TOOL_ID
+                // Every tool, PC included, pins/unpins freely
+                // (v1.95); switch disabled only when row is full.
                 addView(m3Switch(index >= 0,
-                    !isPc && (index >= 0 ||
-                        chosen.size < Prefs.MAX_TOOLBAR_TOOLS)) { on ->
+                    index >= 0 ||
+                        chosen.size < Prefs.MAX_TOOLBAR_TOOLS) { on ->
                         val list = chosen.toMutableList()
                         if (on) { if (id !in list) list.add(id) }
                         else list.remove(id)
@@ -1301,7 +1299,7 @@ class SettingsActivity : Activity() {
         addView(dividerView())
         addView(switchRow("Computer (PC) layout",
             "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
-                "the PC button on the toolbar toggles it: on shows the " +
+                "the PC button (toolbar if pinned, else ⋯) toggles it: on shows the " +
                 "PC layout, off shows the normal keyboard and turns this off",
             prefs.pcLayoutEnabled) {
             prefs.pcLayoutEnabled = it

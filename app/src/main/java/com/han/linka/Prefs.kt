@@ -315,8 +315,10 @@ class Prefs(context: Context) {
             "clipboard", "edit", "ai", "voice", "saved", "translate",
             "password", "read", "sticker", "emoji", "duck",
             PcToggleLogic.TOOL_ID, "settings")
+        // PC is not pinned by default (v1.95): Han pins/moves it
+        // himself when he needs it; until then it lives in ⋯.
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
-            listOf("clipboard", "edit", "ai", "voice", PcToggleLogic.TOOL_ID)
+            listOf("clipboard", "edit", "ai", "voice")
         const val MAX_TOOLBAR_TOOLS = 8
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF2563EB.toInt(),

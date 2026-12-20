@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.94**
+- Package: `com.han.linka` · Current version: **1.95**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -27,14 +27,15 @@ inline password autofill, translate, and optional Gemini AI actions.
   (either aa key inserts tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ
   otherwise incl. medials; same for ော/ေါ; toggle in Settings → Typing).
 - **PC / computer** — full QWERTY in the globe cycle (EN → မြန်မာ → PC),
-  plus a **PC button always on the toolbar** (v1.91, always-visible
-  since v1.93): **on** (solid accent) shows the PC layout, **off**
+  plus a **PC on/off button** (v1.91; a normal pin-able toolbar
+  tool since v1.95 — in ⋯ until pinned in Settings): **on**
+  (solid accent) shows the PC layout, **off**
   shows the normal keyboard, one tap flips between them and turning
   off returns to the language in use before PC and removes the PC
   layout's active state entirely (v1.94: it leaves the globe cycle
-  and the Settings switch turns off; tapping on re-enables it). It counts within
-  the max-8 toolbar row, can be reordered in Settings → Appearance →
-  Toolbar tools, and cannot be unpinned or hidden in ⋯
+  and the Settings switch turns off; tapping on re-enables it). Pin,
+  unpin and reorder it like any tool in Settings → Appearance →
+  Toolbar tools (max-8 row); unpinned it lives in ⋯
   (logic in PcToggleLogic.kt, tested by tests/PcToggleLogicTest.kt):
   F1–F12, Tab, Caps Lock, sticky/locking Ctrl & Alt, Esc, arrows,
   Home/End/PgUp/PgDn, Del; function/Ctrl combos are sent as real
@@ -78,7 +79,7 @@ DuckDuckGo Email token from Settings → Duck email; token
 stored on-device only, tap address to insert or copy) · ⋯ More menu
 (Saved / Emoji / Translate / Password / Read / Sticker /
 Settings, then incognito / height modes; the PC on/off button is
-always on the main toolbar row). Toolbar and panel
+there too until pinned to the main row). Toolbar and panel
 actions are **icon-only** (drawn line icons, no text labels —
 incognito, height −/+, hide, PC, edit/copy/cut/paste,
 insert/copy/discard, …); names remain as accessibility

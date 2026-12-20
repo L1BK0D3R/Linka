@@ -1169,9 +1169,8 @@ class LinkaKeyboardService : InputMethodService() {
         // Up to 8 pinned tools + ⋯ must fit one row: shrink each
         // button slot when needed (44dp default, ~36dp at 8 tools
         // on a 360dp screen) instead of clipping the last tools.
-        // PC button is always on the main toolbar row (v1.93, Han:
-        // on = PC layout, off = normal keyboard) — never buried in
-        // ⋯, still within the max-8 row.
+        // Main row = exactly the pinned tools (v1.95): PC is a
+        // normal pin-able tool, in ⋯ until Han pins it himself.
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val pinnedCount = mainRowIds.size
@@ -1314,17 +1313,17 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("duck", "Duck email", Icon.MAIL, Panel.DUCK) {
             openDuckPanel()
         },
-        // PC layout on/off (Han, v1.91; always on the toolbar since
-        // v1.93): ON = PC board showing (solid accent), OFF = normal
-        // keyboard. Description names the state and the tap result.
+        // PC layout on/off (Han, v1.91; normal pin-able tool since
+        // v1.95, in ⋯ until pinned): ON = PC board showing (solid
+        // accent), OFF = normal keyboard. Description names state.
         ToolbarTool(PcToggleLogic.TOOL_ID,
             PcToggleLogic.buttonDescription(pcMode()), Icon.MONITOR, null,
             active = { pcMode() }) { togglePcLayout() },
         ToolbarTool("settings", "Settings", Icon.GEAR, null) { openSettings() })
 
     /** Active tool lives in overflow (not on the main row), so
-     *  the ⋯ button itself carries the highlight. PC is always on
-     *  the main row (v1.93), so its own button shows the state. */
+     *  the ⋯ button itself carries the highlight — including PC
+     *  on while unpinned (v1.95). */
     private fun overflowPanelActive(): Boolean {
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)

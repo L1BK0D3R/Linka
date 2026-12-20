@@ -6,13 +6,15 @@ package com.han.linka
  * so tests/PcToggleLogicTest.kt can simulate every toggle sequence
  * on the plain JVM before pushing.
  *
- * The PC button always sits on the main toolbar row (v1.93, Han:
- * "pc button on toolbar is on show pc layout and off [normal]"):
+ * The PC button is a normal pin-able toolbar tool (v1.95, Han:
+ * "pc layout on off ခလုတ်ကို pin မထားနဲ့ always ငါလိုမှရွေ့မယ်" —
+ * don't keep it always pinned, he'll move/pin it himself when he
+ * needs it): it sits on the main row only if pinned in Settings,
+ * otherwise it lives in the ⋯ overflow like every other tool.
  * ON (solid accent) = the PC board is showing, OFF (plain) = the
  * normal English/မြန်မာ keyboard is showing, one tap flips between
  * them, and turning it off returns to the language the user was on
- * before (English or မြန်မာ), not always English. It is never
- * hidden in the ⋯ overflow and cannot be unpinned in Settings.
+ * before (English or မြန်မာ), not always English.
  */
 object PcToggleLogic {
 
@@ -61,36 +63,26 @@ object PcToggleLogic {
 
     /**
      * Toolbar buttons that stay visible while typing (suggestions
-     * own the rest of the strip): Edit, ⋯, and now PC — the toggle
-     * must stay one tap away mid-word, and when pinned it is not in
-     * the ⋯ overflow to fall back on.
+     * own the rest of the strip): Edit, ⋯, and PC when pinned —
+     * the toggle stays one tap away mid-word; unpinned it is
+     * reachable via ⋯, which itself stays visible.
      */
     fun staysVisibleWhileTyping(toolId: String?): Boolean =
         toolId == "edit" || toolId == "more" || toolId == TOOL_ID
 
     /**
-     * Main toolbar row tool ids, in order, with the PC button
-     * guaranteed present (v1.93): a pinned PC keeps its chosen
-     * position; an unpinned PC is appended. The row still respects
-     * [maxTools] (Han's max-8 rule) — if 8 other tools were pinned,
-     * the last non-PC tool drops to the ⋯ overflow instead of the
-     * row growing to 9. Duplicates are removed.
+     * Main toolbar row tool ids, in order: exactly the tools the
+     * user pinned, nothing forced in (v1.95). PC is on the row
+     * only when pinned (at its chosen position); unpinned it is
+     * in the ⋯ overflow. Respects [maxTools] (max-8 rule) and
+     * removes duplicates.
      */
-    fun mainRowToolIds(pinned: List<String>, maxTools: Int): List<String> {
-        val max = maxTools.coerceAtLeast(1)
-        val ids = pinned.distinct().toMutableList()
-        if (TOOL_ID !in ids) ids.add(TOOL_ID)
-        while (ids.size > max) {
-            val drop = ids.indexOfLast { it != TOOL_ID }
-            if (drop < 0) break
-            ids.removeAt(drop)
-        }
-        return ids
-    }
+    fun mainRowToolIds(pinned: List<String>, maxTools: Int): List<String> =
+        pinned.distinct().take(maxTools.coerceAtLeast(0))
 
-    /** ⋯ overflow tool ids: every catalog tool not on the main row.
-     *  PC is on the main row by construction, so it never appears
-     *  here — exactly one PC button exists, on the toolbar. */
+    /** ⋯ overflow tool ids: every catalog tool not on the main
+     *  row — including PC when it isn't pinned. Exactly one PC
+     *  button exists, on the row or in ⋯, never both. */
     fun overflowToolIds(
         catalogIds: List<String>, mainRowIds: List<String>
     ): List<String> = catalogIds.filter { it !in mainRowIds }

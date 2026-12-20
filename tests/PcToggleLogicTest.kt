@@ -3,13 +3,13 @@ package com.han.linka
 import java.io.File
 
 /**
- * Plain-JVM tests for the toolbar PC-layout toggle (v1.91,
- * always on the toolbar since v1.93: on = PC layout showing,
+ * Plain-JVM tests for the toolbar PC-layout toggle (v1.91;
+ * normal pin-able tool since v1.95: on = PC layout showing,
  * off = normal keyboard). Simulates tap sequences from English /
  * မြန်မာ / PC (incl. the layout-disabled and restart states),
- * the always-on-toolbar row guarantee, and the wiring: the "pc"
- * id in Prefs' tool ids, the service catalog and the Settings
- * list, with no PC entry in the ⋯ overflow.
+ * the pin/unpin row rules, and the wiring: the "pc" id in
+ * Prefs' tool ids, the service catalog and the Settings list,
+ * with exactly one PC entry (row if pinned, else ⋯ overflow).
  * Run from the repo root:
  *   kotlinc app/src/main/java/com/han/linka/PcToggleLogic.kt \
  *           tests/PcToggleLogicTest.kt -include-runtime -d /tmp/t.jar
@@ -130,9 +130,10 @@ fun main() {
             service.contains("togglePcLayout()"))
     check("catalog PC tool highlights while pc on",
         service.contains("active = { pcMode() }"))
-    check("Settings list labels PC layout always on toolbar",
+    check("Settings list labels PC layout on/off (no always-on)",
         settings.contains(
-            "PcToggleLogic.TOOL_ID to \"PC layout (on/off, always on toolbar)\""))
+            "PcToggleLogic.TOOL_ID to \"PC layout (on/off)\"") &&
+            !settings.contains("always on toolbar"))
     check("no duplicate PC overflow mode tile",
         !service.contains("OverflowItem(Icon.MONITOR"))
     check("exactly one MONITOR toolbar entry",
@@ -166,49 +167,64 @@ fun main() {
     check("Settings shows last PC tap",
         settings.contains("Last PC button tap"))
 
-    // 11. v1.93 (Han: "pc button on toolbar is on show pc layout
-    //     and off [normal]"): the button is ALWAYS on the main
-    //     toolbar row — never only in ⋯ — within the max-8 row,
-    //     and its state description names on/off + tap result.
+    // 11. v1.95 (Han: "pc layout on off button
+    //     pin not always he'll move it" —
+    //     don't keep it always pinned, he'll move it himself):
+    //     PC is a normal pin-able tool. Unpinned -> not on the
+    //     row, in overflow overflow. Pinned -> chosen position kept.
     val catalog = listOf("clipboard", "edit", "ai", "voice", "saved",
         "translate", "password", "read", "sticker", "emoji", "duck",
         "pc", "settings")
-    // Default / typical pinned sets gain PC at the end.
-    check("empty pinned -> pc alone on toolbar",
-        PcToggleLogic.mainRowToolIds(emptyList(), 8) == listOf("pc"))
-    check("default pinned gains pc last",
+    check("empty pinned -> empty row, pc in overflow",
+        PcToggleLogic.mainRowToolIds(emptyList(), 8).isEmpty() &&
+            "pc" in PcToggleLogic.overflowToolIds(catalog, emptyList()))
+    check("default pinned has no pc forced in",
         PcToggleLogic.mainRowToolIds(
             listOf("clipboard", "edit", "ai", "voice"), 8) ==
-            listOf("clipboard", "edit", "ai", "voice", "pc"))
-    // Already pinned: chosen position is kept, no duplicate.
+            listOf("clipboard", "edit", "ai", "voice"))
+    check("unpinned pc lands in overflow",
+        "pc" in PcToggleLogic.overflowToolIds(catalog,
+            PcToggleLogic.mainRowToolIds(
+                listOf("clipboard", "edit", "ai", "voice"), 8)))
+    // Pinned by Han: chosen position kept, no duplicate, and
+    // then it is not in overflow.
     check("pinned pc keeps position",
         PcToggleLogic.mainRowToolIds(listOf("edit", "pc", "ai"), 8) ==
             listOf("edit", "pc", "ai"))
     check("duplicate pc deduped",
         PcToggleLogic.mainRowToolIds(listOf("pc", "pc", "edit"), 8) ==
             listOf("pc", "edit"))
-    // Max-8 rule: 8 others pinned -> last other drops to overflow,
-    // row stays 8 and PC is present.
+    check("pinned pc not in overflow",
+        "pc" !in PcToggleLogic.overflowToolIds(catalog,
+            PcToggleLogic.mainRowToolIds(listOf("edit", "pc"), 8)))
+    // Max-8 rule applies to everyone equally now: 8 others
+    // pinned -> row is those 8, PC stays in overflow (not
+    // forced in by dropping someone else).
     val eight = listOf("clipboard", "edit", "ai", "voice", "saved",
         "translate", "password", "read")
     val row8 = PcToggleLogic.mainRowToolIds(eight, 8)
-    check("8 others -> row still 8 with pc",
-        row8.size == 8 && "pc" in row8 && "read" !in row8)
-    check("dropped tool lands in overflow, pc never does",
+    check("8 others -> row is those 8, no pc forced",
+        row8 == eight && "pc" !in row8)
+    check("pc + dropped tools in overflow",
         PcToggleLogic.overflowToolIds(catalog, row8).let {
-            "read" in it && "pc" !in it })
-    // Every pinned subset of the catalog: PC on the row, size
-    // capped, overflow never contains PC, row+overflow = catalog.
+            "pc" in it && "saved" !in it })
+    check("9 pinned incl pc last -> capped at 8 in order",
+        PcToggleLogic.mainRowToolIds(eight + "pc", 8) == eight)
+    // Every pinned subset: row = pinned (deduped, capped),
+    // PC on row iff pinned within cap, exactly one PC total,
+    // row+overflow = catalog.
     var subsetsOk = true
     for (mask in 0 until (1 shl catalog.size)) {
         val pinned = catalog.filterIndexed { i, _ -> mask shr i and 1 == 1 }
         val row = PcToggleLogic.mainRowToolIds(pinned, 8)
         val over = PcToggleLogic.overflowToolIds(catalog, row)
-        if ("pc" !in row || row.size > 8 || "pc" in over ||
+        if (row != pinned.take(8) || row.size > 8 ||
+            ("pc" in row) != ("pc" in pinned.take(8)) ||
+            ("pc" in over) == ("pc" in row) ||
             (row + over).sorted() != catalog.sorted() ||
             row.distinct().size != row.size) subsetsOk = false
     }
-    check("all 8192 pinned subsets: pc on toolbar, max 8, no overflow pc",
+    check("all 8192 pinned subsets: pc only if pinned, max 8, one pc total",
         subsetsOk)
     // On/off semantics end to end: on shows pc, off normal, and
     // the button description matches the state.
@@ -239,25 +255,28 @@ fun main() {
     s.tapPc()
     check("off again disables again, back to my",
         s.language == "my" && !s.enabled && !s.pcOn)
-    // Wiring: service builds the row/overflow from the guarantee,
-    // PC renders solid-accent when on, Settings locks it on, and
-    // the default toolbar includes it.
+    // Wiring: service builds row/overflow from pinned tools,
+    // PC renders solid-accent when on, Settings switch is free
+    // (no lock), and the default toolbar does not pin it.
     for (needle in listOf(
         "PcToggleLogic.mainRowToolIds(",
         "PcToggleLogic.overflowToolIds(",
         "solidActive = tool.id == PcToggleLogic.TOOL_ID",
         "prefs.pcLayoutEnabled = PcToggleLogic.layoutEnabledAfter(next)",
         "active && solidActive -> rounded(palette.accent")) {
-        check("always-on-toolbar wiring: $needle", service.contains(needle))
+        check("pin-able wiring: $needle", service.contains(needle))
     }
-    check("Settings locks PC switch on",
-        settings.contains("val isPc = id == PcToggleLogic.TOOL_ID") &&
-            settings.contains("!isPc &&"))
-    check("Settings shows normalized row",
+    check("Settings PC switch not locked",
+        !settings.contains("val isPc") &&
+            !settings.contains("!isPc"))
+    check("Settings shows pinned row as-is",
         settings.contains("val chosen = PcToggleLogic.mainRowToolIds("))
-    check("default toolbar includes pc",
-        prefs.contains("PcToggleLogic.TOOL_ID)") &&
+    check("default toolbar does not pin pc",
+        prefs.contains("listOf(\"clipboard\", \"edit\", \"ai\", \"voice\")") &&
             prefs.contains("DEFAULT_TOOLBAR_TOOLS"))
+    check("no always-pinned wording left in service/settings",
+        !service.contains("always on the") &&
+            !settings.contains("always on the"))
 
     println()
     println("$checks checks, $failures failures")
