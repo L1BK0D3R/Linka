@@ -130,16 +130,17 @@ fun main() {
         svc.contains("buildFloatingHandle") &&
             svc.contains("FloatingLogic.moved") &&
             svc.contains("FloatingLogic.resized"))
-    check("floating window is one card-sized layer (no fullscreen)",
-        svc.contains("lp.width = dp(f.widthDp") &&
-            svc.contains("lp.x = dp(") &&
-            !svc.contains("TOUCHABLE_INSETS_REGION") &&
-            !svc.contains("FLAG_NOT_TOUCH_MODAL or"))
-    check("nav bar: decor insets + tappable + padding",
+    check("floating: transparent window, card by margins, touchable region",
+        svc.contains("TOUCHABLE_INSETS_REGION") &&
+            svc.contains("touchableRegion.set(") &&
+            svc.contains("leftMargin = dp(f.xDp)") &&
+            svc.contains("FLAG_NOT_TOUCH_MODAL") &&
+            !svc.contains("lp.width = dp(f.widthDp"))
+    check("nav bar: decor insets + tappable + padding, no inset loop",
         svc.contains("setDecorFitsSystemWindows(false)") &&
             svc.contains("tappableElement") &&
             svc.contains("dockedBottomPaddingDp") &&
-            svc.contains("requestApplyInsets"))
+            svc.contains("applyingWindowMode"))
     check("no overlay permission anywhere",
         !File("app/src/main/AndroidManifest.xml").readText()
             .contains("SYSTEM_ALERT_WINDOW") &&
@@ -155,7 +156,7 @@ fun main() {
     check("floating + resize icons drawn",
         icons.contains("FLOATING") && icons.contains("RESIZE"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"1.99\""))
+        .contains("versionName = \"2.00\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

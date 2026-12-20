@@ -477,8 +477,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun applyWrapperPadding() {
         val wrap = wrapper ?: return
         if (prefs.floatingMode) {
-            val sh = dp(FloatingLogic.SHADOW_DP)
-            wrap.setPadding(sh, sh, sh, sh)
+            wrap.setPadding(0, 0, 0, 0)
         } else {
             val insetDp = if (navBottomInsetPx >= 0)
                 (navBottomInsetPx / resources.displayMetrics.density).toInt()
@@ -536,7 +535,7 @@ class LinkaKeyboardService : InputMethodService() {
                     statusTopInsetPx = insets.systemWindowInsetTop
                 }
                 applyWrapperPadding()
-                if (prefs.floatingMode) {
+                if (prefs.floatingMode && !applyingWindowMode) {
                     // Re-clamp only if the card now overlaps a bar
                     // (guarded, so inset redispatch cannot loop).
                     val f = floatingFrame()
@@ -610,9 +609,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ---------------------------------------------------- floating mode
     /**
-     * Gboard-style floating keyboard (Han, v1.98; one-layer window
-     * v1.99). The IME window itself shrinks to the rounded card and
-     * is moved by window x/y (drag handle, resize grip, double-tap
+     * Gboard-style floating keyboard (Han, v1.98; fixed v2.00). One rounded card inside a transparent
+     * full-screen IME window, moved by margins (drag handle, resize grip, double-tap
      * resets), clamped between status and navigation bars. No
      * overlay/other permission is needed — it is the IME window.
      * onComputeInsets reports no obscured area, so the app behind
@@ -655,19 +653,27 @@ class LinkaKeyboardService : InputMethodService() {
         prefs.floatingScalePercent = f.scalePercent
     }
 
-    /** Card inside its window (floating) or full-width dock.
-     *  Floating is ONE layer like Gboard: the IME window itself is
-     *  exactly card-sized and moved by its window x/y — no
-     *  full-screen transparent window, no overlay permission. */
+    /** Floating card inside a full-screen transparent IME window.
+     *  v1.99 shrank the IME window itself to the card and moved it
+     *  by window x/y, but the system places TYPE_INPUT_METHOD
+     *  windows itself, so the visible card and the window's touch
+     *  frame disagreed and keys could not be tapped at all (Han).
+     *  The proven Gboard-style shape is one transparent window,
+     *  the single rounded card positioned by margins inside it,
+     *  and onComputeInsets reporting a touchable region exactly
+     *  over the card so touches outside reach the app. */
     private fun applyFloatingLayout() {
         val view = root ?: return
         if (prefs.floatingMode) {
+            val f = floatingFrame()
             wrapper?.setBackgroundColor(Color.TRANSPARENT)
             view.background = rounded(palette.background, 18, palette.outline)
             view.elevation = dp(10).toFloat()
             view.layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+                dp(f.widthDp), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START).apply {
+                leftMargin = dp(f.xDp); topMargin = dp(f.yDp)
+            }
         } else {
             wrapper?.setBackgroundColor(palette.background)
             view.setBackgroundColor(palette.background)
@@ -678,56 +684,62 @@ class LinkaKeyboardService : InputMethodService() {
         }
         applyWrapperPadding()
         view.requestLayout()
+        wrapper?.requestLayout()
         applyWindowMode()
     }
 
-    /** IME window shape: card-sized floating vs docked bottom.
-     *  Docked extends behind the nav bar (background fills it,
-     *  wrapper padding lifts the keys above it); floating window
-     *  is only the card, so touches outside reach the app. */
+    private var applyingWindowMode = false
+
+    /** IME window shape. Docked: full-width, wrap height, bottom.
+     *  Floating: full-screen transparent (card inside by margins,
+     *  touchable region over the card only). Never move/shrink the
+     *  IME window itself: the system owns its placement and a
+     *  card-sized window at x/y left the keys untappable (v1.99). */
     private fun applyWindowMode() {
+        if (applyingWindowMode) return
+        applyingWindowMode = true
         try {
             val win = window?.window ?: return
-            // Insets must reach our wrapper, not be consumed/padded
-            // by the decor (that left keys under the nav bar).
             if (Build.VERSION.SDK_INT >= 30)
                 win.setDecorFitsSystemWindows(false)
             val lp = win.attributes
             lp.flags = lp.flags or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             lp.flags = lp.flags and
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT
+            lp.x = 0; lp.y = 0
             if (prefs.floatingMode) {
-                val f = floatingFrame()
-                val sh = FloatingLogic.SHADOW_DP
                 win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                lp.width = dp(f.widthDp + sh * 2)
-                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+                lp.height = WindowManager.LayoutParams.MATCH_PARENT
                 lp.gravity = Gravity.TOP or Gravity.START
-                lp.x = dp((f.xDp - sh).coerceAtLeast(0))
-                lp.y = dp((f.yDp - sh).coerceAtLeast(0))
             } else {
-                lp.width = WindowManager.LayoutParams.MATCH_PARENT
                 lp.height = WindowManager.LayoutParams.WRAP_CONTENT
                 lp.gravity = Gravity.BOTTOM
-                lp.x = 0; lp.y = 0
                 win.setBackgroundDrawable(ColorDrawable(palette.background))
             }
             win.attributes = lp
             win.setLayout(lp.width, lp.height)
-            win.decorView.requestApplyInsets()
         } catch (e: Exception) { /* window shape is best-effort */ }
+        finally { applyingWindowMode = false }
         applyNavigationBarColor()
     }
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         if (!prefs.floatingMode) return
-        // Floating: app is not resized (nothing obscured); the
-        // window is only the card, so no touchable-region hack.
+        // Floating: app is not resized (nothing obscured) and only
+        // the card itself is touchable; touches outside it go to
+        // the app behind, exactly like Gboard floating.
         val full = resources.displayMetrics.heightPixels
         outInsets.contentTopInsets = full
         outInsets.visibleTopInsets = full
+        val f = floatingFrame()
+        val left = dp(f.xDp); val top = dp(f.yDp)
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(
+            left, top, left + dp(f.widthDp),
+            top + dp(floatingCardHeightDp()))
     }
 
     private fun toggleFloating() {

@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **1.99**
+- Package: `com.han.linka` · Current version: **2.00**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -14,13 +14,14 @@ inline password autofill, translate, and optional Gemini AI actions.
 
 ### Layouts & typing
 
-- **Floating mode** (v1.98, one-layer window v1.99) — Gboard-style:
+- **Floating mode** (v1.98, typing fixed v2.00) — Gboard-style:
   on/off from ⋯ More, Settings → Appearance, or the icon on the
   drag handle; drag the handle to move the card anywhere, drag
   the corner grip to resize (width + key height), double-tap the
   handle to reset. Position/size persist; touches outside the
-  card go to the app behind. The IME window itself is the card
-  (no overlay permission), clamped between the status and
+  card go to the app behind. One rounded card inside a
+  transparent IME window with a touchable region over the card
+  only (no overlay permission needed), clamped between the status and
   navigation bars; docked keys are padded above the nav bar
   (geometry in FloatingLogic.kt, tested by
   tests/FloatingLogicTest.kt).
