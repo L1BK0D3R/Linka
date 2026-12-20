@@ -3951,72 +3951,12 @@ class LinkaKeyboardService : InputMethodService() {
             })
             list.addView(row)
         }
-        // Floating backspace (GboardSamsung idea): delete without
-        // leaving the clipboard panel — tap deletes one, hold
-        // repeats with the usual acceleration. Floats over the
-        // list's bottom-right so entries stay full width.
-        val frame = FrameLayout(this).apply {
+        container.addView(ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        frame.addView(ScrollView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT)
             addView(list)
         })
-        frame.addView(floatingBackspace())
-        container.addView(frame)
         return container
-    }
-
-    /** Round floating Backspace for panels; hold to repeat-delete. */
-    private fun floatingBackspace(): View {
-        var repeating = false
-        var ticks = 0
-        val repeat = object : Runnable {
-            override fun run() {
-                if (!repeating) return
-                ticks++
-                if (ticks > 22) deleteWord() else deleteOne()
-                handler.postDelayed(this, when {
-                    ticks < 6 -> 65L
-                    ticks < 14 -> 45L
-                    ticks < 22 -> 32L
-                    else -> 90L
-                })
-            }
-        }
-        return IconView(this, Icon.BACKSPACE, palette.onAccent, 26f).apply {
-            contentDescription = "Backspace — hold to keep deleting"
-            background = rounded(palette.accent, 28)
-            elevation = dp(4).toFloat()
-            layoutParams = FrameLayout.LayoutParams(dp(56), dp(56),
-                Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(14), dp(14))
-            }
-            setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        view.isPressed = true
-                        pressEffect(view)
-                        feedback(ClickSound.Kind.BACKSPACE)
-                        deleteOne()
-                        repeating = true
-                        ticks = 0
-                        handler.postDelayed(repeat, 380L)
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        view.isPressed = false
-                        repeating = false
-                        handler.removeCallbacks(repeat)
-                        true
-                    }
-                    else -> true
-                }
-            }
-        }
     }
 
     /** Sampled thumbnail for a clipboard photo (cached, max ~112px). */
