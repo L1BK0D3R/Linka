@@ -1158,7 +1158,7 @@ class LinkaKeyboardService : InputMethodService() {
         // Recompute from the live typing state on every build: a
         // rebuild mid-word (shift, language, panel return) must not
         // resurrect the buttons while suggestions should own the strip.
-        toolbarToolsHidden = isTypingWord() || pastePhotoChipActive()
+        toolbarToolsHidden = isTypingToken() || pastePhotoChipActive()
         applyToolbarToolsVisibility()
         container.addView(row)
         // No divider: Gboard's strip blends straight into the keys.
@@ -1460,21 +1460,30 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /**
-     * Gboard behaviour: while a word is being typed on the normal
+     * Gboard behaviour: while a token is being typed on the normal
      * keyboard, toolbar buttons disappear and suggestions own the
-     * full strip; the moment the word ends (space, delete to empty,
-     * panel opened, login/PC field) the buttons come back.
+     * full strip; the moment the token ends (space, delete to
+     * empty, panel opened, login/PC field) the buttons come back.
+     * Numbers count exactly like text (Han, v1.90): the old gate
+     * used the letters-only currentWord(), so "123" / "၁၂၃" /
+     * "abc123" never hid the tools. Decision logic (incl. every
+     * gate) lives in TypingTokenLogic, unit-tested with simulated
+     * keystroke sequences.
      */
-    /** A word is being typed on the normal keyboard (any script). */
-    private fun isTypingWord(): Boolean =
-        panel == Panel.KEYBOARD && !pcMode() && !fieldLogin &&
-            !voiceActive && prefs.suggestions &&
-            !emojiSearchMode && langPickerSide == null &&
-            !gifSearchCapture && !emojiSearchCapture && !translateCapture &&
+    private fun isTypingToken(): Boolean =
+        TypingTokenLogic.toolsHidden(
+            before = textBeforeCursor(),
+            panelKeyboard = panel == Panel.KEYBOARD,
+            pcMode = pcMode(),
+            fieldLogin = fieldLogin,
+            voiceActive = voiceActive,
+            suggestionsEnabled = prefs.suggestions,
+            captureActive = emojiSearchMode || langPickerSide != null ||
+                gifSearchCapture || emojiSearchCapture || translateCapture,
             // A selection means the user is editing, not composing:
             // keep every tool visible (Edit/Copy/Cut one tap away).
-            currentInputConnection?.getSelectedText(0).isNullOrEmpty() &&
-            currentWord().isNotEmpty()
+            hasSelection =
+                !currentInputConnection?.getSelectedText(0).isNullOrEmpty())
 
     /** Paste-photo chip is up and needs strip room (tools yield).
      *  Not gated on the Quick Paste text preference (v1.85): Han
@@ -1490,7 +1499,7 @@ class LinkaKeyboardService : InputMethodService() {
         // With up to 8 pinned tools the suggestion strip shrinks to
         // ~0dp and the Paste photo chip was clipped invisible.
         // Like typing, tools (except Edit + ⋯) yield while it shows.
-        val typing = isTypingWord() || pastePhotoChipActive()
+        val typing = isTypingToken() || pastePhotoChipActive()
         if (typing && toolbarExpanded) {
             // Overflow rows would keep tools on screen mid-word.
             toolbarExpanded = false
@@ -2518,12 +2527,15 @@ class LinkaKeyboardService : InputMethodService() {
         }
         lastSpaceAt = now
         val word = currentWord()
+        // A token containing a digit ("123abc", amount, phone) is
+        // never shortcut-expanded, autocorrected or learned.
+        val wordAction = TypingTokenLogic.wordActionAllowed(before)
         // Personal shortcut expansion (case-sensitive). A shortcut
         // just reverted with Backspace is exempt once, so Space again
         // keeps the trigger as typed.
         val shortcutExemptNow = shortcutExempt == word && word.isNotEmpty()
         if (shortcutExemptNow) shortcutExempt = null
-        val expansion = if (word.isNotEmpty() && !incognito() &&
+        val expansion = if (wordAction && !incognito() &&
             !shortcutExemptNow) shortcuts.get(word) else null
         if (expansion != null) {
             ic.deleteSurroundingText(word.length, 0)
@@ -2540,7 +2552,7 @@ class LinkaKeyboardService : InputMethodService() {
         var typed = word
         val exempt = autocorrectExempt == word && word.isNotEmpty()
         if (exempt) autocorrectExempt = null
-        if (!exempt && prefs.autoCorrect && language == "en" && !fieldNoCorrect && word.isNotEmpty()) {
+        if (!exempt && prefs.autoCorrect && language == "en" && !fieldNoCorrect && wordAction) {
             val fixed = Dictionary.autoCorrect(word, recentWords.all(), extWords)
             if (fixed != null && fixed != word) {
                 ic.deleteSurroundingText(word.length, 0)
@@ -2552,7 +2564,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         // Learn word + bigram for next-word suggestions.
-        if (!incognito() && typed.length >= 2) {
+        if (!incognito() && wordAction && typed.length >= 2) {
             val prev = Regex("[A-Za-z']+|\\S+").findAll(
                 before.dropLast(word.length).trimEnd()).lastOrNull()?.value
             recentWords.learn(typed)
@@ -2979,23 +2991,23 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------------------ suggestions
-    private fun currentWord(): String {
-        val before = currentInputConnection
-            ?.getTextBeforeCursor(64, 0)?.toString() ?: return ""
-        // After ။ / ၊ the next word has not started yet.
-        if (before.trimEnd().endsWith("။") ||
-            before.trimEnd().endsWith("၊")) return ""
-        // Script-agnostic: letters + combining marks of ANY script.
-        // The old language-gated version returned "" when typing
-        // English on the Myanmar layout (or Myanmar on English),
-        // so suggestions never appeared and the toolbar buttons
-        // never hid while typing.
-        return Regex("[\\p{L}\\p{M}']+$").find(before)?.value ?: ""
-    }
+    private fun textBeforeCursor(): String =
+        currentInputConnection
+            ?.getTextBeforeCursor(64, 0)?.toString() ?: ""
+
+    /** Letters-only word at the cursor (dictionary/autocorrect/
+     *  learning). Script-agnostic, any layout — see
+     *  TypingTokenLogic for why digits are excluded here but
+     *  included in the toolbar typing state. */
+    private fun currentWord(): String =
+        TypingTokenLogic.currentWord(textBeforeCursor())
 
     private fun learnCurrentWord() {
         if (incognito()) return
-        val word = currentWord()
+        val before = textBeforeCursor()
+        // Never learn a number/mixed token as a word.
+        if (!TypingTokenLogic.wordActionAllowed(before)) return
+        val word = TypingTokenLogic.currentWord(before)
         if (word.length >= 2) recentWords.learn(word)
     }
 
@@ -3187,16 +3199,25 @@ class LinkaKeyboardService : InputMethodService() {
             })
         }
         val prefix = currentWord()
-        // Before typing (no word started): no suggestion text at
+        // Number/mixed token ("123", "၁၂၃", "12.5", "abc123"): no
+        // dictionary word is being typed, but the strip behaves
+        // exactly like text typing — the typed token itself in the
+        // verbatim centre slot, tools hidden (Han, v1.90).
+        val verbatim = TypingTokenLogic.verbatimToken(beforeText)
+        // Before typing (no token started): no suggestion text at
         // all — strip stays empty, tools only (Han, v1.62). No
         // recent-words or next-word predictions in the strip;
         // contextual chips above (Paste / calculator / undo fix)
-        // still show. Suggestions appear once a word is started.
-        if (prefix.isEmpty()) return
+        // still show. Suggestions appear once typing starts.
+        if (prefix.isEmpty() && verbatim == null) return
         val prefixMyanmar = prefix.any { it.code in 0x1000..0x109F }
-        val suggestions =
-            if (prefixMyanmar) Dictionary.suggestMyanmar(prefix, recentWords.all())
-            else Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
+        val suggestions = when {
+            verbatim != null -> listOf(verbatim)
+            prefixMyanmar ->
+                Dictionary.suggestMyanmar(prefix, recentWords.all())
+            else ->
+                Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
+        }
         // While typing with no dictionary match, show the typed word
         // itself (Gboard verbatim slot) instead of a blank strip —
         // the toolbar buttons are hidden in this state.
@@ -3209,7 +3230,8 @@ class LinkaKeyboardService : InputMethodService() {
         // correction, so what Space will do is never a surprise; tap
         // any slot to insert it (SwiftKey-style accept).
         val correction = if (prefs.autoCorrect && !prefixMyanmar &&
-            !fieldNoCorrect && prefix.isNotEmpty()) {
+            !fieldNoCorrect &&
+            TypingTokenLogic.wordActionAllowed(beforeText)) {
             Dictionary.autoCorrect(prefix, recentWords.all(), extWords)
         } else null
         val center = correction ?: effectiveSuggestions.firstOrNull()
@@ -3343,11 +3365,18 @@ class LinkaKeyboardService : InputMethodService() {
         val ic = currentInputConnection ?: return
         val prefix = currentWord()
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+        // Verbatim number/mixed token: replace the WHOLE token
+        // ("abc123"), not just the letters-only prefix (empty
+        // there) — otherwise tapping it would duplicate the token.
+        val token = TypingTokenLogic.currentToken(before)
+        val deleteLen = if (suggestion == token &&
+            token.length > prefix.length) token.length else prefix.length
         val prev = Regex("[A-Za-z']+|\\S+").findAll(
-            before.dropLast(prefix.length).trimEnd()).lastOrNull()?.value
-        if (prefix.isNotEmpty()) ic.deleteSurroundingText(prefix.length, 0)
+            before.dropLast(deleteLen).trimEnd()).lastOrNull()?.value
+        if (deleteLen > 0) ic.deleteSurroundingText(deleteLen, 0)
         ic.commitText("$suggestion ", 1)
-        if (!incognito()) {
+        // Numbers are never learned as words.
+        if (!incognito() && !TypingTokenLogic.containsDigit(suggestion)) {
             recentWords.learn(suggestion)
             // Learn the pair so next-word prediction adapts to Han.
             if (prev != null && prev != suggestion) bigrams.learn(prev, suggestion)
