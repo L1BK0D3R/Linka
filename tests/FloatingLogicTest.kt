@@ -211,7 +211,7 @@ fun main() {
             svc.contains("onConfigurationChanged") &&
             svc.contains("configuration.screenWidthDp"))
     check("audit: exact bounds, transient gesture, no config persist",
-        svc.contains("r.left, r.top, r.right, r.bottom") &&
+        svc.contains("r.getLocationInWindow(loc)") &&
             svc.contains("transientFrame") &&
             svc.contains("ACTION_POINTER_UP") &&
             svc.contains("pinchStartHeightDp") &&
@@ -385,8 +385,20 @@ fun main() {
             svc.contains("win.statusBarColor = Color.TRANSPARENT") &&
             svc.contains("logFloatingWindow()") &&
             svc.contains("TOUCHABLE_INSETS_REGION"))
+    // Stale touch region fix (v2.07): invalidate helper + call
+    // sites, measured window bounds + shadow, flags, region log.
+    check("touch region invalidation wiring",
+        svc.contains("private fun invalidateTouchRegion()") &&
+            svc.contains("\"requestIncomputeInsets\"") &&
+            svc.contains("copyFrom(win.attributes)") &&
+            svc.split("invalidateTouchRegion()").size - 1 >= 8 &&
+            svc.contains("getLocationInWindow(loc)") &&
+            svc.contains("FloatingLogic.SHADOW_DP") &&
+            svc.contains("FLAG_NOT_FOCUSABLE.inv()") &&
+            svc.contains("touchableRegion=") &&
+            svc.contains("contentTopInsets = full"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.06\""))
+        .contains("versionName = \"2.07\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

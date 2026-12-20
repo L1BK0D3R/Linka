@@ -684,6 +684,7 @@ class LinkaKeyboardService : InputMethodService() {
         transientFrame = null
         floatingGesture = FloatingLogic.GestureState.IDLE
         refresh()
+        invalidateTouchRegion()
     }
 
     /** Width the toolbar/panels must fit: card width while floating. */
@@ -795,6 +796,7 @@ class LinkaKeyboardService : InputMethodService() {
         applyWrapperPadding()
         view.requestLayout()
         positionFloatingGrips()
+        invalidateTouchRegion()
         // Window shape only changes on dock/undock (toggleFloating /
         // refresh / onWindowShown call applyWindowMode); doing it on
         // every drag MOVE relaid out the whole IME window.
@@ -829,6 +831,9 @@ class LinkaKeyboardService : InputMethodService() {
             // IME area; transparency + touchable region do the rest.
             lp.flags = lp.flags and
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
+            // Never NOT_FOCUSABLE: the IME itself must keep focus.
+            lp.flags = lp.flags and
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             lp.width = WindowManager.LayoutParams.MATCH_PARENT
             lp.x = 0; lp.y = 0
             if (prefs.floatingMode) {
@@ -881,6 +886,46 @@ class LinkaKeyboardService : InputMethodService() {
         } catch (e: Exception) { /* diagnostic only */ }
     }
 
+    private var touchRegionInvalidatePending = false
+    private var lastLoggedTouchRegion = ""
+
+    /**
+     * Tell the system the floating card moved/resized so it
+     * recomputes onComputeInsets: a stale touchable region blocks
+     * app touches where the card WAS and lets taps fall through
+     * where it IS (Han). Coalesced + posted so it runs after the
+     * layout pass that moves the card (measuring before layout
+     * would report the old bounds) and at most once per frame
+     * during drag/pinch MOVE storms.
+     * requestIncomputeInsets is not a public SDK API (absent from
+     * android-34), so call it reflectively on API 30+ where the
+     * framework provides it; otherwise (and on any failure) a
+     * no-op window-attribute update forces the relayout that
+     * makes the system recompute IME insets. API 26-29 always
+     * take the attribute path.
+     */
+    private fun invalidateTouchRegion() {
+        if (touchRegionInvalidatePending) return
+        val host = wrapper ?: root ?: return
+        touchRegionInvalidatePending = true
+        host.post {
+            touchRegionInvalidatePending = false
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        javaClass.getMethod("requestIncomputeInsets")
+                            .invoke(this)
+                        return@post
+                    } catch (e: Exception) { /* fall through */ }
+                }
+                val win = window?.window ?: return@post
+                win.attributes = WindowManager.LayoutParams().apply {
+                    copyFrom(win.attributes)
+                }
+            } catch (e: Exception) { /* best-effort */ }
+        }
+    }
+
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         if (!prefs.floatingMode) return
@@ -893,18 +938,39 @@ class LinkaKeyboardService : InputMethodService() {
         outInsets.contentTopInsets = full
         outInsets.visibleTopInsets = full
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        val pad = dp(FloatingLogic.SHADOW_DP)
+        val winW = wrapper?.width ?: 0
+        val winH = wrapper?.height ?: 0
         val r = root
+        val rect: IntArray
         if (r != null && r.width > 0 && r.height > 0) {
-            // Exact laid-out card bounds (handle included) — the
-            // estimated height could leave a dead strip or steal
-            // touches below the card when a panel changed height.
-            outInsets.touchableRegion.set(r.left, r.top, r.right, r.bottom)
+            // Actual measured card bounds in WINDOW coordinates
+            // (handle included) + shadow padding. r.left/top are
+            // parent-relative and went stale/wrong whenever the
+            // wrapper was offset; getLocationInWindow is exact.
+            val loc = IntArray(2)
+            r.getLocationInWindow(loc)
+            rect = intArrayOf(loc[0] - pad, loc[1] - pad,
+                loc[0] + r.width + pad, loc[1] + r.height + pad)
         } else {
+            // Not laid out yet: saved/transient frame fallback.
             val region = FloatingLogic.touchableRegionPx(
                 floatingFrame(), floatingCardHeightDp(),
                 resources.displayMetrics.density)
-            outInsets.touchableRegion.set(
-                region[0], region[1], region[2], region[3])
+            rect = intArrayOf(region[0] - pad, region[1] - pad,
+                region[2] + pad, region[3] + pad)
+        }
+        rect[0] = rect[0].coerceAtLeast(0)
+        rect[1] = rect[1].coerceAtLeast(0)
+        if (winW > 0) rect[2] = rect[2].coerceAtMost(winW)
+        if (winH > 0) rect[3] = rect[3].coerceAtMost(winH)
+        rect[2] = maxOf(rect[2], rect[0] + 1)
+        rect[3] = maxOf(rect[3], rect[1] + 1)
+        outInsets.touchableRegion.set(rect[0], rect[1], rect[2], rect[3])
+        val line = "touchableRegion=" + rect.contentToString()
+        if (line != lastLoggedTouchRegion) {
+            lastLoggedTouchRegion = line
+            Log.d("LinkaFloat", line)
         }
     }
 
@@ -976,6 +1042,7 @@ class LinkaKeyboardService : InputMethodService() {
                     view.translationY = 0f; view.scaleX = 1f
                     applyFloatingToggle()
                 }.start()
+            invalidateTouchRegion()
             return
         }
         applyFloatingToggle()
@@ -995,6 +1062,7 @@ class LinkaKeyboardService : InputMethodService() {
                     }.start()
             }
         }
+        invalidateTouchRegion()
     }
 
     private fun applyFloatingToggle() {
@@ -1074,6 +1142,7 @@ class LinkaKeyboardService : InputMethodService() {
                             FloatingLogic.GestureState.IDLE
                     }
                     pinchCancelled = false
+                    invalidateTouchRegion()
                 }
             })
     }
@@ -1148,6 +1217,7 @@ class LinkaKeyboardService : InputMethodService() {
                             floatingCardHeightDp(),
                             statusTopDp(), navBottomDp())
                         applyFloatingLayout()
+                        invalidateTouchRegion()
                     }
                     true
                 }
@@ -1216,7 +1286,9 @@ class LinkaKeyboardService : InputMethodService() {
                             feedback(); refresh()
                         } else lastTapMs = now
                     }
-                    moved = false; true
+                    moved = false
+                    invalidateTouchRegion()
+                    true
                 }
                 else -> false
             }
@@ -1318,6 +1390,7 @@ class LinkaKeyboardService : InputMethodService() {
                     anchorRight = left)
                 persistFrame(finalFrame)
                 feedback(); refresh()
+                invalidateTouchRegion()
             }
             MotionEvent.ACTION_CANCEL -> {
                 // Cancel never commits: restore pre-gesture frame,
