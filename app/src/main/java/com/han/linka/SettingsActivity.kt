@@ -264,7 +264,7 @@ class SettingsActivity : Activity() {
                 "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
-                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size floating keyboard drag resize") { listOf(appearanceCard()) },
+                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
                 "auto correct suggestions vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
             Page("Voice", Icon.MIC,
@@ -1319,16 +1319,6 @@ class SettingsActivity : Activity() {
             addView(body("Ctrl/Alt: tap to latch, again to lock, " +
                 "again for off."))
         })
-        addView(dividerView())
-        addView(switchRow("Floating keyboard",
-            "Gboard-style: keyboard floats over the app — drag the " +
-                "handle on top to move it, drag the corner grip to " +
-                "resize, double-tap the handle to reset. Also on/off " +
-                "from ⋯ More on the keyboard. No extra permission " +
-                "needed — it floats in the keyboard window itself.",
-            prefs.floatingMode) {
-            prefs.floatingMode = it
-        })
     }
 
     private fun typingCard(): View = cardView {
@@ -1571,24 +1561,6 @@ class SettingsActivity : Activity() {
                 setTextColor(primary)
                 setPadding(dp(12), dp(8), 0, dp(8))
                 if (!photosOk) setOnClickListener { requestPhotos() }
-            })
-        })
-        addView(dividerView())
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            addView(LinearLayout(this@SettingsActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                addView(rowLabel("Floating keyboard"))
-                addView(body("No permission needed — it floats " +
-                    "inside the keyboard window, not over other apps."))
-            })
-            addView(TextView(this@SettingsActivity).apply {
-                text = "Done"; textSize = 14f; setTextColor(primary)
-                setPadding(dp(12), dp(8), 0, dp(8))
             })
         })
         addView(dividerView())
