@@ -115,6 +115,33 @@ object FloatingLogic {
         )
     }
 
+    /**
+     * Pinch-to-zoom on the drag handle (v2.01): [factor] is the
+     * cumulative scale since the pinch began, applied to BOTH card
+     * width and key-height scale so aspect ratio is maintained.
+     * The card centre stays anchored (clamped to the safe area),
+     * so zooming never pushes it off screen or under a system bar.
+     */
+    fun pinched(
+        frame: Frame, factor: Float,
+        screenWidthDp: Int, screenHeightDp: Int, cardHeightDp: Int,
+        safeTopDp: Int = 0, safeBottomDp: Int = 0
+    ): Frame {
+        val f = factor.coerceIn(0.5f, 2f)
+        val width = clampWidth((frame.widthDp * f).toInt(), screenWidthDp)
+        val scale = clampScale(
+            (frame.scalePercent * f).toInt().coerceAtLeast(1))
+        val newHeight = cardHeightDp * scale /
+            frame.scalePercent.coerceAtLeast(1)
+        val centreX = frame.xDp + frame.widthDp / 2
+        val centreY = frame.yDp + cardHeightDp / 2
+        return Frame(
+            xDp = clampX(centreX - width / 2, width, screenWidthDp),
+            yDp = clampY(centreY - newHeight / 2, newHeight,
+                screenHeightDp, safeTopDp, safeBottomDp),
+            widthDp = width, scalePercent = scale)
+    }
+
     /** Panel/key height under the floating scale. */
     fun scaledHeight(baseHeightDp: Int, scalePercent: Int): Int =
         (baseHeightDp * clampScale(scalePercent) / 100f).toInt()

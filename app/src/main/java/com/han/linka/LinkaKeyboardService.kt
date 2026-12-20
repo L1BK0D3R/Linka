@@ -34,7 +34,10 @@ import android.view.inputmethod.InputContentInfo
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
+import android.content.res.Configuration
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -618,13 +621,25 @@ class LinkaKeyboardService : InputMethodService() {
      * On/off: ⋯ overflow tile, Settings -> Appearance, or the
      * floating icon on the drag handle itself.
      */
+    // Configuration dims track rotation AND multi-window (the IME
+    // window size), unlike raw display metrics (v2.01).
     private fun screenWidthDp(): Int =
-        (resources.displayMetrics.widthPixels /
-            resources.displayMetrics.density).toInt()
+        resources.configuration.screenWidthDp.takeIf { it > 0 }
+            ?: (resources.displayMetrics.widthPixels /
+                resources.displayMetrics.density).toInt()
 
     private fun screenHeightDp(): Int =
-        (resources.displayMetrics.heightPixels /
-            resources.displayMetrics.density).toInt()
+        resources.configuration.screenHeightDp.takeIf { it > 0 }
+            ?: (resources.displayMetrics.heightPixels /
+                resources.displayMetrics.density).toInt()
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Rotation / multi-window resize: re-clamp the saved frame
+        // into the new bounds and rebuild at the new size.
+        if (prefs.floatingMode) persistFrame(floatingFrame())
+        refresh()
+    }
 
     /** Width the toolbar/panels must fit: card width while floating. */
     private fun keyboardWidthDp(): Int = if (!prefs.floatingMode)
@@ -748,9 +763,20 @@ class LinkaKeyboardService : InputMethodService() {
         hideOverlay()
         if (prefs.floatingMode) persistFrame(floatingFrame())
         refresh()
+        // Smooth dock/undock transition (v2.01): card settles in
+        // from slightly small/offset instead of snapping.
+        root?.apply {
+            animate().cancel()
+            alpha = 0.6f; scaleX = 0.96f; scaleY = 0.96f
+            translationY = dp(if (prefs.floatingMode) 18 else -12)
+                .toFloat()
+            animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .translationY(0f).setDuration(220)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
         Toast.makeText(this,
             if (prefs.floatingMode)
-                "Floating keyboard on — drag handle to move"
+                "Floating keyboard on — drag handle, pinch to resize"
             else "Floating keyboard off",
             Toast.LENGTH_SHORT).show()
     }
@@ -765,8 +791,8 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(FloatingLogic.HANDLE_DP))
-            contentDescription =
-                "Drag to move floating keyboard. Double tap to reset."
+            contentDescription = "Drag to move floating keyboard. " +
+                "Pinch to resize. Double tap to reset."
             addView(View(this@LinkaKeyboardService).apply {
                 background = rounded(palette.mutedText, 3)
                 layoutParams = FrameLayout.LayoutParams(dp(48), dp(5)).apply {
@@ -794,7 +820,42 @@ class LinkaKeyboardService : InputMethodService() {
         var startRawX = 0f; var startRawY = 0f
         var startFrame: FloatingLogic.Frame? = null
         var moved = false; var lastTapMs = 0L
+        // Pinch-to-zoom on the handle (v2.01): two fingers scale
+        // width + key height together, centre anchored. Pinch is
+        // on the handle only so it can never fight key typing.
+        var pinchStart: FloatingLogic.Frame? = null
+        var pinchFactor = 1f
+        val pinch = ScaleGestureDetector(this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(
+                    d: ScaleGestureDetector): Boolean {
+                    pinchStart = floatingFrame(); pinchFactor = 1f
+                    moved = true; return true
+                }
+                override fun onScale(d: ScaleGestureDetector): Boolean {
+                    val from = pinchStart ?: return false
+                    pinchFactor *= d.scaleFactor
+                    persistFrame(FloatingLogic.pinched(from, pinchFactor,
+                        screenWidthDp(), screenHeightDp(),
+                        floatingCardHeightDp(),
+                        statusTopDp(), navBottomDp()))
+                    applyFloatingLayout()
+                    contentFrame?.let { frame ->
+                        frame.layoutParams = frame.layoutParams.apply {
+                            height = dp(contentHeightDp())
+                        }
+                        frame.requestLayout()
+                    }
+                    return true
+                }
+                override fun onScaleEnd(d: ScaleGestureDetector) {
+                    pinchStart = null; feedback(); refresh()
+                }
+            })
         bar.setOnTouchListener { _, event ->
+            pinch.onTouchEvent(event)
+            if (event.pointerCount > 1 || pinch.isInProgress)
+                return@setOnTouchListener true
             val density = resources.displayMetrics.density
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

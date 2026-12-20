@@ -116,6 +116,28 @@ fun main() {
     check("docked padding zero-safe",
         FloatingLogic.dockedBottomPaddingDp(0, 0) == 0)
 
+    // 7c. Pinch-to-zoom (v2.01): aspect kept, centre anchored.
+    val pinchBase = FloatingLogic.resolve(sw, sh, cardH, 300, 46, 300, 100)
+    var p = FloatingLogic.pinched(pinchBase, 1.2f, sw, sh, cardH)
+    check("pinch out widens 20%", p.widthDp == 360)
+    check("pinch out scales keys 20%", p.scalePercent == 120)
+    check("pinch keeps centre x",
+        p.xDp + p.widthDp / 2 == pinchBase.xDp + pinchBase.widthDp / 2)
+    p = FloatingLogic.pinched(pinchBase, 0.5f, sw, sh, cardH)
+    check("pinch in min width", p.widthDp == FloatingLogic.MIN_WIDTH_DP)
+    check("pinch in min scale", p.scalePercent == FloatingLogic.MIN_SCALE)
+    p = FloatingLogic.pinched(pinchBase, 10f, sw, sh, cardH)
+    check("wild pinch clamped on screen",
+        p.widthDp <= sw - 8 && p.xDp >= FloatingLogic.MARGIN_DP &&
+            p.scalePercent == FloatingLogic.MAX_SCALE)
+    p = FloatingLogic.pinched(
+        FloatingLogic.resolve(sw, sh, cardH, 300, 46, 500, 100, status, nav),
+        1.3f, sw, sh, cardH, status, nav)
+    check("pinch near bottom stays above nav bar",
+        p.yDp + cardH * p.scalePercent / 100 <= sh - nav)
+    check("pinch factor 1 is identity-ish",
+        FloatingLogic.pinched(pinchBase, 1f, sw, sh, cardH) == pinchBase)
+
     // 8. Wiring: toggle reachable, window handling present.
     val svc = File("app/src/main/java/com/han/linka/" +
         "LinkaKeyboardService.kt").readText()
@@ -155,8 +177,14 @@ fun main() {
             settings.contains("prefs.floatingMode"))
     check("floating + resize icons drawn",
         icons.contains("FLOATING") && icons.contains("RESIZE"))
+    check("pinch + dock animation + rotation wired",
+        svc.contains("ScaleGestureDetector") &&
+            svc.contains("FloatingLogic.pinched") &&
+            svc.contains("DecelerateInterpolator") &&
+            svc.contains("onConfigurationChanged") &&
+            svc.contains("configuration.screenWidthDp"))
     check("version bumped", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.00\""))
+        .contains("versionName = \"2.01\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
