@@ -7,6 +7,31 @@ package com.han.linka
  */
 object Dictionary {
 
+    /** Imported SCOWL word index, installed async at startup. */
+    @Volatile private var index: SortedWordIndex? = null
+    val importedSize: Int get() = index?.size ?: 0
+    fun installEnglish(words: List<String>) { index = SortedWordIndex(words) }
+    // Everyday words the frequency-ordered built-in list lacks
+    // (mostly inflections); they outrank generic imported matches.
+    private val commonBoost: Set<String> = (
+        "help hello thank thanks please good morning night today " +
+        "helpful helpless goodness happiness kindness friendly lovely " +
+        "quickly slowly carefully really already always never often " +
+        "sometimes together alone ready sorry busy free happy " +
+        "working talking calling typing meeting cleaning cooking " +
+        "washing shopping travelling traveling learning teaching " +
+        "reading writing speaking listening watching waiting " +
+        "morning evening afternoon tonight tomorrow yesterday " +
+        "birthday holiday weekend weather raining sunny cloudy " +
+        "hungry thirsty tired sleepy beautiful wonderful amazing " +
+        "important different difficult easy simple problem question " +
+        "answer message phone computer keyboard language english " +
+        "myanmar hotel guest room towel breakfast dinner lunch"
+        ).split(" ").toSet()
+
+    fun isKnownEnglish(word: String): Boolean =
+        word.lowercase() in words || index?.contains(word.lowercase()) == true
+
     private val words: List<String> = (
         "the of and a to in is you that it he was for on are as with his they " +
         "at be this have from or one had by word but not what all were we when " +
@@ -63,6 +88,15 @@ object Dictionary {
             if (w.startsWith(lower) && w != lower) out.add(matchCase(prefix, w))
             if (out.size >= limit) break
         }
+        // Imported dictionary (SCOWL): exact-prefix, shortest first.
+        if (out.size < limit) {
+            val imported = index?.prefix(lower, 400) ?: emptyList()
+            imported.sortedWith(compareBy(
+                { if (it in commonBoost) 0 else 1 }, { it.length }, { it }))
+                .forEach {
+                    if (out.size < limit) out.add(matchCase(prefix, it))
+                }
+        }
         if (out.size < limit) out.addAll(corrections(prefix, limit - out.size))
         return out.toList()
     }
@@ -94,7 +128,11 @@ object Dictionary {
         "do" to listOf("you", "we", "it"), "have" to listOf("a", "to", "you", "the"),
         "my" to listOf("name", "friend", "family", "phone"), "your" to listOf("name", "phone", "message"),
         "very" to listOf("much", "good", "happy"), "so" to listOf("much", "sorry", "happy"),
-        "a" to listOf("lot", "little", "good", "few"), "be" to listOf("there", "careful", "happy")
+        "a" to listOf("lot", "little", "good", "few"), "be" to listOf("there", "careful", "happy"),
+        "am" to listOf("fine", "busy", "working", "here", "sorry", "ready"),
+        "going" to listOf("to", "home", "out"), "need" to listOf("to", "help", "you"),
+        "want" to listOf("to", "you"), "happy" to listOf("birthday", "to", "new"),
+        "sorry" to listOf("for", "about"), "welcome" to listOf("to", "back")
     )
 
     fun nextWord(prev: String, learned: List<String>): List<String> {
@@ -129,19 +167,30 @@ object Dictionary {
     fun autoCorrect(word: String, recent: List<String>,
                     extra: List<String> = emptyList()): String? {
         val lower = word.lowercase()
-        if (lower in words || recent.any { it.equals(word, true) } ||
+        if (lower in words || index?.contains(lower) == true ||
+            recent.any { it.equals(word, true) } ||
             extra.any { it.equals(word, true) }) return null
         typoFixes[lower]?.let { return matchCase(word, it) }
         if (lower.length < 4) return null
-        val near = words.filter { editDistance(lower, it) == 1 }
-        return if (near.size == 1) matchCase(word, near[0]) else null
+        val pool = words + (index?.correctionCandidates(lower) ?: emptyList())
+        val near = pool.distinct().filter { editDistance(lower, it) == 1 }
+        // Built-in (frequency-ordered) candidate wins ties; only a
+        // unique imported candidate autocorrects on Space.
+        val builtin = near.filter { it in words }
+        return when {
+            builtin.size == 1 -> matchCase(word, builtin[0])
+            builtin.isEmpty() && near.size == 1 -> matchCase(word, near[0])
+            else -> null
+        }
     }
 
     /** Spelling corrections (edit distance 1-2) for a mistyped word. */
     fun corrections(word: String, limit: Int = 3): List<String> {
         val lower = word.lowercase()
-        if (lower.length < 3 || lower in words) return emptyList()
-        return words
+        if (lower.length < 3 || lower in words ||
+            index?.contains(lower) == true) return emptyList()
+        val pool = words + (index?.correctionCandidates(lower) ?: emptyList())
+        return pool.distinct()
             .map { it to editDistance(lower, it) }
             .filter { it.second in 1..2 }
             .sortedBy { it.second }

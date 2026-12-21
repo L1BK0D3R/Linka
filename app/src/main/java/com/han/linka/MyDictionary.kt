@@ -19,6 +19,12 @@ package com.han.linka
  */
 object MyDictionary {
 
+    /** Imported Myanmar word index (myanmar-words MIT + MOW CC-BY),
+     *  installed async at startup; authored forms always rank first. */
+    @Volatile private var index: SortedWordIndex? = null
+    val importedSize: Int get() = index?.size ?: 0
+    fun install(words: List<String>) { index = SortedWordIndex(words) }
+
     // ------------------------------------------------------------- words
     // Frequency-ordered common words and set phrases (no spaces inside,
     // matching how Myanmar is typed). Grouped loosely by topic.
@@ -239,6 +245,12 @@ object MyDictionary {
             .filter { it.startsWith(prefix) && it != prefix }
             .sortedBy { it.length }
             .forEach { if (out.size < limit) out.add(it) }
+        // 1b) Imported dictionary prefix completion.
+        if (out.size < limit) {
+            index?.prefix(prefix, limit)?.forEach {
+                if (out.size < limit) out.add(it)
+            }
+        }
         // 2) Segmentation: known head + completable tail.
         if (out.size < limit && prefix.length >= 3) {
             var split = prefix.length - 1
@@ -267,7 +279,7 @@ object MyDictionary {
     }
 
     private fun isKnown(word: String): Boolean =
-        bucket(word).any { it == word }
+        bucket(word).any { it == word } || index?.contains(word) == true
 
     private val commonStarters = listOf(
         "မင်္ဂလာပါ", "ကျေးဇူး", "ဟုတ်ကဲ့", "ဒီနေ့", "အခု", "နောက်မှ"

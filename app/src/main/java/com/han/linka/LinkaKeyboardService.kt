@@ -356,6 +356,7 @@ class LinkaKeyboardService : InputMethodService() {
         emojiRecents = EmojiRecents(this)
         shortcuts = ShortcutStore(this)
         language = prefs.language
+        DictionaryAssets.loadAsync(this)
         val cm = getSystemService(ClipboardManager::class.java)
         cm?.addPrimaryClipChangedListener(clipboardListener)
         try {

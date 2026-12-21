@@ -1,0 +1,89 @@
+import com.han.linka.Dictionary
+import com.han.linka.LanguageDetection
+import com.han.linka.MyDictionary
+import com.han.linka.SortedWordIndex
+import java.io.File
+
+// Bilingual dictionary engine tests. Loads the real bundled assets
+// (run from repo root by tests/run-tests.sh).
+var failures = 0
+var checks = 0
+fun check(name: String, cond: Boolean) {
+    checks++
+    if (!cond) { failures++; println("FAIL: $name") }
+}
+
+fun main() {
+    val en = File("app/src/main/assets/dict/en.txt").readLines()
+    val my = File("app/src/main/assets/dict/my.txt").readLines()
+    check("en asset sorted+deduped", en == en.distinct().sorted())
+    check("my asset sorted+deduped", my == my.distinct().sorted())
+    check("en size >30k", en.size > 30_000)
+    check("my size >20k", my.size > 20_000)
+    Dictionary.installEnglish(en)
+    MyDictionary.install(my)
+    check("imported sizes", Dictionary.importedSize == en.size &&
+        MyDictionary.importedSize == my.size)
+
+    // English completion + ranking (learned first, then built-in).
+    val hel = Dictionary.suggest("hel", emptyList()); println("hel=$hel")
+    check("hel -> hello/help/helpful", hel.containsAll(
+        listOf("hello", "help", "helpful")))
+    check("learned wins", Dictionary.suggest("hel", listOf("heliumx"))
+        .first() == "heliumx")
+    check("capitalization preserved",
+        Dictionary.suggest("Hel", emptyList()).first() == "Hello")
+    check("no self-repeat", "hello" !in Dictionary.suggest("hello", emptyList()))
+    check("GB+US variants", Dictionary.isKnownEnglish("organise") &&
+        Dictionary.isKnownEnglish("organize"))
+    check("contraction known", Dictionary.isKnownEnglish("don't"))
+
+    // Correction: conservative, valid words never corrected.
+    check("thak correction offered",
+        "thank" in Dictionary.corrections("thak"))
+    check("valid word not corrected",
+        Dictionary.autoCorrect("hello", emptyList()) == null &&
+        Dictionary.autoCorrect("organise", emptyList()) == null)
+    check("known typo autocorrects",
+        Dictionary.autoCorrect("teh", emptyList()) == "the")
+
+    // Context next-word.
+    check("i am context", Dictionary.nextWord("am", emptyList())
+        .contains("fine"))
+    check("thank context", Dictionary.nextWord("thank", emptyList())
+        .first() == "you")
+
+    // Myanmar completion from authored + imported.
+    check("myanmar greeting completion",
+        MyDictionary.suggest("မင်္ဂလာ", emptyList()).any { it.startsWith("မင်္ဂလာ") })
+    check("myanmar thanks completion",
+        MyDictionary.suggest("ကျေးဇူး", emptyList()).isNotEmpty())
+    check("myanmar phrase completion",
+        MyDictionary.suggest("နေကောင်း", emptyList()).isNotEmpty())
+    check("myanmar next-word",
+        MyDictionary.nextWord("ကျေးဇူး", emptyList()).isNotEmpty())
+    check("myanmar no self-repeat",
+        "ကျေးဇူး" !in MyDictionary.suggest("ကျေးဇူး", emptyList()))
+
+    // Mixed/neutral safety via detector (engine never autocorrects).
+    check("mixed detected", LanguageDetection.detect("helloမင်္ဂလာ").script ==
+        LanguageDetection.Script.MIXED)
+    check("mixed not learnable",
+        !LanguageDetection.detect("ABCက").isLearnable)
+    check("digits neutral", LanguageDetection.detect("123abc").script !=
+        LanguageDetection.Script.MYANMAR)
+
+    // Index mechanics + lookup speed (no full scans).
+    val idx = SortedWordIndex(listOf("banana", "band", "apple", "band"))
+    check("index dedupe+prefix", idx.size == 3 &&
+        idx.prefix("ban", 5) == listOf("band", "banana"))
+    val t0 = System.nanoTime()
+    repeat(1000) { Dictionary.suggest("hel", emptyList())
+        MyDictionary.suggest("ကျေး", emptyList()) }
+    val ms = (System.nanoTime() - t0) / 1_000_000
+    println("2000 lookups: ${ms}ms")
+    check("lookup fast (<2s/2000)", ms < 2000)
+
+    println("DictionaryTest: ${checks - failures}/$checks passed")
+    if (failures > 0) kotlin.system.exitProcess(1)
+}
