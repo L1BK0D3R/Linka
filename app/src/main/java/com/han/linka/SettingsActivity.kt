@@ -2661,10 +2661,20 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
             else prefs.labelSizeEn) / 100f
         var y = dp(8f)
         for (row in rows) {
-            val keyW = (width - pad * 2 - gap * (row.size - 1)) / row.size
+            // Bottom alphabet row uses the real Shift/Backspace
+            // weights so the preview matches the keyboard.
+            val specialWeight = if (previewMyanmar)
+                BottomRowLogic.MYANMAR_SPECIAL_WEIGHT
+            else BottomRowLogic.ENGLISH_SPECIAL_WEIGHT
+            val weights = row.map {
+                if (it == "⇧" || it == "⌫") specialWeight else 1f
+            }
+            val unitW = (width - pad * 2 - gap * (row.size - 1)) /
+                weights.sum()
             var x = pad
-            if (row.size == 9) x += keyW / 2
-            for (label in row) {
+            if (row.size == 9 && "⇧" !in row) x += unitW / 2
+            for ((index, label) in row.withIndex()) {
+                val keyW = unitW * weights[index]
                 val special = label == "⇧" || label == "⌫"
                 paint.color = if (special) palette.specialKeyBackground
                     else palette.keyBackground

@@ -1107,7 +1107,8 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun applyRootPadding(view: LinearLayout) {
-        view.setPadding(dp(5), dp(3), dp(5), dp(7))
+        view.setPadding(dp(BottomRowLogic.ROOT_SIDE_PAD_DP), dp(3),
+            dp(BottomRowLogic.ROOT_SIDE_PAD_DP), dp(7))
     }
 
     private fun incognito(): Boolean = incognitoSession || fieldIncognito

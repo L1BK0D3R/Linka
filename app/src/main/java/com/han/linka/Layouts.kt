@@ -59,9 +59,9 @@ object Layouts {
         val homeSec = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")")
         rows += letters("asdfghjkl").mapIndexed { i, k -> k.copy(secondary = homeSec[i]) }
         val bottomSec = listOf("*", "\"", "'", ":", ";", "!", "?")
-        rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.5f)) +
+        rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = BottomRowLogic.ENGLISH_SPECIAL_WEIGHT)) +
             letters("zxcvbnm").mapIndexed { i, k -> k.copy(secondary = bottomSec[i]) } +
-            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f))
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.ENGLISH_SPECIAL_WEIGHT))
         rows += bottomRow(myLabel = false)
         return rows
     }
@@ -105,16 +105,16 @@ object Layouts {
             rows += hinted(topNormal, digits)
             rows += hinted(row2Normal, row2Shift)
             rows += hinted(row3Normal, row3Shift)
-            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
+            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = BottomRowLogic.MYANMAR_SPECIAL_WEIGHT)) +
                 hinted(row4Normal, row4Shift) +
-                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
+                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.MYANMAR_SPECIAL_WEIGHT))
         } else {
             rows += hinted(digits, topNormal)
             rows += hinted(row2Shift, row2Normal)
             rows += hinted(row3Shift, row3Normal)
-            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = 1.2f)) +
+            rows += listOf(KeyDef("⇧", KeyType.SHIFT, weight = BottomRowLogic.MYANMAR_SPECIAL_WEIGHT)) +
                 hinted(row4Shift, row4Normal) +
-                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f))
+                listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.MYANMAR_SPECIAL_WEIGHT))
         }
         rows += bottomRow(myLabel = true)
         return rows
@@ -217,9 +217,9 @@ object Layouts {
     fun symbols(): List<List<KeyDef>> = listOf(
         row("1234567890"),
         rowOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
-        listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.4f)) +
+        listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
             rowOf("*", "\"", "'", ":", ";", "!", "?") +
-            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.SYMBOLS_BACKSPACE_WEIGHT)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
             KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
@@ -235,9 +235,9 @@ object Layouts {
     fun moreSymbols(): List<List<KeyDef>> = listOf(
         rowOf("~", "`", "±", "•", "√", "π", "÷", "×", "§", "∆"),
         rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "—"),
-        listOf(KeyDef("?123", KeyType.SYMBOLS, weight = 1.4f)) +
+        listOf(KeyDef("?123", KeyType.SYMBOLS, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
             rowOf("%", "©", "®", "™", "✓", "\\", "|", "<", ">") +
-            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.SYMBOLS_BACKSPACE_WEIGHT)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
             KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
