@@ -58,13 +58,15 @@ fun main() {
         svc.contains("if (!prefs.floatingMode) applyNavigationBarColor()"))
     check("outer frame background = keyboard background",
         svc.contains("setBackgroundColor(palette.background)\n" +
-            "            // If the IME window extends"))
+            "            // The reported nav inset"))
     check("bottom nav inset pads content (API 30 type)",
         svc.contains("WindowInsets.Type.navigationBars()).bottom"))
     check("bottom nav inset fallback pre-API 30",
         svc.contains("insets.systemWindowInsetBottom"))
     check("inset applied as bottom padding only",
-        svc.contains("v.setPadding(0, 0, 0, if (prefs.floatingMode) 0 else bottom)"))
+        svc.contains("if (prefs.floatingMode) 0 else dockedNavPaddingPx(v)"))
+    check("docked padding is measured overlap, not raw inset",
+        svc.contains("NavInsetLogic.dockedBottomPaddingPx("))
 
     // --- AI panel dedupe ---
     val panel = svc.substringAfter("private fun buildAiPanel()")

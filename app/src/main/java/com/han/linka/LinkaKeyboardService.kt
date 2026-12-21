@@ -501,21 +501,37 @@ class LinkaKeyboardService : InputMethodService() {
             // the area behind/around the phone navigation bar reads
             // as one continuous surface (Han, v1.97).
             setBackgroundColor(palette.background)
-            // If the IME window extends behind the navigation bar,
-            // pad the content up by exactly that inset: background
-            // fills the nav area, keys never sit under the gesture
-            // bar. When the system already places the IME above the
-            // bar the inset is 0 and nothing changes.
+            // The reported nav inset is the nav-bar HEIGHT, not proof
+            // the IME window overlaps it: Linka never opts into
+            // drawing behind the nav bar, so the system normally
+            // places the docked window ABOVE it and padding by the
+            // full inset double-counted it — a blank band between
+            // keys and nav bar. Pad only the measured overlap
+            // (NavInsetLogic); where the window really extends
+            // behind the bar the full inset still applies, and the
+            // wrapper background + navigationBarColor keep the
+            // v1.97 seamless surface either way.
             setOnApplyWindowInsetsListener { v, insets ->
                 val bottom = if (Build.VERSION.SDK_INT >= 30)
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
                 navInsetPx = bottom
-                // Docked: pad keys above nav bar (v1.97). Floating: card
-                // is margin-positioned inside a full-screen window, so
-                // wrapper padding would shift it — none.
-                v.setPadding(0, 0, 0, if (prefs.floatingMode) 0 else bottom)
+                // Floating: card is margin-positioned inside a
+                // full-screen window, wrapper padding would shift it.
+                v.setPadding(0, 0, 0,
+                    if (prefs.floatingMode) 0 else dockedNavPaddingPx(v))
                 insets
+            }
+            // Insets can arrive before first layout (no bounds yet)
+            // and the window bottom moves when switching
+            // floating<->docked; recompute from real bounds on every
+            // layout. Bottom-anchored docked window: padding changes
+            // height upward, bottom stays put, so this converges.
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (!prefs.floatingMode) {
+                    val pad = dockedNavPaddingPx(v)
+                    if (v.paddingBottom != pad) v.setPadding(0, 0, 0, pad)
+                }
             }
             addView(view, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -533,6 +549,25 @@ class LinkaKeyboardService : InputMethodService() {
     private fun screenWDp() = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
     private fun screenHDp() = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
     private fun navBottomDp() = (navInsetPx / resources.displayMetrics.density).toInt()
+
+    /** Docked wrapper bottom padding = real overlap with nav region. */
+    private fun dockedNavPaddingPx(wrap: View): Int {
+        if (wrap.height <= 0) return 0 // pre-layout; layout listener fixes
+        val loc = IntArray(2)
+        wrap.getLocationOnScreen(loc)
+        val displayHeight = try {
+            val wm = getSystemService(WindowManager::class.java)
+            if (Build.VERSION.SDK_INT >= 30)
+                wm.maximumWindowMetrics.bounds.height()
+            else {
+                val p = android.graphics.Point()
+                @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(p)
+                p.y
+            }
+        } catch (e: Exception) { 0 }
+        return NavInsetLogic.dockedBottomPaddingPx(
+            navInsetPx, loc[1] + wrap.height, displayHeight)
+    }
     private fun cardHeightDp(): Int {
         val h = root?.height ?: 0
         return if (h > 0) (h / resources.displayMetrics.density).toInt()
@@ -592,7 +627,8 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                 }
             } catch (e: Exception) { appliedFloating = null }
-            wrap.setPadding(0, 0, 0, if (floating) 0 else navInsetPx)
+            wrap.setPadding(0, 0, 0,
+                if (floating) 0 else dockedNavPaddingPx(wrap))
         }
         wrap.setBackgroundColor(if (floating) Color.TRANSPARENT else palette.background)
         if (floating) {
