@@ -216,6 +216,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var gifRequestId = 0
     private var gifError = ""
     private var gifSearchCapture = false
+    private var gifSearchMode = false
+    private val gifSearchDebounce = Runnable { gifLoadedFor = null; if (panel == Panel.EMOJI && emojiCategory == -4 && gifSearchMode) showPanel(Panel.EMOJI) }
     private var emojiSearchCapture = false
     private var emojiQuery = ""
     // Gboard-style emoji search (v1.36): search field on top of the
@@ -1643,7 +1645,7 @@ class LinkaKeyboardService : InputMethodService() {
         // could later undo the toggle. The PC board is the whole
         // keyboard; no capture mode survives switching to/from it.
         emojiSearchMode = false; emojiSearchCapture = false
-        gifSearchCapture = false; translateCapture = false
+        gifSearchMode = false; gifSearchCapture = false; translateCapture = false
         langPickerSide = null; langQuery = ""
         splitPrevLanguage = null
         selecting = false
@@ -3617,6 +3619,7 @@ class LinkaKeyboardService : InputMethodService() {
     /** A captured field changed: live-update its UI in place. */
     private fun onCaptureChanged() {
         when {
+            gifSearchMode -> { updateGifSearchField(); handler.removeCallbacks(gifSearchDebounce); handler.postDelayed(gifSearchDebounce, 180) }
             emojiSearchMode -> {
                 updateEmojiSearchField()
                 handler.removeCallbacks(emojiSearchDebounce)
@@ -3980,19 +3983,16 @@ class LinkaKeyboardService : InputMethodService() {
         updateToolbarToolsForTyping()
         val bar = suggestionBar ?: return
         bar.removeAllViews()
-        if (emojiSearchMode || langPickerSide != null) {
+        if (emojiSearchMode || gifSearchMode || langPickerSide != null) {
             bar.addView(TextView(this).apply {
-                text = if (emojiSearchMode) "Search emoji" else "Search language"
+                text = when { emojiSearchMode -> "Search emoji"; gifSearchMode -> "Search GIFs"; else -> "Search language" }
                 textSize = 13.5f; setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), 0, dp(4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, dp(toolbarStripHeightDp()), 1f)
             })
             bar.addView(iconChip(Icon.CHECK, "Done") {
-                if (emojiSearchMode) {
-                    prefs.rememberEmojiSearch(emojiQuery)
-                    exitEmojiSearch(keepQuery = true)
-                } else closeLangPicker()
+                when { emojiSearchMode -> { prefs.rememberEmojiSearch(emojiQuery); exitEmojiSearch(keepQuery = true) }; gifSearchMode -> submitGifSearch(); else -> closeLangPicker() }
             })
             return
         }
@@ -5715,6 +5715,13 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
+        if (gifSearchMode) {
+            container.addView(buildEmojiSearchHeader(forGif = true))
+            container.addView(buildGifSearchChipsRow())
+            container.addView(buildGifContent(searchMode = true))
+            container.addView(buildKeyboard())
+            return container
+        }
         if (emojiSearchMode) {
             container.addView(buildEmojiSearchHeader())
             container.addView(buildEmojiChipsRow())
@@ -5899,7 +5906,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
 
     /** Search field row on top of the emoji panel (always visible). */
-    private fun buildEmojiSearchHeader(): View {
+    private fun buildEmojiSearchHeader(forGif: Boolean = false): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -5908,14 +5915,14 @@ class LinkaKeyboardService : InputMethodService() {
                 dp(PanelMetrics.EMOJI_SEARCH_HEADER_DP))
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
-        if (emojiSearchMode) {
+        if (emojiSearchMode || (forGif && gifSearchMode)) {
             row.addView(IconView(
                 this, Icon.CHEVRON_LEFT, palette.keyText, 24f
             ).apply {
-                contentDescription = "Back to emoji"
+                contentDescription = if (forGif) "Back to GIFs" else "Back to emoji"
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
                 attachPressEffect(this)
-                setOnClickListener { feedback(); exitEmojiSearch() }
+                setOnClickListener { feedback(); if (forGif) exitGifSearch() else exitEmojiSearch() }
             })
         }
         val field = TextView(this).apply {
@@ -5930,7 +5937,8 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                if (!emojiSearchMode) enterEmojiSearch()
+                if (forGif) { if (!gifSearchMode) enterGifSearch() }
+                else if (!emojiSearchMode) enterEmojiSearch()
             }
         }
         emojiSearchField = field
@@ -5942,19 +5950,24 @@ class LinkaKeyboardService : InputMethodService() {
         ).apply {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
-            visibility = if (emojiQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
+            visibility = if ((if (forGif) gifQuery else emojiQuery).isEmpty()) View.INVISIBLE else View.VISIBLE
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                emojiQuery = ""
-                updateEmojiSearchField()
-                refreshEmojiResults()
-                refreshEmojiChips()
-                if (!emojiSearchMode) showPanel(Panel.EMOJI)
+                if (forGif) { gifQuery = ""; gifLoadedFor = null; updateGifSearchField(); handler.removeCallbacks(gifSearchDebounce); showPanel(Panel.EMOJI) }
+                else { emojiQuery = ""; updateEmojiSearchField(); refreshEmojiResults(); refreshEmojiChips(); if (!emojiSearchMode) showPanel(Panel.EMOJI) }
             }
         }.also { it.tag = "emoji_clear" })
-        updateEmojiSearchField()
+        if (forGif) updateGifSearchField() else updateEmojiSearchField()
         return row
+    }
+
+    private fun updateGifSearchField() {
+        emojiSearchField?.apply {
+            text = if (gifQuery.isEmpty()) "Search GIFs" else gifQuery
+            setTextColor(if (gifQuery.isEmpty()) palette.mutedText else palette.keyText)
+            (parent as? ViewGroup)?.let { row -> for (i in 0 until row.childCount) { val child = row.getChildAt(i); if (child.tag == "emoji_clear") child.visibility = if (gifQuery.isEmpty()) View.INVISIBLE else View.VISIBLE } }
+        }
     }
 
     private fun updateEmojiSearchField() {
@@ -5976,6 +5989,10 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
+    private fun enterGifSearch() { gifSearchMode = true; gifSearchCapture = true; emojiCategory = -4; forceEnglishForSearch(); showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+
+    private fun exitGifSearch(keepQuery: Boolean = false) { gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) gifQuery = ""; emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+
     private fun enterEmojiSearch() {
         emojiSearchMode = true
         emojiSearchCapture = true
@@ -5992,6 +6009,12 @@ class LinkaKeyboardService : InputMethodService() {
         handler.removeCallbacks(emojiSearchDebounce)
         showPanel(Panel.EMOJI)
         updateSuggestionsSoon()
+    }
+
+    private fun buildGifSearchChipsRow(): View {
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (term in listOf("trending", "funny", "love", "happy", "sad", "wow", "thanks", "good morning", "cat", "dance")) chips.addView(chip(term) { gifQuery = if (term == "trending") "" else term; gifLoadedFor = null; updateGifSearchField(); handler.removeCallbacks(gifSearchDebounce); showPanel(Panel.EMOJI) })
+        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.EMOJI_CHIPS_ROW_DP)); addView(chips) }
     }
 
     /** Recent searches first, then popular terms; tap = live search. */
@@ -7043,12 +7066,13 @@ class LinkaKeyboardService : InputMethodService() {
      * it is copied to the clipboard (paste where supported) and a
      * long-press shares it.
      */
-    private fun buildGifContent(): View {
+    private fun buildGifContent(searchMode: Boolean = false): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+        if (!searchMode) {
         // Search bar: tapping switches to the keyboard in capture mode,
         // where typing edits the query instead of the host app.
         container.addView(TextView(this).apply {
@@ -7094,6 +7118,7 @@ class LinkaKeyboardService : InputMethodService() {
             addView(chips)
         })
 
+        }
         if (prefs.effectiveGifApiKey.isBlank()) {
             container.addView(TextView(this).apply {
                 text = "GIF search needs a GIPHY API key. Add it in " +
@@ -7190,9 +7215,11 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun submitGifSearch() {
+        gifSearchMode = false
         gifSearchCapture = false
         gifQuery = gifQuery.trim()
         gifLoadedFor = null
+        handler.removeCallbacks(gifSearchDebounce)
         emojiCategory = -4
         showPanel(Panel.EMOJI)
     }
