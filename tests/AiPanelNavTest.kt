@@ -58,7 +58,7 @@ fun main() {
         svc.contains("if (!prefs.floatingMode) applyNavigationBarColor()"))
     check("outer frame background = keyboard background",
         svc.contains("setBackgroundColor(palette.background)\n" +
-            "            // The reported nav inset"))
+            "            // Docked draws behind the nav bar"))
     check("bottom nav inset pads content (API 30 type)",
         svc.contains("WindowInsets.Type.navigationBars()).bottom"))
     check("bottom nav inset fallback pre-API 30",
