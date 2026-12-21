@@ -6107,7 +6107,6 @@ class LinkaKeyboardService : InputMethodService() {
      */
     private fun openPasswordPanel() {
         if (panel == Panel.PASSWORD) { showPanel(Panel.KEYBOARD); return }
-        generatedPassword = generatePassword()
         showPanel(Panel.PASSWORD)
     }
 
@@ -6155,9 +6154,6 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun buildPasswordPanel(): View {
-        if (generatedPassword.isEmpty()) {
-            generatedPassword = generatePassword()
-        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -6170,7 +6166,7 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
         }
         body.addView(TextView(this).apply {
-            text = generatedPassword
+            text = generatedPassword.ifEmpty { "Tap Generate to create a password" }
             textSize = 17f
             typeface = Typeface.MONOSPACE
             setTextColor(palette.keyText)
@@ -6181,13 +6177,10 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(2)) }
-            contentDescription = "Generated password. Tap for a new one."
-            attachPressEffect(this)
-            setOnClickListener {
-                feedback()
-                generatedPassword = generatePassword()
-                showPanel(Panel.PASSWORD)
-            }
+            contentDescription = if (generatedPassword.isEmpty())
+                "No password generated yet" else "Generated password"
+            isClickable = false
+            isFocusable = false
         })
         body.addView(TextView(this).apply {
             text = passwordStrength()
@@ -6225,12 +6218,11 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     override fun onStartTrackingTouch(bar: SeekBar?) {}
                     override fun onStopTrackingTouch(bar: SeekBar?) {
-                        generatedPassword = generatePassword()
-                        showPanel(Panel.PASSWORD)
+                        // Settings only change the next manual generation.
                     }
                 })
         })
-        // Option toggles; changing one regenerates immediately.
+        // Option toggles; changes apply to the next manual generation.
         val toggles = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(2), dp(4), dp(2))
@@ -6258,7 +6250,6 @@ class LinkaKeyboardService : InputMethodService() {
                 attachPressEffect(this)
                 setOnClickListener {
                     flip()
-                    generatedPassword = generatePassword()
                     showPanel(Panel.PASSWORD)
                 }
             })
@@ -6277,10 +6268,20 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(2))
         }
+        buttons.addView(iconActionButton(Icon.REFRESH, "Generate password",
+            primary = true) {
+            generatedPassword = generatePassword()
+            showPanel(Panel.PASSWORD)
+        })
         buttons.addView(iconActionButton(Icon.INSERT, "Insert password",
             primary = true) {
-            currentInputConnection?.commitText(generatedPassword, 1)
-            showPanel(Panel.KEYBOARD)
+            if (generatedPassword.isNotEmpty()) {
+                currentInputConnection?.commitText(generatedPassword, 1)
+                showPanel(Panel.KEYBOARD)
+            } else {
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Generate a password first", Toast.LENGTH_SHORT).show()
+            }
         })
         buttons.addView(iconActionButton(Icon.COPY, "Copy password") {
             val clip = ClipData.newPlainText(
@@ -6300,10 +6301,7 @@ class LinkaKeyboardService : InputMethodService() {
                 "Copied — not saved in clipboard history",
                 Toast.LENGTH_SHORT).show()
         })
-        buttons.addView(iconActionButton(Icon.REFRESH, "Regenerate password") {
-            generatedPassword = generatePassword()
-            showPanel(Panel.PASSWORD)
-        })
+
         body.addView(buttons)
         container.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
