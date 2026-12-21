@@ -442,9 +442,9 @@ data class Palette(
                 dark = true
             )
             return if (prefs.isDark(context)) Palette(
-                background = 0xFF1B1C1F.toInt(),
-                keyBackground = 0xFF34373D.toInt(),
-                specialKeyBackground = 0xFF26282D.toInt(),
+                background = 0xFF202124.toInt(),
+                keyBackground = 0xFF3C4043.toInt(),
+                specialKeyBackground = 0xFF303238.toInt(),
                 keyText = 0xFFF1F3F5.toInt(),
                 mutedText = 0xFF9BA1AB.toInt(),
                 accent = prefs.accent,
@@ -453,9 +453,9 @@ data class Palette(
                 outline = 0xFF3A3D44.toInt(),
                 dark = true
             ) else Palette(
-                background = 0xFFE8EBF0.toInt(),
+                background = 0xFFDDE2E9.toInt(),
                 keyBackground = 0xFFFFFFFF.toInt(),
-                specialKeyBackground = 0xFFD3D9E2.toInt(),
+                specialKeyBackground = 0xFFC8CFD9.toInt(),
                 keyText = 0xFF1D2129.toInt(),
                 mutedText = 0xFF626A77.toInt(),
                 accent = prefs.accent,

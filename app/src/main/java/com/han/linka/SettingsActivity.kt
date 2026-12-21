@@ -2181,7 +2181,7 @@ class SettingsActivity : Activity() {
      *  hairline outline-variant stroke, no shadow. */
     private fun cardBackground() = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(28).toFloat()
+        cornerRadius = dp(KeyboardVisualMetrics.SETTINGS_CARD_RADIUS_DP).toFloat()
         setColor(card)
         setStroke(maxOf(1, dp(1)), divider)
     }

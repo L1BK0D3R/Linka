@@ -2571,8 +2571,9 @@ class LinkaKeyboardService : InputMethodService() {
             else spoken
         }
         if (secondary == null || icon != null) {
-            view.background = keyBackground(baseColor, if (pc) 6 else 10)
-            view.elevation = dp(1).toFloat()
+            view.background = keyBackground(
+                baseColor, if (pc) 6 else KeyboardVisualMetrics.KEY_RADIUS_DP)
+            view.elevation = dp(KeyboardVisualMetrics.KEY_ELEVATION_DP.toInt()).toFloat()
             view.layoutParams = params
             attachKeyHandlers(view, key)
             keyViews.add(view to key)
@@ -2586,8 +2587,9 @@ class LinkaKeyboardService : InputMethodService() {
         // of add order, which hid the hint behind the key face (and the
         // frame receiving touches meant the pressed state never showed).
         val frame = FrameLayout(this)
-        frame.background = keyBackground(baseColor, if (pc) 6 else 10)
-        frame.elevation = dp(1).toFloat()
+        frame.background = keyBackground(
+            baseColor, if (pc) 6 else KeyboardVisualMetrics.KEY_RADIUS_DP)
+        frame.elevation = dp(KeyboardVisualMetrics.KEY_ELEVATION_DP.toInt()).toFloat()
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         )
@@ -7821,28 +7823,29 @@ class LinkaKeyboardService : InputMethodService() {
     private fun pressEffect(anchor: View) {
         if (!prefs.keyPressEffect) return
         anchor.animate().cancel()
-        anchor.animate().scaleX(0.90f).scaleY(0.90f)
-            .setDuration(45L)
+        anchor.animate()
+            .scaleX(KeyboardVisualMetrics.PRESS_SCALE)
+            .scaleY(KeyboardVisualMetrics.PRESS_SCALE)
+            .setDuration(KeyboardVisualMetrics.PRESS_IN_MS)
             .withEndAction {
-                // Dip and come back on its own, so every caller
-                // (held-key repeats, toolbar/chip
-                // taps that rebuild the view) restores cleanly.
+                // A restrained dip keeps repeated typing calm while
+                // still giving clear tactile feedback.
                 anchor.animate().scaleX(1f).scaleY(1f)
-                    .setDuration(130L).start()
+                    .setDuration(KeyboardVisualMetrics.PRESS_OUT_MS).start()
             }
             .start()
         val over = overlay ?: return
         if (over.width == 0) return
         val a = IntArray(2); anchor.getLocationOnScreen(a)
         val o = IntArray(2); over.getLocationOnScreen(o)
-        val size = dp(40)
+        val size = dp(KeyboardVisualMetrics.PRESS_RING_SIZE_DP)
         val ring = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.TRANSPARENT)
-                setStroke(dp(3), palette.accent)
+                setStroke(dp(KeyboardVisualMetrics.PRESS_RING_STROKE_DP), palette.accent)
             }
-            alpha = 0.8f
+            alpha = KeyboardVisualMetrics.PRESS_RING_ALPHA
             // Above the keys' own elevation, or the ring hides
             // behind the key faces.
             elevation = dp(12).toFloat()
@@ -7856,8 +7859,11 @@ class LinkaKeyboardService : InputMethodService() {
         }
         over.addView(ring)
         ring.bringToFront()
-        ring.animate().scaleX(2.1f).scaleY(2.1f).alpha(0f)
-            .setDuration(320L)
+        ring.animate()
+            .scaleX(KeyboardVisualMetrics.PRESS_RING_SCALE)
+            .scaleY(KeyboardVisualMetrics.PRESS_RING_SCALE)
+            .alpha(0f)
+            .setDuration(KeyboardVisualMetrics.PRESS_RING_DURATION_MS)
             .withEndAction { over.removeView(ring) }
             .start()
     }
@@ -7906,7 +7912,10 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Gboard-style key surface: soft press shade plus a restrained ripple. */
-    private fun keyBackground(color: Int, radiusDp: Int = 8): RippleDrawable {
+    private fun keyBackground(
+        color: Int,
+        radiusDp: Int = KeyboardVisualMetrics.KEY_RADIUS_DP
+    ): RippleDrawable {
         val pressed = shade(color, if (palette.dark) 1.38f else 0.80f)
         val states = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), rounded(pressed, radiusDp))
