@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -2551,6 +2552,24 @@ class LinkaKeyboardService : InputMethodService() {
         // other key shown while in Myanmar.
         val secondary = key.secondary?.takeUnless {
             language == "my" && it.any { c -> c.code < 128 }
+        }
+        // Give text keys meaningful TalkBack labels as well as the visual
+        // legends. Secondary characters are announced as long-press actions.
+        if (icon == null) {
+            val spoken = when (key.type) {
+                KeyType.CHAR -> "$label key"
+                KeyType.SPACE -> "Space"
+                KeyType.SYMBOLS -> "Symbols"
+                KeyType.MORE_SYMBOLS -> "More symbols"
+                KeyType.LETTERS -> "Letters"
+                KeyType.NUMPAD -> "Number pad"
+                KeyType.NUMPAD_LANG -> "Switch number language"
+                KeyType.NUMPAD_LANG -> "Switch number language"
+                else -> label
+            }
+            view.contentDescription = if (secondary != null)
+                "$spoken. Long press for $secondary."
+            else spoken
         }
         if (secondary == null || icon != null) {
             view.background = keyBackground(baseColor, if (pc) 6 else 10)
@@ -7883,13 +7902,18 @@ class LinkaKeyboardService : InputMethodService() {
         if (outlineColor != null) setStroke(dp(1), outlineColor)
     }
 
-    /** Gboard-style key surface: soft corners, subtle press shade. */
-    private fun keyBackground(color: Int, radiusDp: Int = 8): StateListDrawable {
+    /** Gboard-style key surface: soft press shade plus a restrained ripple. */
+    private fun keyBackground(color: Int, radiusDp: Int = 8): RippleDrawable {
         val pressed = shade(color, if (palette.dark) 1.38f else 0.80f)
-        return StateListDrawable().apply {
+        val states = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), rounded(pressed, radiusDp))
             addState(intArrayOf(), rounded(color, radiusDp))
         }
+        val rippleColor = ColorStateList.valueOf(
+            Color.argb(42, Color.red(palette.keyText),
+                Color.green(palette.keyText), Color.blue(palette.keyText))
+        )
+        return RippleDrawable(rippleColor, states, rounded(Color.WHITE, radiusDp))
     }
 
     private fun shade(color: Int, factor: Float): Int = Color.rgb(
