@@ -13,7 +13,6 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
@@ -33,7 +32,6 @@ import android.view.inputmethod.InputContentInfo
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
-import android.content.res.Configuration
 import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -124,7 +122,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var extWords: List<String> = emptyList()
 
     private var root: LinearLayout? = null
-    private var wrapper: FrameLayout? = null
     private var overlay: FrameLayout? = null
     private val keyViews = mutableListOf<Pair<View, KeyDef>>()
     private lateinit var bigrams: BigramStore
@@ -173,6 +170,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var toolbarButtonDp = 44
     private var lastSuggestionSignature: String = ""
     private var contentFrame: FrameLayout? = null
+
     private var panel = Panel.KEYBOARD
     private var backConsumed = false
     private var emojiTypeface: Typeface? = null
@@ -449,43 +447,6 @@ class LinkaKeyboardService : InputMethodService() {
                 cp in 0x3030..0x303D || cp == 0x3297 || cp == 0x3299
         }
 
-    // System bar insets (px), captured from the wrapper listener;
-    // -1 = not dispatched yet (resource fallback then applies).
-    private var navBottomInsetPx = -1
-
-    private fun systemBarResourceDp(name: String): Int {
-        val id = resources.getIdentifier(name, "dimen", "android")
-        if (id == 0) return 0
-        return (resources.getDimensionPixelSize(id) /
-            resources.displayMetrics.density).toInt()
-    }
-
-    private fun navBottomDp(): Int =
-        if (navBottomInsetPx >= 0)
-            (navBottomInsetPx / resources.displayMetrics.density).toInt()
-        else systemBarResourceDp("navigation_bar_height")
-
-    /** Wrapper bottom padding: nav-bar room (background-filled)
-     *  so keys stay above the gesture/navigation bar while the
-     *  keyboard background continues into the nav area (v1.97).
-     *  Inset wins; resource height (capped 28dp) is the fallback
-     *  for OEMs that never dispatch the inset. */
-    private fun applyWrapperPadding() {
-        val wrap = wrapper ?: return
-        // Before the first inset dispatch use the resource height
-        // (capped) so the first frame is already above the bar;
-        // the exact inset replaces it once dispatched.
-        val padDp = if (navBottomInsetPx >= 0)
-            (navBottomInsetPx / resources.displayMetrics.density).toInt()
-        else systemBarResourceDp("navigation_bar_height")
-            .coerceAtMost(28)
-        val padPx = dp(padDp.coerceAtLeast(0))
-        // Guard: setPadding triggers layout; doing it on every
-        // inset dispatch / refresh fed the show-hide flicker.
-        if (wrap.paddingBottom != padPx)
-            wrap.setPadding(0, 0, 0, padPx)
-    }
-
     override fun onCreateInputView(): View {
         palette = Palette.of(prefs, this)
         val view = LinearLayout(this).apply {
@@ -494,66 +455,40 @@ class LinkaKeyboardService : InputMethodService() {
         }
         root = view
         applyRootPadding(view)
-        try {
-            buildInto(view)
-        } catch (e: Exception) {
-            // A build crash must never leave no keyboard at all:
-            // retry once with clean state, else show a bare board
-            // frame the next refresh() can rebuild into.
-            try {
-                view.removeAllViews()
-                panel = Panel.KEYBOARD
-                buildInto(view)
-            } catch (e2: Exception) { /* refresh() retries on show */ }
-        }
+        buildInto(view)
         // Overlay for key preview / long-press alternates.
         // It lives INSIDE the IME window and is not focusable or clickable,
         // so it can never steal input focus (the old focusable PopupWindow
         // did exactly that and the keyboard vanished on long-press).
         val over = FrameLayout(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
             isClickable = false
             isFocusable = false
             isFocusableInTouchMode = false
         }
         overlay = over
-        val wrap = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
-            // Same background all the way down (nav bar seam, v1.97).
+        applyNavigationBarColor()
+        return FrameLayout(this).apply {
+            // Same background as the keyboard all the way down, so
+            // the area behind/around the phone navigation bar reads
+            // as one continuous surface (Han, v1.97).
             setBackgroundColor(palette.background)
             // If the IME window extends behind the navigation bar,
             // pad the content up by exactly that inset: background
             // fills the nav area, keys never sit under the gesture
             // bar. When the system already places the IME above the
             // bar the inset is 0 and nothing changes.
-            setOnApplyWindowInsetsListener { _, insets ->
-                if (Build.VERSION.SDK_INT >= 30) {
-                    // Gesture bar: tappableElement can be taller than
-                    // navigationBars; keys must clear both.
-                    navBottomInsetPx = maxOf(
-                        insets.getInsets(
-                            WindowInsets.Type.navigationBars()).bottom,
-                        insets.getInsets(
-                            WindowInsets.Type.tappableElement()).bottom)
-                } else {
-                    @Suppress("DEPRECATION")
-                    navBottomInsetPx = insets.systemWindowInsetBottom
-                }
-                applyWrapperPadding()
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bottom = if (Build.VERSION.SDK_INT >= 30)
+                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+                v.setPadding(0, 0, 0, bottom)
                 insets
             }
             addView(view, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(over, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        wrapper = wrap
-        applyWrapperPadding()
-        applyWindowMode()
-        wrap.post { wrap.requestApplyInsets() }
-        return wrap
     }
 
     /**
@@ -570,8 +505,6 @@ class LinkaKeyboardService : InputMethodService() {
                 .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             win.clearFlags(WindowManager.LayoutParams
                 .FLAG_TRANSLUCENT_NAVIGATION)
-            win.clearFlags(WindowManager.LayoutParams
-                .FLAG_TRANSLUCENT_STATUS)
             @Suppress("DEPRECATION")
             win.navigationBarColor = palette.background
             if (Build.VERSION.SDK_INT >= 29)
@@ -594,77 +527,6 @@ class LinkaKeyboardService : InputMethodService() {
                         View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             }
         } catch (e: Exception) { /* nav colour is cosmetic */ }
-    }
-
-    /** Screen width in dp: IME window width once laid out,
-     *  configuration dims (rotation / multi-window aware) before. */
-    private fun screenWidthDp(): Int {
-        val w = wrapper?.width ?: 0
-        if (w > 0) return (w / resources.displayMetrics.density)
-            .toInt().coerceAtLeast(1)
-        return resources.configuration.screenWidthDp.takeIf { it > 0 }
-            ?: (resources.displayMetrics.widthPixels /
-                resources.displayMetrics.density).toInt()
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // Rotation / multi-window: nav inset moves; drop the stale
-        // value, rebuild, then re-request the exact inset.
-        navBottomInsetPx = -1
-        refresh()
-        wrapper?.post { wrapper?.requestApplyInsets() }
-    }
-
-    /** Width the toolbar/panels must fit. */
-    private fun keyboardWidthDp(): Int = screenWidthDp()
-
-    private var applyingWindowMode = false
-    // Palette background the window was last configured for;
-    // null = never. Window shape is configured ONCE.
-    private var windowConfiguredFor: Int? = null
-
-    /** IME window: configured once, colours only after that.
-     *  v2.08/v2.09 rewrote win.attributes + setLayout() on every
-     *  refresh()/onWindowShown(); the system re-placed the IME
-     *  window each time -> keyboard flickered appear/disappear
-     *  (Han, v2.09). And decorFits(true) let the
-     *  decor consume the nav inset, so wrapper padding stayed 0
-     *  and keys sat under the navigation bar. Fix: decorFits
-     *  false ONCE (insets reach our listener, padding lifts keys
-     *  above the bar, background fills it), never touch window
-     *  size/gravity/attributes again; theme changes repaint
-     *  colours only. */
-    private fun applyWindowMode() {
-        if (applyingWindowMode) return
-        if (windowConfiguredFor == palette.background) {
-            applyWrapperPadding(); return
-        }
-        applyingWindowMode = true
-        try {
-            val win = window?.window ?: return
-            val first = windowConfiguredFor == null
-            if (first) {
-                if (Build.VERSION.SDK_INT >= 30)
-                    win.setDecorFitsSystemWindows(false)
-                val lp = win.attributes
-                lp.flags = lp.flags and
-                    (WindowManager.LayoutParams.FLAG_DIM_BEHIND or
-                        WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).inv()
-                lp.dimAmount = 0f
-                win.attributes = lp
-            }
-            win.setBackgroundDrawable(ColorDrawable(palette.background))
-            win.decorView.setBackgroundColor(palette.background)
-            wrapper?.setBackgroundColor(palette.background)
-            root?.setBackgroundColor(palette.background)
-            applyWrapperPadding()
-            windowConfiguredFor = palette.background
-        } catch (e: Exception) { /* window shape is best-effort */ }
-        finally { applyingWindowMode = false }
-        applyNavigationBarColor()
     }
 
     private fun applyRootPadding(view: LinearLayout) {
@@ -739,12 +601,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
-        root?.apply {
-            animate().cancel(); alpha = 1f; scaleX = 1f; scaleY = 1f
-            translationY = 0f
-        }
-        applyWindowMode()
-        wrapper?.post { wrapper?.requestApplyInsets() }
+        applyNavigationBarColor()
         // Re-showing for the same field does not re-run
         // onStartInputView, so a photo copied while the keyboard
         // was hidden was never re-checked and no chip appeared.
@@ -1106,22 +963,12 @@ class LinkaKeyboardService : InputMethodService() {
     /** Rebuilds toolbar + current panel (theme/prefs may have changed). */
     private fun refresh() {
         val view = root ?: return
-        try { refreshInner(view) } catch (e: Exception) {
-            // Never let a rebuild crash kill the IME window;
-            // the next onStartInputView/onWindowShown retries.
-            try {
-                view.removeAllViews()
-                panel = Panel.KEYBOARD
-                buildInto(view)
-            } catch (e2: Exception) { /* keep window alive */ }
-        }
-    }
-
-    private fun refreshInner(view: LinearLayout) {
         extWords = try { ExtensionStore.dictionaryWords(this) }
             catch (e: Exception) { emptyList() }
         palette = Palette.of(prefs, this)
-        applyWindowMode()
+        view.setBackgroundColor(palette.background)
+        (view.parent as? View)?.setBackgroundColor(palette.background)
+        applyNavigationBarColor()
         applyRootPadding(view)
         hideOverlay()
         // Never detach the autofill row: chip views are
@@ -1214,9 +1061,7 @@ class LinkaKeyboardService : InputMethodService() {
             Toast.LENGTH_SHORT).show()
     }
 
-    private fun panelHeightDp(): Int = basePanelHeightDp()
-
-    private fun basePanelHeightDp(): Int {
+    private fun panelHeightDp(): Int {
         if (pcMode()) {
             // 6 rows, or 7 with the F1-F12 row. Keys are smaller than the
             // phone layouts so the full PC board fits portrait, and
@@ -1246,9 +1091,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun emojiPanelHeightDp(): Int {
         val saved = prefs.emojiPanelHeightDp
-        val height = if (saved <= 0) panelHeightDp()
+        return if (saved <= 0) panelHeightDp()
             else saved.coerceIn(emojiPanelMinDp(), emojiPanelMaxDp())
-        return height
     }
 
     /** Height of the content frame for the currently shown panel. */
@@ -1391,7 +1235,8 @@ class LinkaKeyboardService : InputMethodService() {
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val pinnedCount = mainRowIds.size
-        val screenDp = keyboardWidthDp().toFloat()
+        val screenDp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
         // Exact fit: root padding (5+5) + row padding (6+6) = 22dp,
         // each button also carries 1+1dp margins. The old formula
         // ignored the padding, so with 8 pinned tools the row
@@ -1624,7 +1469,8 @@ class LinkaKeyboardService : InputMethodService() {
             requestHideSelf(0)
         })
 
-        val screenDp = keyboardWidthDp()
+        val screenDp = (resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density).toInt()
         val columns = PanelMetrics.overflowColumns(
             items.size, screenDp, prefs.toolbarIconSizeDp)
         val cellH = PanelMetrics.overflowCellHeightDp(prefs.toolbarIconSizeDp)
@@ -7246,5 +7092,5 @@ class LinkaKeyboardService : InputMethodService() {
     )
 
     private fun dp(value: Int): Int =
-        kotlin.math.round(value * resources.displayMetrics.density).toInt()
+        (value * resources.displayMetrics.density).toInt()
 }
