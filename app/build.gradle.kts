@@ -6,24 +6,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// ---------------------------------------------------------------------------
-// Consistent signing key (personal use only — NOT for Play Store).
-//
-// Every GitHub Actions runner used to generate its own random debug key, so
-// each new APK had a different signature and Android refused to install it
-// over the old one ("uninstall first"). To fix that, all builds (debug and
-// release) now sign with one dedicated keystore committed to this repo as
-// base64 text (signing/linka.keystore.b64), decoded here at build time.
-// The password is intentionally in plain sight below: this key only proves
-// "same app as before" for personal sideloading. Never use it for a public
-// Play Store release — generate a private key and keep it out of git then.
-// ---------------------------------------------------------------------------
-val linkaKeystore: File = layout.buildDirectory.file("linka.keystore").get().asFile.apply {
-    parentFile.mkdirs()
-    val encoded = rootProject.file("signing/linka.keystore.b64")
-        .readText().replace(Regex("\\s"), "")
-    writeBytes(Base64.getDecoder().decode(encoded))
-}
+// Signing credentials come from GitHub Actions Secrets (never committed):
+// LINKA_KEYSTORE_BASE64 is decoded by the workflow to a temp file whose path
+// is passed as LINKA_KEYSTORE_PATH; passwords/alias via env vars below.
+val linkaKeystore: File = File(
+    System.getenv("LINKA_KEYSTORE_PATH")
+        ?: error("LINKA_KEYSTORE_PATH not set - signing secrets missing")
+)
 
 // ---------------------------------------------------------------------------
 // Bundled emoji font: Noto Color Emoji 2.055 (Unicode 18.0, COLRv1,
@@ -71,9 +60,9 @@ android {
     signingConfigs {
         create("linka") {
             storeFile = linkaKeystore
-            storePassword = "***REMOVED***"
-            keyAlias = "linka"
-            keyPassword = "***REMOVED***"
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: error("KEYSTORE_PASSWORD not set")
+            keyAlias = System.getenv("KEY_ALIAS") ?: error("KEY_ALIAS not set")
+            keyPassword = System.getenv("KEY_PASSWORD") ?: error("KEY_PASSWORD not set")
             storeType = "PKCS12"
         }
     }
