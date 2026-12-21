@@ -3081,7 +3081,12 @@ class LinkaKeyboardService : InputMethodService() {
         var typed = word
         val exempt = autocorrectExempt == word && word.isNotEmpty()
         if (exempt) autocorrectExempt = null
-        if (!exempt && prefs.autoCorrect && language == "en" && !fieldNoCorrect && wordAction) {
+        // Script-aware, not layout-aware: only a confidently pure
+        // Latin word may be English-autocorrected — never Myanmar
+        // or mixed-script text, whatever layout typed it. This also
+        // matches the correction previewed in the suggestion strip.
+        if (!exempt && prefs.autoCorrect && !fieldNoCorrect && wordAction &&
+            LanguageDetection.detect(word).isPureLatin) {
             val fixed = Dictionary.autoCorrect(word, recentWords.all())
             if (fixed != null && fixed != word) {
                 ic.deleteSurroundingText(word.length, 0)
@@ -3092,12 +3097,18 @@ class LinkaKeyboardService : InputMethodService() {
                 autocorrectRevert = fixed to word
             }
         }
-        // Learn word + bigram for next-word suggestions.
-        if (!incognito() && wordAction && typed.length >= 2) {
+        // Learn word + bigram for next-word suggestions. Mixed-script
+        // tokens are never learned as ordinary dictionary words.
+        if (!incognito() && wordAction && typed.length >= 2 &&
+            LanguageDetection.detect(typed).isLearnable) {
             val prev = Regex("[A-Za-z']+|\\S+").findAll(
                 before.dropLast(word.length).trimEnd()).lastOrNull()?.value
             recentWords.learn(typed)
-            if (prev != null) bigrams.learn(prev, typed)
+            if (prev != null &&
+                LanguageDetection.detect(prev).script !=
+                    LanguageDetection.Script.MIXED) {
+                bigrams.learn(prev, typed)
+            }
         }
         commit(" ")
         maybeAutoShift()
@@ -3540,7 +3551,10 @@ class LinkaKeyboardService : InputMethodService() {
         // Never learn a number/mixed token as a word.
         if (!TypingTokenLogic.wordActionAllowed(before)) return
         val word = TypingTokenLogic.currentWord(before)
-        if (word.length >= 2) recentWords.learn(word)
+        if (word.length >= 2 &&
+            LanguageDetection.detect(word).isLearnable) {
+            recentWords.learn(word)
+        }
     }
 
     private val suggestionsRunnable = Runnable { updateSuggestions() }
@@ -3742,13 +3756,19 @@ class LinkaKeyboardService : InputMethodService() {
         // contextual chips above (Paste / calculator / undo fix)
         // still show. Suggestions appear once typing starts.
         if (prefix.isEmpty() && verbatim == null) return
-        val prefixMyanmar = prefix.any { it.code in 0x1000..0x109F }
+        // Script of the typed token (not the active layout) picks
+        // the dictionary. Mixed/other-script tokens get the safe
+        // verbatim slot: no partial replacement, no autocorrect,
+        // and tapping it replaces the whole prefix (insertSuggestion
+        // deletes currentWord().length), so text never duplicates.
+        val detection = LanguageDetection.detect(prefix)
         val suggestions = when {
             verbatim != null -> listOf(verbatim)
-            prefixMyanmar ->
+            detection.script == LanguageDetection.Script.MYANMAR ->
                 Dictionary.suggestMyanmar(prefix, recentWords.all())
-            else ->
+            detection.script == LanguageDetection.Script.LATIN ->
                 Dictionary.suggest(prefix, recentWords.all())
+            else -> listOf(prefix)
         }
         // While typing with no dictionary match, show the typed word
         // itself (Gboard verbatim slot) instead of a blank strip —
@@ -3761,7 +3781,7 @@ class LinkaKeyboardService : InputMethodService() {
         // centre. When Space would autocorrect, the centre shows that
         // correction, so what Space will do is never a surprise; tap
         // any slot to insert it (SwiftKey-style accept).
-        val correction = if (prefs.autoCorrect && !prefixMyanmar &&
+        val correction = if (prefs.autoCorrect && detection.isPureLatin &&
             !fieldNoCorrect &&
             TypingTokenLogic.wordActionAllowed(beforeText)) {
             Dictionary.autoCorrect(prefix, recentWords.all())
@@ -3907,11 +3927,16 @@ class LinkaKeyboardService : InputMethodService() {
             before.dropLast(deleteLen).trimEnd()).lastOrNull()?.value
         if (deleteLen > 0) ic.deleteSurroundingText(deleteLen, 0)
         ic.commitText("$suggestion ", 1)
-        // Numbers are never learned as words.
-        if (!incognito() && !TypingTokenLogic.containsDigit(suggestion)) {
+        // Numbers and mixed-script tokens are never learned as words.
+        if (!incognito() && !TypingTokenLogic.containsDigit(suggestion) &&
+            LanguageDetection.detect(suggestion).isLearnable) {
             recentWords.learn(suggestion)
             // Learn the pair so next-word prediction adapts to Han.
-            if (prev != null && prev != suggestion) bigrams.learn(prev, suggestion)
+            if (prev != null && prev != suggestion &&
+                LanguageDetection.detect(prev).script !=
+                    LanguageDetection.Script.MIXED) {
+                bigrams.learn(prev, suggestion)
+            }
         }
         updateSuggestionsSoon()
     }

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 KOTLINC="${KOTLINC:-kotlinc}"
-PURE="app/src/main/java/com/han/linka/FloatingLogic.kt app/src/main/java/com/han/linka/PanelMetrics.kt app/src/main/java/com/han/linka/PastePhotoLogic.kt app/src/main/java/com/han/linka/TypingTokenLogic.kt app/src/main/java/com/han/linka/PcToggleLogic.kt app/src/main/java/com/han/linka/VoiceLifecycle.kt"
+PURE="app/src/main/java/com/han/linka/FloatingLogic.kt app/src/main/java/com/han/linka/PanelMetrics.kt app/src/main/java/com/han/linka/PastePhotoLogic.kt app/src/main/java/com/han/linka/TypingTokenLogic.kt app/src/main/java/com/han/linka/PcToggleLogic.kt app/src/main/java/com/han/linka/VoiceLifecycle.kt app/src/main/java/com/han/linka/LanguageDetection.kt"
 mkdir -p /tmp/linka-tests
 for t in tests/*Test.kt; do
   grep -q "fun main" "$t" || { echo "skip $t (no main)"; continue; }
