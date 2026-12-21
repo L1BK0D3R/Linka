@@ -114,6 +114,8 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        currentPage = intent.getStringExtra("settings_page")
+            ?.takeIf { target -> pages().any { it.label == target } }
         buildUi()
         maybeRequestMic()
         maybeAutoCheckUpdate()
@@ -140,6 +142,9 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.getStringExtra("settings_page")
+            ?.takeIf { target -> pages().any { it.label == target } }
+            ?.let { currentPage = it; buildUi() }
         maybeRequestMic()
     }
 

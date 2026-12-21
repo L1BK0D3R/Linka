@@ -212,6 +212,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var gifQuery = ""
     private var gifLoadedFor: String? = null
     private var gifLoading = false
+    private var gifLoadingFor: String? = null
+    private var gifRequestId = 0
     private var gifError = ""
     private var gifSearchCapture = false
     private var emojiSearchCapture = false
@@ -229,6 +231,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var translateInput = ""
     private var translateResult: String? = null
     private var translateStatus = ""
+    private var translateBusy = false
     // Language picker sheet: null = closed, 0 = source, 1 = target.
     private var langPickerSide: Int? = null
     private var langQuery = ""
@@ -277,6 +280,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var ttsReady = false
     private var ttsSpeed = 1.0f
     private var readText = ""
+    private var readStatus = ""
+    private var ttsInitializing = false
     private var duckAddress = ""
     private var duckStatus = ""
     private var duckBusy = false
@@ -289,6 +294,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var listening = false
 
     private var aiStatus = ""
+    private var aiBusy = false
     private var aiResult: String? = null
     private var aiEmojis: List<String> = emptyList()
     // Inline autofill (Bitwarden / Google Password Manager / ...):
@@ -1911,7 +1917,8 @@ class LinkaKeyboardService : InputMethodService() {
         voiceWave = wave
         frame.addView(wave)
         val transcript = TextView(this).apply {
-            text = voicePartial
+            text = voicePartial.ifEmpty { voiceStatus.ifEmpty { "Listening…" } }
+            contentDescription = voicePartial.ifEmpty { voiceStatus.ifEmpty { "Voice input is listening" } }
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.keyText)
@@ -2355,11 +2362,12 @@ class LinkaKeyboardService : InputMethodService() {
      */
     private fun rebuildKeyboard() = showPanel(panel)
 
-    private fun openSettings(requestMic: Boolean = false) {
+    private fun openSettings(page: String? = null, requestMic: Boolean = false) {
         startActivity(
             Intent(this, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("request_mic", requestMic)
+                .putExtra("settings_page", page)
         )
     }
 
@@ -5549,9 +5557,14 @@ class LinkaKeyboardService : InputMethodService() {
     private fun openReadPanel() {
         val ic = currentInputConnection
         val selected = ic?.getSelectedText(0)?.toString()
-        readText = (selected?.takeIf { it.isNotBlank() }
+        val nextText = (selected?.takeIf { it.isNotBlank() }
             ?: ic?.getTextBeforeCursor(2000, 0)?.toString()
             ?: "").trim()
+        if (nextText != readText) {
+            tts?.stop()
+            readStatus = ""
+            readText = nextText
+        }
         showPanel(Panel.READ)
     }
 
@@ -5560,7 +5573,12 @@ class LinkaKeyboardService : InputMethodService() {
         container.addView(panelHeader("Read aloud", Icon.SPEAKER, Icon.CLIPBOARD,
             "Read clipboard text") {
             captureClipboard()
-            readText = clipboardStore.all().firstOrNull()?.text ?: readText
+            val clipboardText = clipboardStore.all().firstOrNull()?.text
+            if (!clipboardText.isNullOrBlank() && clipboardText != readText) {
+                tts?.stop()
+                readText = clipboardText
+                readStatus = ""
+            }
             showPanel(Panel.READ)
         })
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -5581,8 +5599,18 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
         })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(iconActionButton(Icon.PLAY, "Play") { speakReadText() })
-        row.addView(iconActionButton(Icon.STOP, "Stop") { tts?.stop() })
+        row.addView(iconActionButton(Icon.PLAY, "Play") { speakReadText() }.apply {
+            isEnabled = readText.isNotBlank()
+            alpha = if (isEnabled) 1f else 0.45f
+        })
+        row.addView(iconActionButton(Icon.STOP, "Stop") {
+            tts?.stop()
+            readStatus = "Stopped"
+            showPanel(Panel.READ)
+        }.apply {
+            isEnabled = readStatus == "Speaking…" || readStatus == "Preparing…"
+            alpha = if (isEnabled) 1f else 0.45f
+        })
         for (speed in listOf(0.8f, 1.0f, 1.2f)) {
             row.addView(smallButton(
                 (if (ttsSpeed == speed) "● " else "") + speed + "×"
@@ -5593,8 +5621,9 @@ class LinkaKeyboardService : InputMethodService() {
         }
         body.addView(row)
         body.addView(TextView(this).apply {
-            text = "Uses Android text-to-speech on this device. " +
-                "Burmese needs a my-MM voice installed."
+            text = listOfNotNull(readStatus.takeIf { it.isNotBlank() },
+                "Uses Android text-to-speech on this device. " +
+                "Burmese needs a my-MM voice installed.").joinToString("\n")
             textSize = 13f
             setTextColor(palette.mutedText)
             setPadding(dp(10), dp(6), dp(10), dp(4))
@@ -5608,23 +5637,62 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun speakReadText() {
         if (readText.isBlank()) return
-        val speak = {
-            val engine = tts
-            if (engine != null) {
+        val speak = speak@{
+            val engine = tts ?: return@speak
             val burmese = readText.any { it.code in 0x1000..0x109F }
-            engine.language = if (burmese) Locale("my", "MM") else Locale.US
-            engine.setSpeechRate(ttsSpeed)
-            engine.speak(readText.take(2000), TextToSpeech.QUEUE_FLUSH, null, "linka-read")
+            val languageResult = engine.setLanguage(
+                if (burmese) Locale("my", "MM") else Locale.US)
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                readStatus = if (burmese)
+                    "Burmese voice is not installed on this device."
+                else "The selected text-to-speech language is unavailable."
+                showPanel(Panel.READ)
+                return@speak
             }
+            engine.setOnUtteranceProgressListener(
+                object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        handler.post {
+                            readStatus = "Speaking…"
+                            if (panel == Panel.READ) showPanel(Panel.READ)
+                        }
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        handler.post {
+                            readStatus = "Finished"
+                            if (panel == Panel.READ) showPanel(Panel.READ)
+                        }
+                    }
+                    override fun onError(utteranceId: String?) {
+                        handler.post {
+                            readStatus = "Text-to-speech failed."
+                            if (panel == Panel.READ) showPanel(Panel.READ)
+                        }
+                    }
+                })
+            engine.setSpeechRate(ttsSpeed)
+            readStatus = "Preparing…"
+            val result = engine.speak(readText.take(2000),
+                TextToSpeech.QUEUE_FLUSH, null, "linka-read")
+            if (result == TextToSpeech.ERROR) readStatus = "Could not start text-to-speech."
+            showPanel(Panel.READ)
         }
         if (ttsReady && tts != null) {
             speak()
         } else {
+            if (ttsInitializing) return
+            ttsInitializing = true
+            readStatus = "Preparing…"
             tts = TextToSpeech(this) { status ->
+                ttsInitializing = false
                 ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) speak() else Toast.makeText(
-                    this, "Text-to-speech not available", Toast.LENGTH_SHORT
-                ).show()
+                if (ttsReady) speak() else {
+                    readStatus = "Text-to-speech not available."
+                    tts = null
+                    Toast.makeText(this, readStatus, Toast.LENGTH_SHORT).show()
+                    if (panel == Panel.READ) showPanel(Panel.READ)
+                }
             }
         }
     }
@@ -6000,14 +6068,14 @@ class LinkaKeyboardService : InputMethodService() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        container.addView(panelHeader("Stickers", Icon.STICKER, Icon.PLUS, "Create sticker") {
-            openSettings()
+        container.addView(panelHeader("Stickers", Icon.STICKER, Icon.GEAR, "Sticker settings") {
+            openSettings("GIF & Stickers")
         })
         val stickers = StickerStore.all(this)
         if (stickers.isEmpty()) {
             container.addView(TextView(this).apply {
-                text = "No stickers yet. Tap the + button and pick a photo " +
-                    "in Settings → Stickers."
+                text = "No stickers yet. Open Settings → GIF & Stickers " +
+                    "to create one from a photo."
                 textSize = 14f
                 setTextColor(palette.mutedText)
                 setPadding(dp(14), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP), dp(14), dp(6))
@@ -6423,8 +6491,11 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(2)) }
-            contentDescription = "Generated DuckDuckGo address. " +
-                "Tap to insert."
+            contentDescription = when {
+                duckBusy -> "Generating DuckDuckGo email address"
+                duckAddress.isNotEmpty() -> "Generated DuckDuckGo address. Tap to insert."
+                else -> "No DuckDuckGo address generated yet"
+            }
             attachPressEffect(this)
             setOnClickListener {
                 if (duckAddress.isNotEmpty()) {
@@ -6552,14 +6623,21 @@ class LinkaKeyboardService : InputMethodService() {
                 ?: ic?.getTextBeforeCursor(1000, 0)?.toString() ?: "").trim()
             showPanel(Panel.TRANSLATE)
         })
-        buttons.addView(iconActionButton(Icon.TRANSLATE, "Translate",
-            primary = true) { runTranslate() })
+        buttons.addView(iconActionButton(Icon.TRANSLATE,
+            if (translateBusy) "Translating…" else "Translate",
+            primary = true) { runTranslate() }.apply {
+            isEnabled = !translateBusy
+            alpha = if (isEnabled) 1f else 0.55f
+        })
         if (translateInput.isNotEmpty()) {
             buttons.addView(iconActionButton(Icon.CLOSE, "Clear") {
                 translateInput = ""
                 translateResult = null
                 translateStatus = ""
                 showPanel(Panel.TRANSLATE)
+            }.apply {
+                isEnabled = !translateBusy
+                alpha = if (isEnabled) 1f else 0.45f
             })
         }
         body.addView(buttons)
@@ -6637,14 +6715,22 @@ class LinkaKeyboardService : InputMethodService() {
                 attachPressEffect(this)
                 setOnClickListener { feedback(); openLangPicker(side) }
             }
-        row.addView(pill(translateSource(), 0))
+        row.addView(pill(translateSource(), 0).apply {
+            isEnabled = !translateBusy
+            alpha = if (isEnabled) 1f else 0.55f
+        })
         row.addView(IconView(this, Icon.SWAP, palette.accent, 24f).apply {
             contentDescription = "Swap languages"
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
             attachPressEffect(this)
+            isEnabled = !translateBusy
+            alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener { feedback(); swapTranslateLanguages() }
         })
-        row.addView(pill(translateTarget(), 1))
+        row.addView(pill(translateTarget(), 1).apply {
+            isEnabled = !translateBusy
+            alpha = if (isEnabled) 1f else 0.55f
+        })
         return row
     }
 
@@ -6908,6 +6994,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun runTranslate() {
+        if (translateBusy) return
         val text = translateInput.trim()
         if (text.isEmpty()) {
             translateStatus = "Type some text first."
@@ -6919,6 +7006,7 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.TRANSLATE)
             return
         }
+        translateBusy = true
         translateStatus = "Translating…"
         translateResult = null
         showPanel(Panel.TRANSLATE)
@@ -6929,6 +7017,7 @@ class LinkaKeyboardService : InputMethodService() {
         Thread {
             val result = AiClient.generate(apiKey, model, prompt)
             handler.post {
+                translateBusy = false
                 when (result) {
                     is AiClient.Result.Ok -> {
                         translateResult = result.text
@@ -7018,9 +7107,9 @@ class LinkaKeyboardService : InputMethodService() {
         }
 
         val cacheKey = gifQuery.trim().lowercase()
-        if (gifLoadedFor != cacheKey && !gifLoading) loadGifs(cacheKey)
+        if (gifLoadedFor != cacheKey && gifLoadingFor != cacheKey) loadGifs(cacheKey)
         when {
-            gifLoading && gifItems.isEmpty() ->
+            gifLoading && gifLoadedFor != cacheKey ->
                 container.addView(gifStatus("Loading GIFs…"))
             gifError.isNotEmpty() && gifItems.isEmpty() -> {
                 container.addView(gifStatus(gifError))
@@ -7109,7 +7198,9 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun loadGifs(cacheKey: String) {
+        val requestId = ++gifRequestId
         gifLoading = true
+        gifLoadingFor = cacheKey
         gifError = ""
         val key = prefs.effectiveGifApiKey
         val query = gifQuery
@@ -7117,7 +7208,9 @@ class LinkaKeyboardService : InputMethodService() {
             try {
                 val items = GifClient.fetch(key, query)
                 handler.post {
+                    if (requestId != gifRequestId) return@post
                     gifLoading = false
+                    gifLoadingFor = null
                     gifItems = items
                     gifLoadedFor = cacheKey
                     if (panel == Panel.EMOJI && emojiCategory == -4) {
@@ -7126,7 +7219,9 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             } catch (e: Exception) {
                 handler.post {
+                    if (requestId != gifRequestId) return@post
                     gifLoading = false
+                    gifLoadingFor = null
                     gifItems = emptyList()
                     gifError = e.message ?: "GIF load failed."
                     gifLoadedFor = cacheKey
@@ -7320,6 +7415,9 @@ class LinkaKeyboardService : InputMethodService() {
                     layoutParams = LinearLayout.LayoutParams(
                         0, dp(PanelMetrics.AI_ACTION_H_DP), 1f)
                         .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                    isEnabled = !aiBusy
+                    alpha = if (isEnabled) 1f else 0.55f
+                    contentDescription = if (aiBusy) "$label unavailable while AI is working" else label
                     attachPressEffect(this)
                     setOnClickListener { feedback(); runAi(action) }
                 })
@@ -7359,6 +7457,8 @@ class LinkaKeyboardService : InputMethodService() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     dp(PanelMetrics.AI_TONE_CHIP_H_DP)
                 ).apply { setMargins(dp(2), dp(2), dp(2), dp(3)) }
+                isEnabled = !aiBusy
+                alpha = if (isEnabled) 1f else 0.55f
                 attachPressEffect(this)
                 setOnClickListener {
                     feedback()
@@ -7464,6 +7564,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun runAi(action: String) {
+        if (aiBusy) return
         val ic = currentInputConnection
         val selected = ic?.getSelectedText(0)?.toString()
         aiHadSelection = !selected.isNullOrEmpty()
@@ -7488,6 +7589,7 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.AI)
             return
         }
+        aiBusy = true
         aiStatus = "Thinking…"
         aiResult = null
         aiEmojis = emptyList()
@@ -7498,6 +7600,7 @@ class LinkaKeyboardService : InputMethodService() {
         Thread {
             val result = AiClient.generate(apiKey, model, prompt)
             handler.post {
+                aiBusy = false
                 when (result) {
                     is AiClient.Result.Ok -> {
                         if (action == "emoji") {
