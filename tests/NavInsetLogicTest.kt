@@ -91,6 +91,48 @@ fun main() {
     check("total adjacent",
         NavInsetLogic.totalBottomSpacingPx(0, rootPad, keyMargin), 30)
 
+    // Effective inset: navigationBars can under-report the
+    // gesture area or read 0 while transiently hidden;
+    // mandatory gestures / tappable element must win.
+    check("effective navBars only",
+        NavInsetLogic.effectiveNavInsetPx(72, 0, 0), 72)
+    check("effective mandatory larger",
+        NavInsetLogic.effectiveNavInsetPx(36, 72, 0), 72)
+    check("effective navBars zero gesture",
+        NavInsetLogic.effectiveNavInsetPx(0, 72, 0), 72)
+    check("effective tappable 3btn",
+        NavInsetLogic.effectiveNavInsetPx(144, 0, 144), 144)
+    check("effective all zero",
+        NavInsetLogic.effectiveNavInsetPx(0, 0, 0), 0)
+    // With effective inset, behind-bar pad covers full
+    // gesture area even if navigationBars reported less.
+    val eff = NavInsetLogic.effectiveNavInsetPx(36, 72, 0)
+    check("effective behind pad", pad(eff, screen), 72)
+    check("effective behind gap", gap(eff, screen), 30)
+
+    // Stale/unknown geometry (decor not attached/laid out,
+    // location (0,0), windowBottom = keyboard height):
+    // provisional full pad, never the stuck-at-0 overlap.
+    check("stale geometry provisional",
+        NavInsetLogic.dockedBottomPaddingPx(gNav, 900, screen,
+            geometryKnown = false), gNav)
+    check("stale geometry 3btn provisional",
+        NavInsetLogic.dockedBottomPaddingPx(bNav, 900, screen,
+            geometryKnown = false), bNav)
+    // Once geometry known: adjacent (system placement,
+    // decorFits=true) pad 0; behind-bar pad full overlap.
+    check("known adjacent pad",
+        NavInsetLogic.dockedBottomPaddingPx(gNav, gTop, screen,
+            geometryKnown = true), 0)
+    check("known behind pad",
+        NavInsetLogic.dockedBottomPaddingPx(gNav, screen, screen,
+            geometryKnown = true), gNav)
+    // Bottom row bounds above navTop in every known case:
+    // gap asserted 30px (10dp) above, never negative.
+    check("bottom row above navTop gesture", gap(gNav, screen), 30)
+    check("bottom row above navTop 3btn", gap(bNav, screen), 30)
+    check("bottom row above navTop adjacent", gap(gNav, gTop), 30)
+
     if (failures > 0) { println("NavInsetLogicTest: $failures FAIL"); kotlin.system.exitProcess(1) }
     println("NavInsetLogicTest: $total/$total PASS")
 }

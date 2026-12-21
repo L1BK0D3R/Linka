@@ -504,24 +504,36 @@ class LinkaKeyboardService : InputMethodService() {
             // the area behind/around the phone navigation bar reads
             // as one continuous surface (Han, v1.97).
             setBackgroundColor(palette.background)
-            // Docked draws behind the nav bar (decorFits=false in
-            // applyFloatingPresentation), so BOTH gesture and
-            // 3-button modes pad the measured window/nav overlap:
+            // Docked does NOT draw behind the nav bar: decorFits
+            // stays true (applyFloatingPresentation), so the
+            // system itself places the IME window above the nav
+            // bar (v1.97 placement). Wrapper padding is only a
+            // measured safety net for OEMs that still extend the
+            // window behind the bar: pad the actual overlap so
             // keys end ~10dp (root pad + key margin) above
-            // nav-bar top, never underneath it. Zero pad in
-            // gesture mode buried the bottom row behind the bar.
-            // Wrapper bg + navigationBarColor keep v1.97 surface.
+            // nav-bar top, never underneath it, and pad 0 when
+            // the window is already adjacent (no double-count,
+            // the original excessive-gap bug).
+            // Effective inset = max(navigationBars,
+            // mandatorySystemGestures, tappableElement), read
+            // ignoring visibility: navigationBars alone can
+            // under-report (or report 0 while the bar is
+            // transiently hidden) the gesture area the bottom
+            // row must stay above. Wrapper bg +
+            // navigationBarColor keep the v1.97 surface.
             setOnApplyWindowInsetsListener { v, insets ->
                 val bottom = if (Build.VERSION.SDK_INT >= 30)
-                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                    insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.navigationBars()).bottom
                 else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
-                navInsetPx = bottom
                 if (Build.VERSION.SDK_INT >= 30) {
-                    gestureInsetPx = insets.getInsets(
+                    gestureInsetPx = insets.getInsetsIgnoringVisibility(
                         WindowInsets.Type.mandatorySystemGestures()).bottom
-                    tappableInsetPx = insets.getInsets(
+                    tappableInsetPx = insets.getInsetsIgnoringVisibility(
                         WindowInsets.Type.tappableElement()).bottom
                 } else { gestureInsetPx = 0; tappableInsetPx = bottom }
+                navInsetPx = NavInsetLogic.effectiveNavInsetPx(
+                    bottom, gestureInsetPx, tappableInsetPx)
                 // Floating: card is margin-positioned inside a
                 // full-screen window, wrapper padding would shift it.
                 v.setPadding(0, 0, 0,
@@ -594,16 +606,44 @@ class LinkaKeyboardService : InputMethodService() {
      */
     private fun dockedNavPaddingPx(wrap: View): Int {
         val decor = window?.window?.decorView
-        if (decor == null || decor.height <= 0) {
-            // No decor yet: provisional full-inset pad (keys
-            // never behind the bar); layout listener recomputes
-            // from real bounds once the window exists.
-            return NavInsetLogic.dockedBottomPaddingPx(navInsetPx, 0, 0)
+        // Geometry is only trustworthy once decor+wrapper are
+        // attached AND laid out. Before that getLocationOnScreen
+        // can return (0,0) with a measured keyboard height, so
+        // windowBottom reads as mid-screen, overlap reads 0 and
+        // pad stuck at 0 even though the window later sits at
+        // the screen bottom behind the nav bar — and no later
+        // callback recomputed it (onWindowShown/refresh called
+        // applyFloatingPresentation, a no-op when the mode had
+        // not changed). Unknown geometry pads the full
+        // effective inset provisionally; layout/insets/
+        // windowShown recompute from real bounds.
+        val known = decor != null && decor.height > 0 &&
+            decor.isAttachedToWindow && decor.isLaidOut &&
+            wrap.isAttachedToWindow && wrap.isLaidOut
+        if (!known) {
+            return NavInsetLogic.dockedBottomPaddingPx(
+                navInsetPx, 0, 0, geometryKnown = false)
         }
-        val loc = IntArray(2); decor.getLocationOnScreen(loc)
+        val loc = IntArray(2); decor!!.getLocationOnScreen(loc)
         val windowBottom = loc[1] + decor.height
         return NavInsetLogic.dockedBottomPaddingPx(
-            navInsetPx, windowBottom, screenBottomPx(windowBottom))
+            navInsetPx, windowBottom, screenBottomPx(windowBottom),
+            geometryKnown = true)
+    }
+
+    /**
+     * Recompute docked wrapper pad from current geometry.
+     * Called on every applyFloatingPresentation (not only mode
+     * changes), posted from onWindowShown and on configuration
+     * change — the moments window placement is final. Docked
+     * only; floating pad stays 0 and is never touched here.
+     * Idempotent: same geometry -> same pad, no accumulation.
+     */
+    private fun reapplyDockedNavPadding() {
+        if (prefs.floatingMode) return
+        val wrap = wrapper ?: return
+        val pad = dockedNavPaddingPx(wrap)
+        if (wrap.paddingBottom != pad) wrap.setPadding(0, 0, 0, pad)
     }
 
     /**
@@ -710,18 +750,26 @@ class LinkaKeyboardService : InputMethodService() {
                         lp.dimAmount = 0f
                         win.attributes = lp
                     } else {
-                        // Draw behind the nav bar so the docked
-                        // window bottom is the screen bottom, not
-                        // navTop; wrapper then pads the measured
-                        // overlap in BOTH nav modes so keys end
-                        // ~10dp above nav-bar top (wrapper bg +
-                        // navigationBarColor keep v1.97 surface).
+                        // Do NOT draw behind the nav bar. With
+                        // decorFits=true the system places the
+                        // docked IME window above the nav bar
+                        // (v1.97 placement; the original gap was
+                        // padding the inset on top of that), so
+                        // keys end ~10dp above nav-bar top with
+                        // pad 0. decorFits=false (v2 gap fix)
+                        // moved the window behind the bar and
+                        // made correctness depend entirely on
+                        // pad timing/inset reporting — bottom
+                        // row overlapped the bar on device.
+                        // Measured-overlap pad remains as a
+                        // safety net if an OEM extends the
+                        // window behind the bar anyway.
                         if (Build.VERSION.SDK_INT >= 30)
-                            win.setDecorFitsSystemWindows(false)
+                            win.setDecorFitsSystemWindows(true)
                         else @Suppress("DEPRECATION")
                             win.decorView.systemUiVisibility =
-                                win.decorView.systemUiVisibility or
-                                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                win.decorView.systemUiVisibility and
+                                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv()
                         win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT)
                         win.setBackgroundDrawable(ColorDrawable(palette.background))
@@ -752,6 +800,12 @@ class LinkaKeyboardService : InputMethodService() {
             view.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             gripLeft?.visibility = View.GONE; gripRight?.visibility = View.GONE
+            // Every call, not only mode changes: refresh() and
+            // onWindowShown reach here with the mode unchanged,
+            // and pad must still be recomputed once placement
+            // is final. Posted so bounds are post-layout.
+            reapplyDockedNavPadding()
+            wrap.post { reapplyDockedNavPadding(); logGeometry("reapply") }
         }
     }
 
@@ -1007,6 +1061,9 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         if (prefs.floatingMode) { transientFrame = null; refresh() }
+        else wrapper?.post {
+            reapplyDockedNavPadding(); logGeometry("configChange")
+        }
         logGeometry("configChange")
     }
 
@@ -1120,6 +1177,12 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        // Window placement is final now; recompute docked pad
+        // post-layout even if mode/insets/layout did not change
+        // since an early (stale-geometry) pad computation.
+        wrapper?.post {
+            reapplyDockedNavPadding(); logGeometry("windowShown")
+        }
         logGeometry("windowShown")
         if (appliedFloating != prefs.floatingMode) refresh()
         else applyFloatingPresentation()

@@ -58,7 +58,7 @@ fun main() {
         svc.contains("if (!prefs.floatingMode) applyNavigationBarColor()"))
     check("outer frame background = keyboard background",
         svc.contains("setBackgroundColor(palette.background)\n" +
-            "            // Docked draws behind the nav bar"))
+            "            // Docked does NOT draw behind the nav bar: decorFits"))
     check("bottom nav inset pads content (API 30 type)",
         svc.contains("WindowInsets.Type.navigationBars()).bottom"))
     check("bottom nav inset fallback pre-API 30",
@@ -67,6 +67,15 @@ fun main() {
         svc.contains("if (prefs.floatingMode) 0 else dockedNavPaddingPx(v)"))
     check("docked padding is measured overlap, not raw inset",
         svc.contains("NavInsetLogic.dockedBottomPaddingPx("))
+    check("effective inset covers gesture area",
+        svc.contains("NavInsetLogic.effectiveNavInsetPx(") &&
+        svc.contains("getInsetsIgnoringVisibility"))
+    check("docked pad recomputed on window shown",
+        svc.substringAfter("override fun onWindowShown()")
+            .substringBefore("override fun")
+            .contains("reapplyDockedNavPadding()"))
+    check("no decorFits=false anywhere (docked+floating fit)",
+        !svc.contains("setDecorFitsSystemWindows(false)"))
 
     // --- AI panel dedupe ---
     val panel = svc.substringAfter("private fun buildAiPanel()")
