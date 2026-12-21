@@ -7071,8 +7071,12 @@ class LinkaKeyboardService : InputMethodService() {
     private fun buildGifContent(searchMode: Boolean = false): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = dp(6)
+            }
         }
         if (prefs.effectiveGifApiKey.isBlank()) {
             container.addView(TextView(this).apply {
@@ -7145,6 +7149,9 @@ class LinkaKeyboardService : InputMethodService() {
                     i += 3
                 }
                 container.addView(ScrollView(this).apply {
+                    isVerticalScrollBarEnabled = false
+                    clipToPadding = true
+                    setPadding(0, dp(4), 0, 0)
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                     addView(grid)
