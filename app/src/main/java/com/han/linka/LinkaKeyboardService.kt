@@ -1796,7 +1796,9 @@ class LinkaKeyboardService : InputMethodService() {
      *  the toolbar never changes size when typing starts or ends,
      *  whatever the icon size or pinned-tool count (8 included). */
     private fun toolbarStripHeightDp(): Int =
-        maxOf(44, prefs.toolbarIconSizeDp + 20)
+        // Keep the toolbar comfortable to tap at the default icon size.
+        // Icon + vertical breathing room + margins fit without clipping.
+        maxOf(48, prefs.toolbarIconSizeDp + 24)
 
     private fun buildToolbar(): View {
         val container = LinearLayout(this).apply {
@@ -1840,7 +1842,7 @@ class LinkaKeyboardService : InputMethodService() {
         // each button also carries 1+1dp margins. The old formula
         // ignored the padding, so with 8 pinned tools the row
         // overflowed its inner width and the strip resized/clipped.
-        toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 20,
+        toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 24,
             ((screenDp - 22) / (pinnedCount + 1)).toInt() - 2).coerceAtLeast(28)
         val toolViews = mutableListOf<View>()
         for (tool in toolbarCatalog().filter { it.id in mainRowIds }
@@ -2009,7 +2011,7 @@ class LinkaKeyboardService : InputMethodService() {
                     keyBackground(palette.specialKeyBackground, toolbarRadius())
                 else null
             layoutParams = LinearLayout.LayoutParams(
-                dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 16)).apply {
+                dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 20)).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))
             }
             attachPressEffect(this)
@@ -2163,7 +2165,7 @@ class LinkaKeyboardService : InputMethodService() {
                 else -> null
             }
             layoutParams = LinearLayout.LayoutParams(
-                dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 16)).apply {
+                dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 20)).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))
             }
             isClickable = true
