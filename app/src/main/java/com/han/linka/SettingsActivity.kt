@@ -1542,10 +1542,6 @@ class SettingsActivity : Activity() {
             prefs.quickPaste = it
         })
         addView(dividerView())
-        addView(switchRow("Double-tap key for alternate",
-            "English keys; မြန်မာ ျြွှိီဲ့ံ်္ always toggles",
-            prefs.doubleTapAlternate) { prefs.doubleTapAlternate = it })
-        addView(dividerView())
         addView(switchRow("Auto ာ/ါ selection",
             "Tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ otherwise (incl. ော/ေါ)",
             prefs.autoAa) { prefs.autoAa = it })
