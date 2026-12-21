@@ -6014,9 +6014,32 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun buildGifSearchChipsRow(): View {
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (term in listOf("trending", "funny", "love", "happy", "sad", "wow", "thanks", "good morning", "cat", "dance")) chips.addView(chip(term) { gifQuery = if (term == "trending") "" else term; gifLoadedFor = null; updateGifSearchField(); handler.removeCallbacks(gifSearchDebounce); showPanel(Panel.EMOJI) })
-        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.EMOJI_CHIPS_ROW_DP)); addView(chips) }
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(3), 0, dp(3))
+        }
+        for (term in listOf("trending", "funny", "love", "happy", "sad", "wow", "thanks", "good morning", "cat", "dance")) {
+            chips.addView(chip(term) {
+                gifQuery = if (term == "trending") "" else term
+                gifLoadedFor = null
+                updateGifSearchField()
+                handler.removeCallbacks(gifSearchDebounce)
+                showPanel(Panel.EMOJI)
+            })
+        }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = true
+            clipToPadding = true
+            setBackgroundColor(palette.background)
+            elevation = dp(3).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(PanelMetrics.EMOJI_CHIPS_ROW_DP)
+            ).apply { bottomMargin = dp(12) }
+            addView(chips)
+        }
     }
 
     /** Recent searches first, then popular terms; tap = live search. */
@@ -7075,7 +7098,7 @@ class LinkaKeyboardService : InputMethodService() {
             clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(6)
+                topMargin = dp(12)
             }
         }
         if (prefs.effectiveGifApiKey.isBlank()) {
