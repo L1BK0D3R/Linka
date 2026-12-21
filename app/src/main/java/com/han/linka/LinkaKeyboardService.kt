@@ -2564,7 +2564,6 @@ class LinkaKeyboardService : InputMethodService() {
                 KeyType.LETTERS -> "Letters"
                 KeyType.NUMPAD -> "Number pad"
                 KeyType.NUMPAD_LANG -> "Switch number language"
-                KeyType.NUMPAD_LANG -> "Switch number language"
                 else -> label
             }
             view.contentDescription = if (secondary != null)
