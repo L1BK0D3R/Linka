@@ -409,6 +409,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
             when {
                 emojiSearchMode -> exitEmojiSearch()
+                gifSearchMode -> exitGifSearch()
                 langPickerSide != null -> closeLangPicker()
                 gifSearchCapture -> {
                     gifSearchCapture = false
@@ -7092,15 +7093,7 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                if (gifQuery.isNotBlank()) {
-                    gifQuery = ""
-                    gifLoadedFor = null
-                    showPanel(Panel.EMOJI)
-                } else {
-                    gifSearchCapture = true
-                    showPanel(Panel.KEYBOARD)
-                    updateSuggestionsSoon()
-                }
+                enterGifSearch()
             }
         })
         // Quick category chips (tap = search that term).
