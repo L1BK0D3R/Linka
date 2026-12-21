@@ -1541,6 +1541,10 @@ class SettingsActivity : Activity() {
             prefs.doubleSpacePeriod = it
         })
         addView(dividerView())
+        addView(switchRow("Auto space after punctuation",
+            "English: add a space after . , ! ? ; :",
+            prefs.autoSpaceAfterPunctuation) { prefs.autoSpaceAfterPunctuation = it })
+        addView(dividerView())
         addView(switchRow("WhatsApp Enter = new line",
             "Enter inserts a line break in WhatsApp instead of sending",
             prefs.whatsappEnterNewline) { prefs.whatsappEnterNewline = it })

@@ -141,6 +141,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autocorrect", true); set(v) = sp.edit().putBoolean("autocorrect", v).apply()
     var doubleSpacePeriod: Boolean
         get() = sp.getBoolean("double_space", true); set(v) = sp.edit().putBoolean("double_space", v).apply()
+    /** Add a trailing space after English punctuation. */
+    var autoSpaceAfterPunctuation: Boolean
+        get() = sp.getBoolean("auto_space_after_punctuation", true)
+        set(v) = sp.edit().putBoolean("auto_space_after_punctuation", v).apply()
     var suggestions: Boolean
         get() = sp.getBoolean("suggestions", true); set(v) = sp.edit().putBoolean("suggestions", v).apply()
     var keyBorders: Boolean

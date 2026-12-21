@@ -3820,6 +3820,21 @@ class LinkaKeyboardService : InputMethodService() {
             if (sentenceStart) text = text.uppercase()
         }
         ic.commitText(text, 1)
+        // Keep English sentences flowing: after sentence/list punctuation,
+        // add one trailing space unless the editor already has whitespace
+        // there. Skip decimals, selected text, and sensitive/no-correct fields.
+        if (prefs.autoSpaceAfterPunctuation && language == "en" &&
+            !fieldNoCorrect && ic.getSelectedText(0).isNullOrEmpty() &&
+            output.length == 1 && output[0] in ".,!?;:" &&
+            !(output == "." && before.lastOrNull()?.isDigit() == true &&
+                ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isDigit() == true)
+        ) {
+            val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+            if (after.isEmpty() ||
+                (!after.first().isWhitespace() && after.first() !in "\")]}»’\u0022")) {
+                ic.commitText(" ", 1)
+            }
+        }
     }
 
     /** Inserts text and offers one-tap Undo in the suggestion strip. */
