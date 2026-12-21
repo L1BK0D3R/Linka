@@ -2876,7 +2876,6 @@ class LinkaKeyboardService : InputMethodService() {
                             val now = System.currentTimeMillis()
                             val alts = if (key.type == KeyType.CHAR) alternatesFor(key)
                                 else emptyList()
-                            val single = key.output.singleOrNull()
                             val mySigns = setOf(
                                 "ျ", "ှ", "ြ", "ဲ", "ါ", "ွ",
                                 "ိ", "ီ", "့", "ံ", "်", "္"
