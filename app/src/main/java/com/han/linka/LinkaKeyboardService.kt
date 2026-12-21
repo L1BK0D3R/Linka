@@ -5741,7 +5741,7 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
         container.addView(buildPanelDragHandle())
-        container.addView(buildEmojiSearchHeader())
+        container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4))
         // A kept query (after Done/Enter) shows its results full-panel
         // until cleared or a category tab is tapped.
         if (emojiQuery.isNotBlank()) {
@@ -5827,7 +5827,8 @@ class LinkaKeyboardService : InputMethodService() {
         })
         container.addView(tabRow)
         if (emojiCategory == -4) {
-            container.addView(buildGifContent())
+            container.addView(buildGifSearchChipsRow())
+            container.addView(buildGifContent(searchMode = true))
             return container
         }
 
@@ -7072,45 +7073,6 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        if (!searchMode) {
-        // Search bar: tapping switches to the keyboard in capture mode,
-        // where typing edits the query instead of the host app.
-        container.addView(TextView(this).apply {
-            text = if (gifQuery.isBlank()) "Search GIFs"
-                else gifQuery
-            textSize = 14f
-            setTextColor(if (gifQuery.isBlank()) palette.mutedText else palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
-            gravity = Gravity.CENTER_VERTICAL
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(12), 0, dp(12), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(PanelMetrics.GIF_SEARCH_DP)
-            ).apply { setMargins(dp(6), dp(3), dp(6), dp(3)) }
-            attachPressEffect(this)
-            setOnClickListener {
-                feedback()
-                enterGifSearch()
-            }
-        })
-        // Quick category chips (tap = search that term).
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (term in listOf("", "funny", "love", "happy", "sad", "wow",
-            "thanks", "good morning", "cat", "dance")) {
-            chips.addView(chip(if (term.isEmpty()) "Trending" else term) {
-                gifQuery = term
-                gifLoadedFor = null
-                showPanel(Panel.EMOJI)
-            })
-        }
-        container.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(chips)
-        })
-
         }
         if (prefs.effectiveGifApiKey.isBlank()) {
             container.addView(TextView(this).apply {
