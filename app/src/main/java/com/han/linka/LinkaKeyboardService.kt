@@ -2876,7 +2876,6 @@ class LinkaKeyboardService : InputMethodService() {
                             val now = System.currentTimeMillis()
                             val alts = if (key.type == KeyType.CHAR) alternatesFor(key)
                                 else emptyList()
-                            val single = key.output.singleOrNull()
                             val mySigns = setOf(
                                 "ျ", "ှ", "ြ", "ဲ", "ါ", "ွ",
                                 "ိ", "ီ", "့", "ံ", "်", "္"
@@ -2884,13 +2883,11 @@ class LinkaKeyboardService : InputMethodService() {
                             val mySignSwap = language == "my" &&
                                 key.output in mySigns &&
                                 alts.firstOrNull() in mySigns
-                            val safeSwap = mySignSwap || (language != "my" &&
-                                single != null &&
-                                single.code !in 0x1000..0x109F &&
-                                Character.getType(single) !in intArrayOf(
-                                    Character.NON_SPACING_MARK.toInt(),
-                                    Character.COMBINING_SPACING_MARK.toInt(),
-                                    Character.ENCLOSING_MARK.toInt()))
+                            // Phone English keys must always repeat their base
+                            // character on a quick second tap. Alternate characters
+                            // are selected only through the long-press popup.
+                            // Myanmar sign double-tap swapping remains supported.
+
                             val ic = currentInputConnection
                             val before = ic?.getTextBeforeCursor(
                                 key.output.length, 0)?.toString()
@@ -2900,17 +2897,21 @@ class LinkaKeyboardService : InputMethodService() {
                             val beforeMatches = if (key.output == "ါ" &&
                                 prefs.autoAa) before == "ါ" || before == "ာ"
                                 else before == key.output
-                            if (!pcMode() && safeSwap &&
-                                (mySignSwap || prefs.doubleTapAlternate) &&
-                                alts.isNotEmpty() && beforeMatches &&
-                                lastTapOutput == key.output && now - lastTapAt < 320) {
+                            if (!pcMode() &&
+                                KeyDoubleTapLogic.shouldSwap(
+                                    isMyanmarSign = mySignSwap,
+                                    hasAlternate = alts.isNotEmpty(),
+                                    previousMatches = beforeMatches &&
+                                        lastTapOutput == key.output,
+                                    withinWindow = now - lastTapAt < 320
+                                )) {
                                 ic?.deleteSurroundingText(key.output.length, 0)
                                 commitChar(alts[0])
                                 afterCharCommitted()
                                 lastTapOutput = ""; lastTapAt = 0
                             } else {
                                 onKey(key)
-                                if (key.type == KeyType.CHAR && safeSwap) {
+                                if (key.type == KeyType.CHAR && mySignSwap) {
                                     lastTapOutput = key.output; lastTapAt = now
                                 } else {
                                     lastTapOutput = ""; lastTapAt = 0
