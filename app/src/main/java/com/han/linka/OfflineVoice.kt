@@ -181,7 +181,12 @@ private class FreococoModel(context: Context) : AutoCloseable {
         }
     }
 
-    override fun close() = session.close()
+    private val sessionClosed = AtomicBoolean(false)
+    // Close only this session; the OrtEnvironment is shared process-wide
+    // and must never be closed here.
+    override fun close() {
+        if (sessionClosed.compareAndSet(false, true)) session.close()
+    }
 }
 
 sealed interface VoiceEvent {
@@ -210,8 +215,11 @@ class OfflineVoice(
     private val previewWorker = Executors.newSingleThreadExecutor()
     @Volatile private var finish = false
     @Volatile private var cancelled = false
-    @Volatile private var closed = false
+    private val closed = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
+    // Model creation/use/close serialized: preview thread may create or
+    // decode while the worker finishes; close can never race either.
+    private val model = LockedResource { FreococoModel(context) }
 
     val isRunning: Boolean get() = running.get()
 
@@ -226,11 +234,12 @@ class OfflineVoice(
             report(VoiceEvent.Problem("Voice model not downloaded"))
             return
         }
-        if (closed) return
+        if (closed.get()) return
         if (!running.compareAndSet(false, true)) return
         finish = false
         cancelled = false
-        worker.execute {
+        model.reset()
+        val submitted = tryExecute(worker) {
             val event = try {
                 capture()
             } catch (e: SecurityException) {
@@ -244,6 +253,8 @@ class OfflineVoice(
             }
             if (!cancelled) main.post { if (!cancelled) report(event) }
         }
+        // close() won the race and shut the worker down first.
+        if (!submitted) running.set(false)
     }
 
     fun stop() { finish = true }
@@ -254,8 +265,7 @@ class OfflineVoice(
      *  service creates a fresh OfflineVoice per mic tap). Without
      *  this, every voice session leaked two executor threads. */
     fun close() {
-        if (closed) return
-        closed = true
+        if (!closed.compareAndSet(false, true)) return
         cancel()
         worker.shutdownNow()
         previewWorker.shutdownNow()
@@ -298,13 +308,14 @@ class OfflineVoice(
         var voicedSamples = 0
         var lastVoiceAt = 0
         var noise = -1.0
-        var previewBusy = false
+        val previewBusy = AtomicBoolean(false)
         var lastPreviewAt = 0
         var peak = 0
         var run = 0
         var lastLevelAt = 0L
-        val model: Lazy<FreococoModel> = lazy { FreococoModel(context) }
+        val effects = mutableListOf<AutoCloseable>()
         try {
+          try {
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 "Microphone did not start (another app may be using it)"
@@ -313,16 +324,28 @@ class OfflineVoice(
             // without gain, normal-volume speech reached the ASR model
             // far too quiet and only shouting worked.
             val session = recorder.audioSessionId
-            if (AutomaticGainControl.isAvailable())
-                runCatching { AutomaticGainControl.create(session)?.enabled = true }
-            if (NoiseSuppressor.isAvailable())
-                runCatching { NoiseSuppressor.create(session)?.enabled = true }
-            if (AcousticEchoCanceler.isAvailable())
-                runCatching { AcousticEchoCanceler.create(session)?.enabled = true }
+            // Keep references so every created effect is explicitly
+            // released in the finally below (they hold native resources
+            // tied to the audio session).
+            if (AutomaticGainControl.isAvailable()) runCatching {
+                AutomaticGainControl.create(session)?.let {
+                    effects += AutoCloseable { it.release() }; it.enabled = true
+                }
+            }
+            if (NoiseSuppressor.isAvailable()) runCatching {
+                NoiseSuppressor.create(session)?.let {
+                    effects += AutoCloseable { it.release() }; it.enabled = true
+                }
+            }
+            if (AcousticEchoCanceler.isAvailable()) runCatching {
+                AcousticEchoCanceler.create(session)?.let {
+                    effects += AutoCloseable { it.release() }; it.enabled = true
+                }
+            }
             // Preload the model now so a broken model fails immediately,
             // not after the user has finished speaking.
-            if (gemini == null) previewWorker.execute {
-                try { model.value } catch (e: Throwable) {
+            if (gemini == null) tryExecute(previewWorker) {
+                try { model.preload() } catch (e: Throwable) {
                     post(VoiceEvent.Problem(
                         "Voice model failed to load: ${e.message ?: e.javaClass.simpleName} — " +
                         "Settings → Voice → download again"))
@@ -375,26 +398,28 @@ class OfflineVoice(
                 if (hasSpeech && count - lastVoiceAt >= rate * 17 / 10) break
                 if (!hasSpeech && count >= rate * 6) break
                 // Draft preview roughly once a second.
-                if (gemini == null && hasSpeech && !previewBusy && count - lastPreviewAt >= rate) {
+                if (gemini == null && hasSpeech && !previewBusy.get() && count - lastPreviewAt >= rate) {
                     lastPreviewAt = count
-                    previewBusy = true
+                    previewBusy.set(true)
                     val snapshot = downsample(pcm.copyOf(count), rate)
-                    previewWorker.execute {
+                    val submitted = tryExecute(previewWorker) {
                         try {
-                            val text = decode(model, snapshot)
+                            val text = decode(snapshot)
                             if (text.isNotBlank() && !finish) post(VoiceEvent.Draft(text))
                         } catch (_: Throwable) {
                             // Preview is optional; final pass reports errors.
                         } finally {
-                            previewBusy = false
+                            previewBusy.set(false)
                         }
                     }
+                    if (!submitted) previewBusy.set(false)
                 }
             }
-        } finally {
+          } finally {
+            closeAllReverse(effects)
             runCatching { recorder.stop() }
             recorder.release()
-        }
+          }
         // If VAD missed it but the mic clearly captured sound, decode
         // anyway instead of telling the user nothing was heard.
         val heardSound = voicedSamples >= rate * 12 / 100 || peak > 650
@@ -418,9 +443,8 @@ class OfflineVoice(
                 }
             }
         } else {
-            decode(model, samples16k)
+            decode(samples16k)
         }
-        if (model.isInitialized()) model.value.close()
         VoiceDiag.record(context,
             if (text.isBlank()) "Decoded empty (peak=$peak, rate=$rate)"
             else "Voice OK: ${text.take(40)}")
@@ -428,6 +452,14 @@ class OfflineVoice(
             VoiceEvent.Problem("စကားသံ မကြားရပါ — please try again")
         } else {
             VoiceEvent.Result(text)
+        }
+        } finally {
+            // Deterministic model cleanup on every path: success,
+            // no-speech early return, Gemini error, cancellation and
+            // decode exceptions. LockedResource serializes this with
+            // any in-flight preview creation/decode, and is a no-op
+            // if the model was never created.
+            runCatching { model.close() }
         }
     }
 
@@ -466,7 +498,7 @@ class OfflineVoice(
         return out.toByteArray()
     }
 
-    private fun decode(model: Lazy<FreococoModel>, samples: ShortArray): String {
+    private fun decode(samples: ShortArray): String {
         val padded = if (samples.size < 7_200) samples.copyOf(7_200) else samples
         val buffer = ByteBuffer.allocateDirect(padded.size * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -482,6 +514,6 @@ class OfflineVoice(
             minOf(26000f / peakAbs, 14f) else 1f
         for (s in padded) buffer.put((s * gain / 32768f).coerceIn(-1f, 1f))
         buffer.flip()
-        return model.value.decode(buffer)
+        return model.use { it.decode(buffer) }
     }
 }
