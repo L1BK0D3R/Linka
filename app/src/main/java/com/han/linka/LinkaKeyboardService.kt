@@ -130,6 +130,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var resizing = false
     private var appliedFloating: Boolean? = null
     private var navInsetPx = 0
+    private var gestureInsetPx = 0
+    private var tappableInsetPx = 0
+    private var lastGeometryLog = ""
     private var transientFrame: FloatingLogic.Frame? = null
     private var overlay: FrameLayout? = null
     private val keyViews = mutableListOf<Pair<View, KeyDef>>()
@@ -501,25 +504,28 @@ class LinkaKeyboardService : InputMethodService() {
             // the area behind/around the phone navigation bar reads
             // as one continuous surface (Han, v1.97).
             setBackgroundColor(palette.background)
-            // The reported nav inset is the nav-bar HEIGHT, not proof
-            // the IME window overlaps it: Linka never opts into
-            // drawing behind the nav bar, so the system normally
-            // places the docked window ABOVE it and padding by the
-            // full inset double-counted it — a blank band between
-            // keys and nav bar. Pad only the measured overlap
-            // (NavInsetLogic); where the window really extends
-            // behind the bar the full inset still applies, and the
-            // wrapper background + navigationBarColor keep the
-            // v1.97 seamless surface either way.
+            // Docked draws behind the nav bar (decorFits=false in
+            // applyFloatingPresentation). Gesture nav: no wrapper
+            // pad, bottom row sits Gboard-close to the pill.
+            // 3-button: pad the measured decor/visible-frame
+            // overlap so keys never cover buttons. Wrapper bg +
+            // navigationBarColor keep v1.97 seamless surface.
             setOnApplyWindowInsetsListener { v, insets ->
                 val bottom = if (Build.VERSION.SDK_INT >= 30)
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
                 navInsetPx = bottom
+                if (Build.VERSION.SDK_INT >= 30) {
+                    gestureInsetPx = insets.getInsets(
+                        WindowInsets.Type.mandatorySystemGestures()).bottom
+                    tappableInsetPx = insets.getInsets(
+                        WindowInsets.Type.tappableElement()).bottom
+                } else { gestureInsetPx = 0; tappableInsetPx = bottom }
                 // Floating: card is margin-positioned inside a
                 // full-screen window, wrapper padding would shift it.
                 v.setPadding(0, 0, 0,
                     if (prefs.floatingMode) 0 else dockedNavPaddingPx(v))
+                logGeometry("insets")
                 insets
             }
             // Insets can arrive before first layout (no bounds yet)
@@ -531,6 +537,7 @@ class LinkaKeyboardService : InputMethodService() {
                 if (!prefs.floatingMode) {
                     val pad = dockedNavPaddingPx(v)
                     if (v.paddingBottom != pad) v.setPadding(0, 0, 0, pad)
+                    logGeometry("layout")
                 }
             }
             addView(view, FrameLayout.LayoutParams(
@@ -550,23 +557,76 @@ class LinkaKeyboardService : InputMethodService() {
     private fun screenHDp() = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
     private fun navBottomDp() = (navInsetPx / resources.displayMetrics.density).toInt()
 
-    /** Docked wrapper bottom padding = real overlap with nav region. */
+    /**
+     * Docked wrapper bottom padding from decor-view geometry:
+     * window bottom and nav top (visible frame bottom), both
+     * screen coords and independent of wrapper padding — the
+     * previous maximumWindowMetrics + wrapper-height measure
+     * could sustain its own full-inset padding forever.
+     */
     private fun dockedNavPaddingPx(wrap: View): Int {
-        if (wrap.height <= 0) return 0 // pre-layout; layout listener fixes
-        val loc = IntArray(2)
-        wrap.getLocationOnScreen(loc)
-        val displayHeight = try {
-            val wm = getSystemService(WindowManager::class.java)
-            if (Build.VERSION.SDK_INT >= 30)
-                wm.maximumWindowMetrics.bounds.height()
-            else {
-                val p = android.graphics.Point()
-                @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(p)
-                p.y
-            }
-        } catch (e: Exception) { 0 }
+        val decor = window?.window?.decorView
+        if (decor == null || decor.height <= 0) {
+            if (wrap.height <= 0) return 0
+            // No decor yet: cannot prove overlap; layout listener
+            // recomputes once the window exists.
+            return 0
+        }
+        val loc = IntArray(2); decor.getLocationOnScreen(loc)
+        val frame = Rect(); decor.getWindowVisibleDisplayFrame(frame)
         return NavInsetLogic.dockedBottomPaddingPx(
-            navInsetPx, loc[1] + wrap.height, displayHeight)
+            navInsetPx, loc[1] + decor.height, frame.bottom,
+            gestureInsetPx, tappableInsetPx)
+    }
+
+    /**
+     * Debug-only IME geometry diagnostics (tag LinkaImeGeometry).
+     * Gated on FLAG_DEBUGGABLE so release builds stay silent;
+     * deduped by value signature; never logs typed content.
+     */
+    private fun logGeometry(reason: String) {
+        if (applicationInfo.flags and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val wrap = wrapper ?: return
+        wrap.post {
+            try {
+                val decor = window?.window?.decorView ?: return@post
+                val dLoc = IntArray(2); decor.getLocationOnScreen(dLoc)
+                val frame = Rect(); decor.getWindowVisibleDisplayFrame(frame)
+                val wLoc = IntArray(2); wrap.getLocationOnScreen(wLoc)
+                val view = root
+                val rLoc = IntArray(2); view?.getLocationOnScreen(rLoc)
+                val rootPad = view?.paddingBottom ?: 0
+                val lastRowBottom = if (view != null)
+                    rLoc[1] + view.height - rootPad - dp(3) else 0
+                val density = resources.displayMetrics.density
+                fun dpv(px: Int) = "%.1f".format(px / density)
+                val lp = window?.window?.attributes
+                val sig = listOf(prefs.floatingMode, decor.height,
+                    dLoc[1], frame.bottom, navInsetPx, gestureInsetPx,
+                    tappableInsetPx, wrap.height, wrap.paddingBottom,
+                    rootPad, lastRowBottom).joinToString(",")
+                if (sig == lastGeometryLog) return@post
+                lastGeometryLog = sig
+                android.util.Log.d("LinkaImeGeometry",
+                    "reason=$reason floating=${prefs.floatingMode} " +
+                    "winH=${decor.height} winY=${dLoc[1]} " +
+                    "winBottom=${dLoc[1] + decor.height} " +
+                    "gravity=${lp?.gravity} flags=${lp?.flags} " +
+                    "visibleFrame=$frame navInset=$navInsetPx " +
+                    "gestureInset=$gestureInsetPx " +
+                    "tappableInset=$tappableInsetPx " +
+                    "navTop=${frame.bottom} " +
+                    "wrapH=${wrap.height} wrapY=${wLoc[1]} " +
+                    "wrapPadBottom=${wrap.paddingBottom} " +
+                    "rootH=${view?.height} rootY=${rLoc[1]} " +
+                    "rootPadBottom=$rootPad " +
+                    "lastRowBottom=$lastRowBottom " +
+                    "gapToNavTopPx=${NavInsetLogic.gapPx(frame.bottom, lastRowBottom)} " +
+                    "gapToNavTopDp=${dpv(NavInsetLogic.gapPx(frame.bottom, lastRowBottom))} " +
+                    "gapRootToNavTopPx=${frame.bottom - (rLoc[1] + (view?.height ?: 0))}")
+            } catch (e: Exception) { /* diagnostics only */ }
+        }
     }
     private fun cardHeightDp(): Int {
         val h = root?.height ?: 0
@@ -601,6 +661,12 @@ class LinkaKeyboardService : InputMethodService() {
                 } else {
                     appliedFloating = floating
                     if (floating) {
+                        if (Build.VERSION.SDK_INT >= 30)
+                            win.setDecorFitsSystemWindows(true)
+                        else @Suppress("DEPRECATION")
+                            win.decorView.systemUiVisibility =
+                                win.decorView.systemUiVisibility and
+                                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv()
                         win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT)
                         win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -615,6 +681,19 @@ class LinkaKeyboardService : InputMethodService() {
                         lp.dimAmount = 0f
                         win.attributes = lp
                     } else {
+                        // Draw behind the nav bar so the docked
+                        // window bottom is the screen bottom, not
+                        // navTop: gesture mode then sits Gboard-
+                        // close (wrapper bg + navigationBarColor
+                        // keep the v1.97 seamless surface), and
+                        // 3-button mode pads the measured overlap
+                        // so keys never cover the buttons.
+                        if (Build.VERSION.SDK_INT >= 30)
+                            win.setDecorFitsSystemWindows(false)
+                        else @Suppress("DEPRECATION")
+                            win.decorView.systemUiVisibility =
+                                win.decorView.systemUiVisibility or
+                                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT)
                         win.setBackgroundDrawable(ColorDrawable(palette.background))
@@ -629,6 +708,7 @@ class LinkaKeyboardService : InputMethodService() {
             } catch (e: Exception) { appliedFloating = null }
             wrap.setPadding(0, 0, 0,
                 if (floating) 0 else dockedNavPaddingPx(wrap))
+            logGeometry("modeSwitch")
         }
         wrap.setBackgroundColor(if (floating) Color.TRANSPARENT else palette.background)
         if (floating) {
@@ -899,6 +979,7 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         if (prefs.floatingMode) { transientFrame = null; refresh() }
+        logGeometry("configChange")
     }
 
     /**
@@ -1011,6 +1092,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        logGeometry("windowShown")
         if (appliedFloating != prefs.floatingMode) refresh()
         else applyFloatingPresentation()
         // Re-showing for the same field does not re-run
