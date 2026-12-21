@@ -3388,7 +3388,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun resolveMyanmarEPending() {
         val st = myanmarEState
         myanmarEState = MyanmarEInputLogic.State()
-        if (!prefs.flexibleMyanmarE || captureActive()) return
+        if (captureActive()) return
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return
         if (MyanmarEInputLogic.dropProvisionalOnOtherAction(before, st)) {
@@ -3590,7 +3590,7 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         val before = ic.getTextBeforeCursor(8, 0)?.toString() ?: ""
-        if (prefs.flexibleMyanmarE) {
+        run {
             val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
             val decision = MyanmarEInputLogic.decide(
                 output, before, myanmarEState, hasSelection)
@@ -3614,7 +3614,7 @@ class LinkaKeyboardService : InputMethodService() {
             // COMMIT falls through to the normal path below (auto
             // \u102c/\u102b, punctuation spacing, auto-capitalize).
             // The word-initial \u1031 reorder below is subsumed by
-            // REORDER_PENDING_E when flexible mode is on.
+            // REORDER_PENDING_E (flexible ေ is always on).
         }
         val consonants = "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ"
         if (output.length == 1 && output[0] in consonants && before.endsWith("ေ")) {
@@ -3722,7 +3722,7 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
-        if (prefs.flexibleMyanmarE && myanmarEState.pendingE &&
+        if (myanmarEState.pendingE &&
             ic.getSelectedText(0).isNullOrEmpty() &&
             ic.getTextBeforeCursor(1, 0)?.toString() == "\u1031") {
             // Backspace cancels the pending \u1031 alone; the

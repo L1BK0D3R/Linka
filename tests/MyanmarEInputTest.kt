@@ -131,19 +131,20 @@ fun main() {
     check(LanguageKeyLogic.onLongPress(true) ==
         LanguageKeyLogic.Action.NONE, "repeated hold no duplicate picker")
 
-    // Wiring checks: picker API, pref default off, settings row.
+    // Wiring checks: picker API; flexible e always on, no toggle.
     val svc = File("app/src/main/java/com/han/linka/LinkaKeyboardService.kt")
         .readText()
     check("imm?.showInputMethodPicker()" in svc, "system picker API used")
     check("KeyType.SWITCH_LANG -> switchLanguage()" in svc,
         "tap still cycles language")
     val prefs = File("app/src/main/java/com/han/linka/Prefs.kt").readText()
-    check("getBoolean(\"flexible_myanmar_e\", false)" in prefs,
-        "flexible e default off")
+    check("flexible_myanmar_e" !in prefs && "flexibleMyanmarE" !in prefs,
+        "no flexible e preference")
+    check("flexibleMyanmarE" !in svc, "service not gated by a setting")
     val settings = File("app/src/main/java/com/han/linka/SettingsActivity.kt")
         .readText()
-    check("Flexible Myanmar" in settings &&
-        "flexible myanmar e input" in settings, "settings row + search keywords")
+    check("Flexible Myanmar" !in settings &&
+        "flexible myanmar e input" !in settings, "no settings toggle/search")
 
     println("MyanmarEInputTest: $n checks PASS")
 }

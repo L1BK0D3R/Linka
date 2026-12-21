@@ -5,7 +5,7 @@ package com.han.linka
  *
  * ေ renders before its consonant but is stored after it
  * (ကေ = U+1000 U+1031). The keyboard already reordered a
- * word-initial ေ+consonant; flexible mode (opt-in, default off)
+ * word-initial ေ+consonant; this (always on, no setting)
  * extends that to any position so both typing orders produce the
  * same canonical text:
  *   ေ then က  ->  ကေ      က then ေ  ->  ကေ
@@ -72,9 +72,8 @@ object MyanmarEInputLogic {
 
     /**
      * Decide one key output. [before] is text before the cursor,
-     * [state] the pending state from the previous key. Only call
-     * when flexible mode is enabled; disabled mode keeps the old
-     * path untouched. [hasSelection] forces a plain commit (the
+     * [state] the pending state from the previous key; flexible
+     * ေ is always on. [hasSelection] forces a plain commit (the
      * selection is replaced, nothing is reordered).
      */
     fun decide(
