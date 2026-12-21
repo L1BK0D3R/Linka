@@ -37,8 +37,54 @@ class Prefs(context: Context) {
 
     /** Key height in dp (44..72). */
     var keyHeightDp: Int
-        get() = sp.getInt(KEY_KEY_HEIGHT, 54)
+        get() = sp.getInt(KEY_KEY_HEIGHT, 54).coerceIn(44, 72)
         set(v) = sp.edit().putInt(KEY_KEY_HEIGHT, v.coerceIn(44, 72)).apply()
+
+    /** Overall docked keyboard height percent (85..115). */
+    var keyboardHeightPercent: Int
+        get() = sp.getInt("keyboard_height_percent", 100).coerceIn(85, 115)
+        set(v) = sp.edit().putInt(
+            "keyboard_height_percent", v.coerceIn(85, 115)).apply()
+    /** Horizontal key margin in dp (0..6, default 2). */
+    var keySpacingHDp: Int
+        get() = sp.getInt("key_spacing_h_dp", 2).coerceIn(0, 6)
+        set(v) = sp.edit().putInt(
+            "key_spacing_h_dp", v.coerceIn(0, 6)).apply()
+    /** Vertical key margin in dp (0..6, default 3). */
+    var keySpacingVDp: Int
+        get() = sp.getInt("key_spacing_v_dp", 3).coerceIn(0, 6)
+        set(v) = sp.edit().putInt(
+            "key_spacing_v_dp", v.coerceIn(0, 6)).apply()
+    /** Docked keyboard width percent (85..100). */
+    var keyboardWidthPercent: Int
+        get() = sp.getInt("keyboard_width_percent", 100).coerceIn(85, 100)
+        set(v) = sp.edit().putInt(
+            "keyboard_width_percent", v.coerceIn(85, 100)).apply()
+
+    /** All live-customizer metrics as one validated value. */
+    var customizerMetrics: KeyboardCustomizerLogic.Metrics
+        get() = KeyboardCustomizerLogic.Metrics(
+            keyboardHeightPercent, keyHeightDp,
+            keySpacingHDp, keySpacingVDp, keyboardWidthPercent)
+        set(m) {
+            val v = m.validated()
+            sp.edit()
+                .putInt("keyboard_height_percent", v.heightPercent)
+                .putInt(KEY_KEY_HEIGHT, v.keyHeightDp)
+                .putInt("key_spacing_h_dp", v.spacingHDp)
+                .putInt("key_spacing_v_dp", v.spacingVDp)
+                .putInt("keyboard_width_percent", v.widthPercent)
+                .apply()
+        }
+
+    /** Emoji suggestion for exact known words in the strip. */
+    var emojiSuggestions: Boolean
+        get() = sp.getBoolean("emoji_suggestions", true)
+        set(v) = sp.edit().putBoolean("emoji_suggestions", v).apply()
+    /** Context (learned + bundled bigram) ranking of completions. */
+    var nextWordPrediction: Boolean
+        get() = sp.getBoolean("next_word_prediction", true)
+        set(v) = sp.edit().putBoolean("next_word_prediction", v).apply()
 
     /**
      * Gemini API key, entered by the user in Settings and kept only in this

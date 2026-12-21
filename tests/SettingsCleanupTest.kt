@@ -24,7 +24,7 @@ fun main() {
     check("checkForUpdate(manual = true)" in settings, "manual check bypasses")
     check("fun of(prefs: Prefs, context: Context): Palette =\n            builtin(prefs, context)" in prefs, "palette is builtin only")
     check("Layouts.english(shift != Shift.OFF, prefs.numberRow)" in service, "builtin English layout")
-    for (g in listOf("Keyboard", "Smart features", "Personal", "App & Data", "About & Privacy"))
+    for (g in listOf("Keyboard", "Appearance", "Typing & Suggestions", "Keyboard Layout", "Tools", "Floating Keyboard", "Advanced", "About & Privacy"))
         check("\"$g\"" in settings, "group $g")
     check("Clear search" in settings && "clearSearch" in settings, "clear search")
     check("No settings match" in settings, "no-results state")

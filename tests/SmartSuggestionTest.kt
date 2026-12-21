@@ -1,0 +1,77 @@
+package com.han.linka
+
+import java.io.File
+
+fun main() {
+    var n = 0
+    fun check(cond: Boolean, msg: String) {
+        n++; if (!cond) error("FAIL: $msg")
+    }
+    // Learned first, then context, then dictionary order; dedupe.
+    val ranked = SmartSuggestionLogic.rank(
+        candidates = listOf("hello", "help", "helpful", "helmet", "Hello"),
+        prefix = "hel",
+        learned = listOf("helmet", "other"),
+        contextNext = listOf("helpful", "missing"))
+    check(ranked == listOf("helmet", "helpful", "hello", "help"),
+        "learned > context > dictionary, deduped: $ranked")
+    // Typed word itself dropped, case preserved from candidate.
+    check(SmartSuggestionLogic.rank(
+        listOf("Hello", "hello"), "hello", emptyList(), emptyList())
+        .isEmpty(), "exact typed word dropped")
+    check(SmartSuggestionLogic.rank(
+        listOf("Hello"), "hel", emptyList(), emptyList()) == listOf("Hello"),
+        "capitalization preserved")
+    check(SmartSuggestionLogic.rank(
+        listOf("hello"), "", emptyList(), emptyList()).isEmpty(),
+        "empty prefix no suggestions")
+    check(SmartSuggestionLogic.rank(
+        listOf("a1", "a2", "a3"), "a", emptyList(), emptyList(), limit = 2)
+        .size == 2, "limit respected")
+    // Previous word extraction across scripts/punctuation.
+    check(SmartSuggestionLogic.previousWord("thank yo", "yo") == "thank",
+        "prev english")
+    check(SmartSuggestionLogic.previousWord("Hello မင်္ဂလာ", "မင်္ဂလာ")
+        == "Hello", "prev mixed sentence")
+    check(SmartSuggestionLogic.previousWord("ကျေးဇူး thank", "thank")
+        == "ကျေးဇူး", "prev myanmar")
+    check(SmartSuggestionLogic.previousWord("hello", "hello") == null,
+        "no prev word")
+    check(SmartSuggestionLogic.previousWord("good. mor", "mor") == "good",
+        "prev punctuation trimmed")
+    // Emoji: exact known words only, both languages.
+    check(SmartSuggestionLogic.emojiFor("hello") == "👋", "emoji hello")
+    check(SmartSuggestionLogic.emojiFor("Hello") == "👋", "emoji case")
+    check(SmartSuggestionLogic.emojiFor("hel") == null,
+        "no emoji mid-word")
+    check(SmartSuggestionLogic.emojiFor("ကျေးဇူး") == "🙏", "emoji myanmar")
+    check(SmartSuggestionLogic.emojiFor("helloမင်္ဂလာ") == null,
+        "no emoji mixed token")
+    check(SmartSuggestionLogic.emojiFor("123") == null, "no emoji digits")
+    // Dictionary behavior the strip relies on still holds.
+    // Imported index not installed in this suite (DictionaryTest
+    // covers hel -> hello/help/helpful against the real assets).
+    check(Dictionary.suggest("hel", emptyList()).firstOrNull() == "hello",
+        "hel completions")
+    check(Dictionary.nextWord("thank", emptyList()).first() == "you",
+        "next word thank->you")
+    check("thank" in Dictionary.corrections("thak"),
+        "conservative correction offered")
+    check(Dictionary.autoCorrect("teh", emptyList()) == "the",
+        "known typo autocorrects")
+    check(Dictionary.autoCorrect("hello", emptyList()) == null,
+        "valid word not autocorrected")
+    // Wiring: service ranks with context + emoji, prefs toggles exist.
+    fun src(name: String) =
+        File("app/src/main/java/com/han/linka/$name").readText()
+    val service = src("LinkaKeyboardService.kt")
+    val prefs = src("Prefs.kt"); val settings = src("SettingsActivity.kt")
+    check("SmartSuggestionLogic.rank" in service, "service ranks")
+    check("SmartSuggestionLogic.emojiFor" in service, "service emoji")
+    check("bigrams.nextFor" in service, "learned context used")
+    check("emoji_suggestions" in prefs && "next_word_prediction" in prefs,
+        "suggestion toggles persisted")
+    check("Emoji suggestions" in settings &&
+        "Next-word prediction" in settings, "suggestion toggles in settings")
+    println("SmartSuggestionTest: $n/$n PASS")
+}

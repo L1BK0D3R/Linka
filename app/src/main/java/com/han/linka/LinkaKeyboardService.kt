@@ -1658,14 +1658,19 @@ class LinkaKeyboardService : InputMethodService() {
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val rowDp = if (landscape) 36
                 else (prefs.keyHeightDp * 0.78f).toInt().coerceIn(40, 48)
-            return rows * rowDp
+            return KeyboardCustomizerLogic.panelHeightDp(
+                rows * rowDp, prefs.customizerMetrics, prefs.floatingMode)
         }
         // Myanmar is 4 letter rows + bottom row; English gains its 5th
         // row only with the number-row setting.
         val base = (prefs.keyHeightDp *
             if (prefs.numberRow || language == "my") 5.25f else 4.35f)
+        // Floating keeps its frame scale; the customizer overall
+        // height percent is docked-only (never resizes the card).
         return if (prefs.floatingMode)
-            (base * currentFrame().scalePercent / 100f).toInt() else base.toInt()
+            (base * currentFrame().scalePercent / 100f).toInt()
+        else KeyboardCustomizerLogic.panelHeightDp(
+            base.toInt(), prefs.customizerMetrics, floating = false)
     }
 
     // Emoji/GIF panel height: user-resizable via the drag handle at the
@@ -2353,6 +2358,13 @@ class LinkaKeyboardService : InputMethodService() {
         keyViews.clear()
         val rows = currentRows()
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // Docked width percent: symmetric side padding narrows the
+        // board; floating width is its dragged frame, untouched.
+        val sidePad = KeyboardCustomizerLogic.sidePaddingDp(
+            (resources.displayMetrics.widthPixels /
+                resources.displayMetrics.density).toInt(),
+            prefs.customizerMetrics, prefs.floatingMode)
+        if (sidePad > 0) container.setPadding(dp(sidePad), 0, dp(sidePad), 0)
         val rowHeight = (heightDp / rows.size).coerceAtLeast(38)
         for (rowKeys in rows) {
             val row = LinearLayout(this).apply {
@@ -2440,7 +2452,8 @@ class LinkaKeyboardService : InputMethodService() {
             0, ViewGroup.LayoutParams.MATCH_PARENT, key.weight
         ).apply {
             if (pc) setMargins(dp(1), dp(2), dp(1), dp(2))
-            else setMargins(dp(2), dp(3), dp(2), dp(3))
+            else setMargins(dp(prefs.keySpacingHDp), dp(prefs.keySpacingVDp),
+                dp(prefs.keySpacingHDp), dp(prefs.keySpacingVDp))
         }
 
         // Gboard-style drawn icons for the function keys, text for the rest.
@@ -3767,11 +3780,17 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
+    // Generation guard: a scheduled strip update that was
+    // superseded by newer typing never overwrites fresher results.
+    private var suggestionGeneration = 0
     private val suggestionsRunnable = Runnable { updateSuggestions() }
 
     private fun updateSuggestionsSoon() {
+        val generation = ++suggestionGeneration
         handler.removeCallbacks(suggestionsRunnable)
-        handler.postDelayed(suggestionsRunnable, 16)
+        handler.postDelayed({
+            if (generation == suggestionGeneration) updateSuggestions()
+        }, 16)
     }
 
     private fun updateSuggestions() {
@@ -3980,12 +3999,29 @@ class LinkaKeyboardService : InputMethodService() {
                 Dictionary.suggest(prefix, recentWords.all())
             else -> listOf(prefix)
         }
+        // Smart ranking: learned words, then context-predicted
+        // completions (learned bigrams + bundled next-word table
+        // for the previous word), then dictionary order. Only for
+        // pure-script tokens; verbatim/mixed stays untouched.
+        val ranked = if (verbatim == null &&
+            (detection.script == LanguageDetection.Script.LATIN ||
+                detection.script == LanguageDetection.Script.MYANMAR)) {
+            val contextNext = if (prefs.nextWordPrediction) {
+                val prev = SmartSuggestionLogic.previousWord(beforeText, prefix)
+                if (prev == null) emptyList()
+                else bigrams.nextFor(prev) +
+                    Dictionary.nextWord(prev, emptyList())
+            } else emptyList()
+            SmartSuggestionLogic.rank(
+                suggestions, prefix, recentWords.all(), contextNext)
+                .ifEmpty { suggestions }
+        } else suggestions
         // While typing with no dictionary match, show the typed word
         // itself (Gboard verbatim slot) instead of a blank strip —
         // the toolbar buttons are hidden in this state.
         val effectiveSuggestions =
-            if (suggestions.isEmpty() && prefix.isNotEmpty()) listOf(prefix)
-            else suggestions
+            if (ranked.isEmpty() && prefix.isNotEmpty()) listOf(prefix)
+            else ranked
         if (effectiveSuggestions.isEmpty() && bar.childCount == 0) return
         // Gboard strip: three fixed slots, best suggestion BOLD in the
         // centre. When Space would autocorrect, the centre shows that
@@ -3998,7 +4034,15 @@ class LinkaKeyboardService : InputMethodService() {
         } else null
         val center = correction ?: effectiveSuggestions.firstOrNull()
         val sides = effectiveSuggestions.filter { it != center }
-        val slots = listOf(sides.getOrNull(0), center, sides.getOrNull(1))
+        // Emoji suggestion (exact known word only) takes the third
+        // slot; centre/side word completion is never displaced.
+        // Tapping it appends the emoji, keeping the typed word.
+        val emojiSuggestion = if (prefs.emojiSuggestions &&
+            verbatim == null && correction == null) {
+            SmartSuggestionLogic.emojiFor(prefix)
+        } else null
+        val slots = listOf(sides.getOrNull(0), center,
+            emojiSuggestion ?: sides.getOrNull(1))
         // Soft wave (GboardSamsung idea): slots rise/fade in with a
         // small stagger, but only when the strip content actually
         // changed — re-rendering the same words every keystroke
@@ -4045,11 +4089,15 @@ class LinkaKeyboardService : InputMethodService() {
                     attachPressEffect(this)
                     setOnClickListener {
                         feedback()
-                        insertSuggestion(suggestion)
+                        if (index == 2 && suggestion == emojiSuggestion) {
+                            commit(suggestion)
+                            updateSuggestionsSoon()
+                        } else insertSuggestion(suggestion)
                     }
                     // MBoard: hold a learned suggestion to forget it.
                     setOnLongClickListener {
-                        if (recentWords.forget(suggestion)) {
+                        if (suggestion != emojiSuggestion &&
+                            recentWords.forget(suggestion)) {
                             feedback()
                             Toast.makeText(this@LinkaKeyboardService,
                                 "Forgot \"$suggestion\"",

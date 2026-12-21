@@ -107,6 +107,9 @@ class SettingsActivity : Activity() {
     private var builtPage: String? = null
     private var hasBuilt = false
     private var previewView: KeyboardPreviewView? = null
+    // Live customizer draft (unsaved until Apply).
+    private var customizerDraft: KeyboardCustomizerLogic.Metrics? = null
+    private var customizerMyanmar = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -240,9 +243,19 @@ class SettingsActivity : Activity() {
                 "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
-                "floating theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
+                "theme light dark amoled accent color label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
+            Page("Customize keyboard", Icon.KEYBOARD,
+                "${prefs.keyboardHeightPercent}% height • " +
+                    "${prefs.keyHeightDp}dp keys • ${prefs.keyboardWidthPercent}% width",
+                "customize live preview keyboard height key height spacing width layout size reset"
+            ) { listOf(customizerCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
-                "auto correct suggestions vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
+                "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
+            Page("Floating keyboard", Icon.FLOATING,
+                if (prefs.floatingMode) "On • drag pill to move"
+                else "Off • docked keyboard",
+                "floating movable resize drag position reset docked"
+            ) { listOf(floatingCard()) },
             Page("Voice", Icon.MIC,
                 if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
                 else "Voice input • model not downloaded",
@@ -409,11 +422,15 @@ class SettingsActivity : Activity() {
     private fun buildHome(content: LinearLayout) {
         // Gboard grouping: related sections share one card.
         val groups = listOf(
-            "Keyboard" to listOf("Setup", "Appearance", "Typing"),
-            "Smart features" to listOf(
-                "Voice", "AI (Gemini)", "Duck email", "GIF & Stickers"),
-            "Personal" to listOf("Saved & Shortcuts"),
-            "App & Data" to listOf("Permissions", "Backup"),
+            "Keyboard" to listOf("Setup"),
+            "Appearance" to listOf("Appearance"),
+            "Typing & Suggestions" to listOf("Typing"),
+            "Keyboard Layout" to listOf("Customize keyboard"),
+            "Tools" to listOf(
+                "Voice", "AI (Gemini)", "Duck email", "GIF & Stickers",
+                "Saved & Shortcuts"),
+            "Floating Keyboard" to listOf("Floating keyboard"),
+            "Advanced" to listOf("Permissions", "Backup"),
             "About & Privacy" to listOf("App update", "Privacy")
         )
         val allPages = pages().associateBy { it.label }
@@ -586,7 +603,10 @@ class SettingsActivity : Activity() {
         isClickable = true
         background = ripple(null, 0)
         contentDescription = page.label
-        setOnClickListener { currentPage = page.label; buildUi() }
+        setOnClickListener {
+            if (page.label == "Customize keyboard") customizerDraft = null
+            currentPage = page.label; buildUi()
+        }
         addView(IconView(this@SettingsActivity, page.icon, muted, 24f).apply {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
         })
@@ -1180,13 +1200,6 @@ class SettingsActivity : Activity() {
             }
         })
         addView(dividerView())
-        addView(sliderRow("Key height", "${prefs.keyHeightDp * 100 / 54}%",
-            prefs.keyHeightDp - 44, 28) { value, label ->
-            prefs.keyHeightDp = 44 + value
-            label.text = "${prefs.keyHeightDp * 100 / 54}%"
-            previewView?.invalidate()
-        })
-        addView(dividerView())
         addView(sliderRow("English key label size", "${prefs.labelSizeEn}%",
             prefs.labelSizeEn - 75, 75) { value, label ->
             prefs.labelSizeEn = 75 + value
@@ -1323,12 +1336,6 @@ class SettingsActivity : Activity() {
             label.text = "${prefs.emojiSizePercent}%"
         })
         addView(dividerView())
-        addView(switchRow("Floating keyboard",
-            "Smaller movable keyboard card (drag the pill handle, " +
-                "resize from the bottom corners, double-tap handle to reset). " +
-                "Also in the keyboard ⋯ menu.",
-            prefs.floatingMode) { prefs.floatingMode = it })
-        addView(dividerView())
         addView(switchRow("Computer (PC) layout",
             "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
                 "the PC button (toolbar if pinned, else ⋯) toggles it: on shows the " +
@@ -1353,6 +1360,126 @@ class SettingsActivity : Activity() {
         })
     }
 
+    /**
+     * Live keyboard customizer: sliders edit a draft, the preview
+     * redraws immediately (English/Myanmar), Apply persists via
+     * Prefs, Cancel discards. Docked height/width never resize
+     * the floating card.
+     */
+    private fun customizerCard(): View = cardView {
+        if (customizerDraft == null) {
+            customizerDraft = prefs.customizerMetrics
+        }
+        fun draft() = customizerDraft ?: prefs.customizerMetrics
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(4))
+            val preview = KeyboardPreviewView(this@SettingsActivity, prefs)
+            preview.draftMetrics = draft()
+            preview.previewMyanmar = customizerMyanmar
+            previewView = preview
+            addView(preview.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(216))
+            })
+            addView(segmented(
+                listOf("en" to "English", "my" to "မြန်မာ"),
+                if (customizerMyanmar) "my" else "en"
+            ) {
+                customizerMyanmar = it == "my"
+                preview.previewMyanmar = customizerMyanmar
+                preview.invalidate()
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 10) })
+        })
+        fun update(m: KeyboardCustomizerLogic.Metrics) {
+            customizerDraft = m.validated()
+            previewView?.draftMetrics = customizerDraft
+            previewView?.invalidate()
+        }
+        addView(dividerView())
+        addView(sliderRow("Keyboard height", "${draft().heightPercent}%",
+            draft().heightPercent - 85, 30) { value, label ->
+            update(draft().copy(heightPercent = 85 + value))
+            label.text = "${draft().heightPercent}%"
+        })
+        addView(dividerView())
+        addView(sliderRow("Key height", "${draft().keyHeightDp} dp",
+            draft().keyHeightDp - 44, 28) { value, label ->
+            update(draft().copy(keyHeightDp = 44 + value))
+            label.text = "${draft().keyHeightDp} dp"
+        })
+        addView(dividerView())
+        addView(sliderRow("Horizontal key spacing",
+            "${draft().spacingHDp} dp", draft().spacingHDp, 6) { value, label ->
+            update(draft().copy(spacingHDp = value))
+            label.text = "${draft().spacingHDp} dp"
+        })
+        addView(dividerView())
+        addView(sliderRow("Vertical key spacing",
+            "${draft().spacingVDp} dp", draft().spacingVDp, 6) { value, label ->
+            update(draft().copy(spacingVDp = value))
+            label.text = "${draft().spacingVDp} dp"
+        })
+        addView(dividerView())
+        addView(sliderRow("Keyboard width (docked)",
+            "${draft().widthPercent}%", draft().widthPercent - 85, 15) { value, label ->
+            update(draft().copy(widthPercent = 85 + value))
+            label.text = "${draft().widthPercent}%"
+        })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+            addView(body("Height and width apply to the docked " +
+                "keyboard. Floating keeps its own dragged size."))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = matchWrap(top = 12)
+                addView(primaryButton("Apply") {
+                    prefs.customizerMetrics = draft()
+                    customizerDraft = prefs.customizerMetrics
+                    toast("Keyboard size applied")
+                    buildUi()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(secondaryButton("Cancel") {
+                    customizerDraft = prefs.customizerMetrics
+                    buildUi()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { setMargins(dp(10), 0, 0, 0) }
+                })
+            })
+            addView(secondaryButton("Reset to default") {
+                update(KeyboardCustomizerLogic.Metrics())
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 10) })
+        })
+    }
+
+    private fun floatingCard(): View = cardView {
+        addView(switchRow("Floating keyboard",
+            "Smaller movable keyboard card (drag the pill handle, " +
+                "resize from the bottom corners, double-tap handle to reset). " +
+                "Also in the keyboard ⋯ menu.",
+            prefs.floatingMode) { prefs.floatingMode = it; buildUi() })
+        addView(dividerView())
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            addView(body("Saved floating position and size are kept " +
+                "while floating is off. Reset returns the card to " +
+                "its default place and size."))
+            addView(secondaryButton("Reset floating position") {
+                prefs.floatingFrame = null
+                toast("Floating position reset")
+            }.apply { layoutParams = matchWrap(top = 10) })
+        })
+    }
+
     private fun typingCard(): View = cardView {
         addView(switchRow("Auto-correct", "English", prefs.autoCorrect) {
             prefs.autoCorrect = it
@@ -1360,6 +1487,14 @@ class SettingsActivity : Activity() {
         addView(dividerView())
         addView(switchRow("Suggestions", "Word suggestions above the keys",
             prefs.suggestions) { prefs.suggestions = it })
+        addView(dividerView())
+        addView(switchRow("Next-word prediction",
+            "Rank completions by the previous word (learned on-device)",
+            prefs.nextWordPrediction) { prefs.nextWordPrediction = it })
+        addView(dividerView())
+        addView(switchRow("Emoji suggestions",
+            "Show an emoji for exact words like hello or ကျေးဇူး",
+            prefs.emojiSuggestions) { prefs.emojiSuggestions = it })
         addView(dividerView())
         addView(switchRow("Vibration", "On key press", prefs.vibration) {
             prefs.vibration = it
@@ -2479,6 +2614,11 @@ class MaterialSliderView(
 class KeyboardPreviewView(context: android.content.Context, private val prefs: Prefs) :
     View(context) {
 
+    /** Unsaved customizer draft; null = saved prefs metrics. */
+    var draftMetrics: KeyboardCustomizerLogic.Metrics? = null
+    /** Preview the Myanmar board instead of English. */
+    var previewMyanmar: Boolean = false
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -2494,20 +2634,32 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
         canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()),
             dp(16f), dp(16f), paint)
 
+        val metrics = (draftMetrics ?: prefs.customizerMetrics).validated()
         val rows = mutableListOf<List<String>>()
-        if (prefs.numberRow) rows.add("1 2 3 4 5 6 7 8 9 0".split(" "))
-        rows.add("q w e r t y u i o p".split(" "))
-        rows.add("a s d f g h j k l".split(" "))
-        rows.add(listOf("⇧") + "z x c v b n m".split(" ") + listOf("⌫"))
-        val pad = dp(8f)
-        val gap = dp(4f)
+        if (previewMyanmar) {
+            rows.add("ဆ တ န မ အ ပ က င သ စ".split(" "))
+            rows.add("ေ ျ ိ ် ာ ့ ြ ု ူ း".split(" "))
+            rows.add("ဖ ထ ခ လ ဘ ည ာ ရ".split(" "))
+            rows.add(listOf("⇧") + "ဇ ဈ ဉ ဋ ဌ ဍ ဎ".split(" ") + listOf("⌫"))
+        } else {
+            if (prefs.numberRow) rows.add("1 2 3 4 5 6 7 8 9 0".split(" "))
+            rows.add("q w e r t y u i o p".split(" "))
+            rows.add("a s d f g h j k l".split(" "))
+            rows.add(listOf("⇧") + "z x c v b n m".split(" ") + listOf("⌫"))
+        }
+        // Width percent narrows the board inside the preview.
+        val sidePad = width * (100 - metrics.widthPercent) / 200f
+        val pad = dp(8f) + sidePad
+        val gap = dp(metrics.spacingHDp * 2f)
         val bottomH = dp(34f)
-        val availH = height - pad * 2 - bottomH - gap
-        // Key height setting scales rows within the preview.
+        val availH = height - dp(8f) * 2 - bottomH - gap
+        // Key height + overall height scale rows in the preview.
         val rowH = (availH / rows.size) *
-            (0.72f + 0.28f * (prefs.keyHeightDp - 44) / 28f)
-        val labelScale = prefs.labelSizeEn / 100f
-        var y = pad
+            (0.72f + 0.28f * (metrics.keyHeightDp - 44) / 28f) *
+            (metrics.heightPercent / 100f)
+        val labelScale = (if (previewMyanmar) prefs.labelSizeMy
+            else prefs.labelSizeEn) / 100f
+        var y = dp(8f)
         for (row in rows) {
             val keyW = (width - pad * 2 - gap * (row.size - 1)) / row.size
             var x = pad
@@ -2516,7 +2668,8 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
                 val special = label == "⇧" || label == "⌫"
                 paint.color = if (special) palette.specialKeyBackground
                     else palette.keyBackground
-                val rect = RectF(x, y, x + keyW, y + rowH - gap)
+                val rect = RectF(x, y, x + keyW,
+                    y + rowH - dp(metrics.spacingVDp * 2f))
                 canvas.drawRoundRect(rect, dp(7f), dp(7f), paint)
                 if (prefs.keyBorders) {
                     paint.style = Paint.Style.STROKE
@@ -2535,9 +2688,10 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
             y += rowH
         }
         // Bottom row: ?123 · globe · space · enter (accent).
-        val by = height - pad - bottomH
+        val by = height - dp(8f) - bottomH
         val widths = listOf(0.16f, 0.11f, 0.52f, 0.21f)
-        val labels = listOf("?123", "🌐", "English", "⏎")
+        val labels = listOf("?123", "🌐",
+            if (previewMyanmar) "မြန်မာ" else "English", "⏎")
         var x = pad
         val totalW = width - pad * 2 - gap * 3
         widths.forEachIndexed { i, frac ->
