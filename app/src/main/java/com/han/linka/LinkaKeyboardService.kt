@@ -129,8 +129,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var wrapper: FrameLayout? = null
     private var gripLeft: View? = null
     private var gripRight: View? = null
-    private var resizeOutline: View? = null
-    private var resizeLabel: TextView? = null
     private var resizing = false
     private var appliedFloating: Boolean? = null
     private var navInsetPx = 0
@@ -553,10 +551,20 @@ class LinkaKeyboardService : InputMethodService() {
         val wrap = wrapper ?: return
         val view = root ?: return
         if (force || appliedFloating != floating) {
-            appliedFloating = floating
             try {
                 val win = window?.window
-                if (win != null) {
+                if (win == null) {
+                    // Settings can flip the pref while the IME window
+                    // does not exist yet (onCreateInputView runs before
+                    // the window is attached). Marking it applied here
+                    // left the window docked-sized around a floating
+                    // card and onWindowShown never re-applied it — the
+                    // Settings-toggle error (toolbar toggle worked
+                    // because the window already existed). Stay
+                    // pending; onWindowShown syncs it.
+                    appliedFloating = null
+                } else {
+                    appliedFloating = floating
                     if (floating) {
                         win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT)
@@ -583,7 +591,7 @@ class LinkaKeyboardService : InputMethodService() {
                         applyNavigationBarColor()
                     }
                 }
-            } catch (e: Exception) { /* presentation is best-effort */ }
+            } catch (e: Exception) { appliedFloating = null }
             wrap.setPadding(0, 0, 0, if (floating) 0 else navInsetPx)
         }
         wrap.setBackgroundColor(if (floating) Color.TRANSPARENT else palette.background)
@@ -600,17 +608,17 @@ class LinkaKeyboardService : InputMethodService() {
             view.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             gripLeft?.visibility = View.GONE; gripRight?.visibility = View.GONE
-            hideResizePreview()
         }
     }
 
-    private fun positionCard(f: FloatingLogic.Frame) {
+    private fun positionCard(f: FloatingLogic.Frame,
+                             heightDp: Int = cardHeightDp()) {
         val view = root ?: return
         view.layoutParams = FrameLayout.LayoutParams(dp(f.widthDp),
             ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             leftMargin = dp(f.xDp); topMargin = dp(f.yDp)
         }
-        positionGrips(f)
+        positionGrips(f, heightDp)
     }
 
     private fun ensureGrips() {
@@ -650,67 +658,39 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun predictedCardHeightDp(): Int = contentHeightDp() + 44 + 48
 
-    private fun ensureResizePreview() {
-        val wrap = wrapper ?: return
-        if (resizeOutline == null) {
-            resizeOutline = View(this).apply {
-                isClickable = false; isFocusable = false
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(20).toFloat()
-                    setColor(Color.TRANSPARENT)
-                    setStroke(dp(2), palette.accent)
-                }
-                visibility = View.GONE
+    /**
+     * True live resize: mutate the EXISTING layout in place on every
+     * MOVE — content-frame height plus each keyboard row height
+     * (same formula buildKeyboard uses, so the refresh on release
+     * lands on identical dimensions: no jump). No rebuild, so the
+     * grip touch stream is never interrupted; keys are MATCH_PARENT
+     * inside their rows and grow/shrink with them. Width is applied
+     * by positionCard. No outline, no size label — the keyboard
+     * itself is the feedback.
+     */
+    private fun applyLiveResize(f: FloatingLogic.Frame) {
+        positionCard(f, predictedCardHeightDp())
+        val frame = contentFrame ?: return
+        val h = dp(contentHeightDp())
+        if (frame.layoutParams.height != h) {
+            frame.layoutParams = frame.layoutParams.apply { height = h }
+        }
+        if (panel != Panel.KEYBOARD) return // panels fill the frame height
+        val board = frame.getChildAt(0) as? LinearLayout ?: return
+        if (board.orientation != LinearLayout.VERTICAL || board.childCount == 0) return
+        val rowH = dp((panelHeightDp() / board.childCount).coerceAtLeast(38))
+        for (i in 0 until board.childCount) {
+            val row = board.getChildAt(i)
+            val lp = row.layoutParams
+            if (lp != null && lp.height != rowH) {
+                row.layoutParams = lp.apply { height = rowH }
             }
         }
-        if (resizeLabel == null) {
-            resizeLabel = TextView(this).apply {
-                isClickable = false; isFocusable = false
-                textSize = 12f; gravity = Gravity.CENTER
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                visibility = View.GONE
-            }
-        }
-        for (v in listOf(resizeOutline, resizeLabel)) {
-            if (v != null && v.parent !== wrap) {
-                (v.parent as? ViewGroup)?.removeView(v); wrap.addView(v)
-            }
-        }
-    }
-
-    private fun showResizePreview(f: FloatingLogic.Frame) {
-        ensureResizePreview()
-        val h = predictedCardHeightDp()
-        resizeOutline?.apply {
-            (background as? GradientDrawable)?.setStroke(dp(2), palette.accent)
-            layoutParams = FrameLayout.LayoutParams(dp(f.widthDp), dp(h),
-                Gravity.TOP or Gravity.START).apply {
-                leftMargin = dp(f.xDp); topMargin = dp(f.yDp) }
-            visibility = View.VISIBLE; bringToFront()
-        }
-        resizeLabel?.apply {
-            text = "${f.widthDp}dp \u00b7 ${f.scalePercent}%"
-            setTextColor(palette.onAccent)
-            background = rounded(palette.accent, 12)
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START).apply {
-                leftMargin = dp(f.xDp + f.widthDp / 2 - 44)
-                topMargin = dp((f.yDp - 34).coerceAtLeast(8)) }
-            visibility = View.VISIBLE; bringToFront()
-        }
-        gripLeft?.bringToFront(); gripRight?.bringToFront()
-        positionGrips(f, h)
-    }
-
-    private fun hideResizePreview() {
-        resizeOutline?.visibility = View.GONE
-        resizeLabel?.visibility = View.GONE
     }
 
     private fun makeGrip(left: Boolean): View {
         var startX = 0f; var startY = 0f; var start: FloatingLogic.Frame? = null
+        var startCardH = 0
         return object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
@@ -744,23 +724,25 @@ class LinkaKeyboardService : InputMethodService() {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         startX = e.rawX; startY = e.rawY; start = currentFrame()
+                        startCardH = cardHeightDp()
                         resizing = true
                         v.parent?.requestDisallowInterceptTouchEvent(true)
-                        start?.let { showResizePreview(it) }; true }
+                        true }
                     MotionEvent.ACTION_MOVE -> {
                         val from = start ?: return@setOnTouchListener false
                         val dx = kotlin.math.round((e.rawX - startX) / density).toInt()
                         val dy = kotlin.math.round((e.rawY - startY) / density).toInt()
-                        // Width applies live via positionCard; scale is
-                        // previewed by outline/label and applied by the
-                        // refresh on release (no rebuild per MOVE).
+                        // Both axes live on the real keyboard. Scale
+                        // math uses the height captured at DOWN: the
+                        // card now grows during the gesture, so the
+                        // live height would feed back into dy.
                         val f = FloatingLogic.resized(from, dx, left, screenWDp(),
-                            screenHDp(), cardHeightDp(), navBottomDp(), dyDp = dy)
-                        transientFrame = f; positionCard(f); showResizePreview(f); true
+                            screenHDp(), startCardH, navBottomDp(), dyDp = dy)
+                        transientFrame = f; applyLiveResize(f); true
                     }
                     MotionEvent.ACTION_UP -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
-                        resizing = false; hideResizePreview()
+                        resizing = false
                         val f = transientFrame
                         if (f != null && f != start) { prefs.floatingFrame = f; feedback() }
                         transientFrame = null; start = null
@@ -772,9 +754,10 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
-                        resizing = false; hideResizePreview()
+                        resizing = false
                         transientFrame = null; start = null
-                        positionCard(currentFrame()); true
+                        // Restore original size live, no persist.
+                        applyLiveResize(currentFrame()); true
                     }
                     else -> false
                 }
@@ -993,7 +976,7 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         if (appliedFloating != prefs.floatingMode) refresh()
-        else if (!prefs.floatingMode) applyNavigationBarColor()
+        else applyFloatingPresentation()
         // Re-showing for the same field does not re-run
         // onStartInputView, so a photo copied while the keyboard
         // was hidden was never re-checked and no chip appeared.

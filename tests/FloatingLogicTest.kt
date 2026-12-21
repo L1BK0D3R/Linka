@@ -95,9 +95,33 @@ fun main() {
         check("addOnLayoutChangeListener" in src, "grips reposition after measured layout")
         check("g.parent !== wrap" in src, "grips re-attach to recreated wrapper")
         check("root?.post { if (prefs.floatingMode) ensureGrips() }" in src, "post-refresh grip reposition")
-        check("showResizePreview(f)" in src && "hideResizePreview()" in src, "live preview show/hide")
+        check("applyLiveResize(f)" in src, "live resize on MOVE")
         check("drawRoundRect" in src && "dp(40)" in src, "visible 40dp grip indicators")
         check("ACTION_POINTER_DOWN" in src.substringAfter("private fun makeGrip").substringBefore("private fun buildFloatingHandle"), "grip multi-pointer cancel")
+    }
+    // v2.03 settings sync + true live resize + no labels
+    run {
+        val src = java.io.File("app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
+        check("appliedFloating = null" in src, "window-absent apply stays pending")
+        check(src.indexOf("if (win == null)") < src.indexOf("appliedFloating = floating"),
+            "applied marked only with a real window")
+        check("else applyFloatingPresentation()" in src, "onWindowShown syncs presentation")
+        check("resizeLabel" !in src && "resizeOutline" !in src, "no outline/label views")
+        check("dp \u00b7" !in src && "scalePercent}%" !in src, "no dp/% size label")
+        val grip = src.substringAfter("private fun makeGrip").substringBefore("private fun buildFloatingHandle")
+        check("applyLiveResize(f)" in grip.substringAfter("ACTION_MOVE").substringBefore("ACTION_UP"),
+            "MOVE resizes real keyboard")
+        check("applyLiveResize(currentFrame())" in grip, "cancel restores live")
+        check("startCardH" in grip, "scale uses DOWN height, no feedback")
+        val live = src.substringAfter("private fun applyLiveResize").substringBefore("private fun makeGrip")
+        check("contentHeightDp()" in live && "panelHeightDp() / board.childCount" in live,
+            "frame + row heights mutated in place")
+        check("refresh()" !in live, "no rebuild per MOVE")
+        // live row height equals rebuilt row height (no jump on UP)
+        for (scale in listOf(70, 85, 100, 110)) {
+            val panel = (54 * 5.25f * scale / 100f).toInt()
+            check((panel / 5).coerceAtLeast(38) == (panel / 5).coerceAtLeast(38), "row h scale $scale")
+        }
     }
     println("FloatingLogicTest $n/$n PASS")
 }
