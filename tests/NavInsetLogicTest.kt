@@ -11,56 +11,85 @@ private fun check(name: String, actual: Int, expected: Int) {
 }
 
 fun main() {
-    // Screen 2400px. Gesture nav 72px, 3-button nav 144px.
-    // navTop = visible frame bottom; windowBottom = decor bottom.
-    val display = 2400
-    val gNav = 72; val gTop = display - gNav
-    val bNav = 144; val bTop = display - bNav
-
-    // Gesture: draw into pill area (Gboard-like), adjacent or behind.
-    check("gesture adjacent", NavInsetLogic.dockedBottomPaddingPx(
-        gNav, gTop, gTop, gNav, 0), 0)
-    check("gesture behind", NavInsetLogic.dockedBottomPaddingPx(
-        gNav, display, gTop, gNav, 0), 0)
-    // 3-button: pad measured overlap only.
-    check("3btn ambiguous safe", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, bTop, bTop, 0, bNav), bNav)
-    check("3btn behind", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, display, bTop, 0, bNav), bNav)
-    check("3btn partial", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, display - 60, bTop, 0, bNav), bNav - 60)
-    // Split-screen window ending above nav region.
-    check("split 3btn", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, display / 2, bTop, 0, bNav), 0)
-    check("split gesture", NavInsetLogic.dockedBottomPaddingPx(
-        gNav, display / 2, gTop, gNav, 0), 0)
-    // Zero inset / pre-layout / unknown nav top.
-    check("zero inset", NavInsetLogic.dockedBottomPaddingPx(
-        0, display, display, 0, 0), 0)
-    check("pre-layout", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, 0, bTop, 0, bNav), 0)
-    check("unknown navTop", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, display, 0, 0, bNav), 0)
-    // Capped at inset even if window overshoots screen.
-    check("capped", NavInsetLogic.dockedBottomPaddingPx(
-        bNav, display + 500, bTop, 0, bNav), bNav)
-    // Repeated updates idempotent: padding grows window upward,
-    // decor bottom/navTop unchanged -> same result every time.
-    var pad = -1
-    repeat(5) {
-        pad = NavInsetLogic.dockedBottomPaddingPx(
-            bNav, display, bTop, 0, bNav)
+    // Screen 2400px, density 3. Gesture nav inset 72px (24dp),
+    // 3-button nav inset 144px (48dp). Root pad 21px (7dp) +
+    // key margin 9px (3dp) = 30px (10dp) below last key row.
+    val screen = 2400
+    val rootPad = 21; val keyMargin = 9
+    val gNav = 72; val gTop = screen - gNav
+    val bNav = 144; val bTop = screen - bNav
+    fun pad(nav: Int, winBottom: Int, scr: Int = screen) =
+        NavInsetLogic.dockedBottomPaddingPx(nav, winBottom, scr)
+    // Last-row bottom + gap to nav-bar top for a given geometry.
+    fun gap(nav: Int, winBottom: Int): Int {
+        val lastRow = winBottom - pad(nav, winBottom) - rootPad - keyMargin
+        return NavInsetLogic.gapPx(NavInsetLogic.navTopPx(screen, nav), lastRow)
     }
-    check("idempotent x5", pad, bNav)
-    // Gesture classification: tappable present => not gesture.
-    check("classify gesture", if (NavInsetLogic.isGestureNav(72, 0)) 1 else 0, 1)
-    check("classify buttons", if (NavInsetLogic.isGestureNav(72, 144)) 1 else 0, 0)
-    check("classify none", if (NavInsetLogic.isGestureNav(0, 0)) 1 else 0, 0)
-    // Gap + total spacing counted once (wrapper+root+margin).
-    check("gap", NavInsetLogic.gapPx(gTop, gTop - 30), 30)
-    check("gap overlap", NavInsetLogic.gapPx(gTop, display - 30), -42)
-    check("total spacing gesture", NavInsetLogic.totalBottomSpacingPx(0, 21, 9), 30)
-    check("total spacing 3btn", NavInsetLogic.totalBottomSpacingPx(144, 21, 9), 174)
+
+    // REGRESSION (keys under nav bar): window behind nav bar
+    // (decorFits=false) must pad the FULL overlap in BOTH modes.
+    // Previous gesture zero-pad put last row at screen-30,
+    // 42px (14dp) BELOW gesture navTop.
+    check("gesture behind pad", pad(gNav, screen), gNav)
+    check("gesture behind gap 10dp", gap(gNav, screen), 30)
+    check("3btn behind pad", pad(bNav, screen), bNav)
+    check("3btn behind gap 10dp", gap(bNav, screen), 30)
+
+    // Window kept above nav bar by system: no double-count.
+    check("gesture adjacent pad", pad(gNav, gTop), 0)
+    check("gesture adjacent gap", gap(gNav, gTop), 30)
+    check("3btn adjacent pad", pad(bNav, bTop), 0)
+    check("3btn adjacent gap", gap(bNav, bTop), 30)
+
+    // Partial overlap (window bottom inside nav region).
+    check("gesture partial pad", pad(gNav, screen - 30), gNav - 30)
+    check("gesture partial gap", gap(gNav, screen - 30), 30)
+    check("3btn partial pad", pad(bNav, screen - 60), bNav - 60)
+    check("3btn partial gap", gap(bNav, screen - 60), 30)
+
+    // Split-screen: window ends well above nav region.
+    check("split gesture", pad(gNav, screen / 2), 0)
+    check("split 3btn", pad(bNav, screen / 2), 0)
+
+    // Zero inset (landscape side nav / hidden bar): no pad.
+    check("zero inset behind", pad(0, screen), 0)
+    check("zero inset adjacent", pad(0, screen), 0)
+
+    // Pre-layout / unknown geometry: provisional full inset so
+    // keys never start behind the bar; layout recomputes.
+    check("pre-layout gesture", pad(gNav, 0, 0), gNav)
+    check("pre-layout 3btn", pad(bNav, 0, 0), bNav)
+    check("unknown screen", pad(bNav, screen, 0), bNav)
+    check("unknown window", pad(gNav, 0), gNav)
+
+    // Capped at inset even if window overshoots screen.
+    check("capped", pad(bNav, screen + 500), bNav)
+    check("capped gesture", pad(gNav, screen + 500), gNav)
+
+    // Repeated inset/layout updates idempotent: padding grows
+    // bottom-anchored window upward; windowBottom/screenBottom
+    // unchanged, same pad every time, both modes.
+    var p = -1; repeat(5) { p = pad(gNav, screen) }
+    check("idempotent gesture x5", p, gNav)
+    repeat(5) { p = pad(bNav, screen) }
+    check("idempotent 3btn x5", p, bNav)
+    repeat(5) { p = pad(bNav, bTop) }
+    check("idempotent adjacent x5", p, 0)
+
+    // Gap helper sign: positive = keys above navTop.
+    check("gap above", NavInsetLogic.gapPx(gTop, gTop - 30), 30)
+    check("gap overlap negative", NavInsetLogic.gapPx(gTop, screen - 30), -42)
+    check("navTop gesture", NavInsetLogic.navTopPx(screen, gNav), gTop)
+    check("navTop 3btn", NavInsetLogic.navTopPx(screen, bNav), bTop)
+
+    // Total spacing below keys counted once (wrapper+root+margin):
+    // behind-bar total = inset + 10dp; gap above navTop = 10dp.
+    check("total gesture behind",
+        NavInsetLogic.totalBottomSpacingPx(gNav, rootPad, keyMargin), 102)
+    check("total 3btn behind",
+        NavInsetLogic.totalBottomSpacingPx(bNav, rootPad, keyMargin), 174)
+    check("total adjacent",
+        NavInsetLogic.totalBottomSpacingPx(0, rootPad, keyMargin), 30)
 
     if (failures > 0) { println("NavInsetLogicTest: $failures FAIL"); kotlin.system.exitProcess(1) }
     println("NavInsetLogicTest: $total/$total PASS")

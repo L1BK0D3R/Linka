@@ -3,52 +3,71 @@ package com.han.linka
 /**
  * Docked keyboard bottom padding from REAL window geometry.
  *
- * Why the first fix changed nothing on device: it derived the
- * nav-region top from maximumWindowMetrics.bounds.height()
- * (not guaranteed to be full display height; it can exclude
- * system bars) and the window bottom from the wrapper, whose
- * height already includes the padding being computed. If the
- * metrics height excluded the nav bar, navTop was computed one
- * nav-height too high, overlap always equalled the full inset,
- * and full padding re-applied itself forever — a self-sustaining
- * double-count unit tests with hand-fed display height missed.
+ * Regression this fixes: docked mode opts into drawing behind
+ * the navigation bar (setDecorFitsSystemWindows(false)), so the
+ * IME window bottom is the screen bottom — but the previous
+ * logic returned ZERO padding whenever the insets classified as
+ * gesture navigation (mandatorySystemGestures > 0,
+ * tappableElement == 0). With no wrapper pad, the last key row
+ * sat only root padding (7dp) + key margin (3dp) above the
+ * screen bottom, i.e. BELOW nav-bar top by
+ * (navInset - 10dp): keys visibly underneath the navigation
+ * bar. Gesture nav does NOT mean zero padding once the window
+ * draws behind the bar; Gboard-like spacing is keys ending a
+ * small gap ABOVE nav-bar top, not inside the pill area.
+ * The same zero-pad path also fired if an OEM reported
+ * tappableElement == 0 in 3-button mode, burying keys deeper.
  *
- * This version takes nav-bar top from the decor view's visible
- * display frame and window bottom from the decor view (screen
- * coords, system-measured, independent of wrapper padding).
- * Padding grows the bottom-anchored window upward; its bottom
- * does not move, so repeated callbacks are idempotent.
+ * Correct geometry (all screen coords, px):
+ *   navTop       = screenBottom - navInset
+ *   overlap      = windowBottom - navTop, clamped 0..navInset
+ *   wrapper pad  = overlap
+ *   last row     = windowBottom - pad - rootPad - keyMargin
+ *   gap to navTop = rootPad + keyMargin  (~10dp, both nav modes)
  *
- * Gesture vs 3-button: gesture nav is a transparent pill —
- * Gboard draws the bottom row into it, leaving only root padding
- * below the keys; padding the full gesture inset is exactly the
- * reported gap. 3-button nav buttons are tappable elements keys
- * must never overlap, so full measured overlap is padded.
- * Classification uses mandatorySystemGestures/tappableElement
- * insets, not a hardcoded height threshold.
+ * - Window behind nav bar (decorFits=false took effect):
+ *   overlap == navInset, pad == navInset, keys ~10dp above
+ *   nav-bar top. This is the canonical edge-to-edge inset pad,
+ *   applied exactly once (wrapper only; root 7dp is the gap).
+ * - Window kept above nav bar by the system (decorFits ignored
+ *   / OEM IME placement): windowBottom == navTop, overlap 0,
+ *   pad 0 — no double-count, same ~10dp gap. This was the
+ *   original v1.97 excessive-gap case and stays fixed.
+ * - Split-screen / window ending above nav region: pad 0.
+ * - Pre-layout / unknown geometry: provisional pad = navInset
+ *   (keys can never start behind the bar); the layout listener
+ *   recomputes from real bounds and converges, because padding
+ *   grows the bottom-anchored window upward — windowBottom and
+ *   screenBottom do not move, so repeated updates idempotent.
+ *
+ * navTop is derived from screenBottom - navInset, NOT from
+ * getWindowVisibleDisplayFrame().bottom: that frame's bottom
+ * is not guaranteed to be nav-bar top once decorFits=false
+ * (it can include the nav area, which made overlap read 0
+ * while the window was behind the bar). Screen bottom is
+ * measured in the service as the max of real display size,
+ * maximum window metrics, display metrics and decor bottom,
+ * so an under-reporting source cannot shrink it below the
+ * true screen bottom; the cap at navInset bounds any error.
  */
 object NavInsetLogic {
-    fun isGestureNav(gestureInsetPx: Int, tappableInsetPx: Int): Boolean =
-        gestureInsetPx > 0 && tappableInsetPx <= 0
-
     fun dockedBottomPaddingPx(
         navInsetPx: Int,
         windowBottomOnScreenPx: Int,
-        navTopOnScreenPx: Int,
-        gestureInsetPx: Int,
-        tappableInsetPx: Int
+        screenBottomOnScreenPx: Int
     ): Int {
-        if (navInsetPx <= 0 || windowBottomOnScreenPx <= 0 ||
-            navTopOnScreenPx <= 0) return 0
-        if (isGestureNav(gestureInsetPx, tappableInsetPx)) return 0
-        // Ambiguous frame (visible frame includes nav area, or
-        // window docked exactly adjacent): never risk covering
-        // 3-button nav buttons; pad full inset as safe fallback.
-        if (tappableInsetPx > 0 &&
-            navTopOnScreenPx == windowBottomOnScreenPx) return navInsetPx
-        return (windowBottomOnScreenPx - navTopOnScreenPx)
+        if (navInsetPx <= 0) return 0
+        // Unknown geometry: pad the full inset provisionally so
+        // keys never render behind the bar; layout recomputes.
+        if (windowBottomOnScreenPx <= 0 ||
+            screenBottomOnScreenPx <= 0) return navInsetPx
+        val navTopPx = screenBottomOnScreenPx - navInsetPx
+        return (windowBottomOnScreenPx - navTopPx)
             .coerceIn(0, navInsetPx)
     }
+
+    fun navTopPx(screenBottomOnScreenPx: Int, navInsetPx: Int): Int =
+        screenBottomOnScreenPx - navInsetPx
 
     fun gapPx(navTopOnScreenPx: Int, lastRowBottomOnScreenPx: Int): Int =
         navTopOnScreenPx - lastRowBottomOnScreenPx

@@ -505,11 +505,12 @@ class LinkaKeyboardService : InputMethodService() {
             // as one continuous surface (Han, v1.97).
             setBackgroundColor(palette.background)
             // Docked draws behind the nav bar (decorFits=false in
-            // applyFloatingPresentation). Gesture nav: no wrapper
-            // pad, bottom row sits Gboard-close to the pill.
-            // 3-button: pad the measured decor/visible-frame
-            // overlap so keys never cover buttons. Wrapper bg +
-            // navigationBarColor keep v1.97 seamless surface.
+            // applyFloatingPresentation), so BOTH gesture and
+            // 3-button modes pad the measured window/nav overlap:
+            // keys end ~10dp (root pad + key margin) above
+            // nav-bar top, never underneath it. Zero pad in
+            // gesture mode buried the bottom row behind the bar.
+            // Wrapper bg + navigationBarColor keep v1.97 surface.
             setOnApplyWindowInsetsListener { v, insets ->
                 val bottom = if (Build.VERSION.SDK_INT >= 30)
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
@@ -558,25 +559,51 @@ class LinkaKeyboardService : InputMethodService() {
     private fun navBottomDp() = (navInsetPx / resources.displayMetrics.density).toInt()
 
     /**
-     * Docked wrapper bottom padding from decor-view geometry:
-     * window bottom and nav top (visible frame bottom), both
-     * screen coords and independent of wrapper padding — the
-     * previous maximumWindowMetrics + wrapper-height measure
-     * could sustain its own full-inset padding forever.
+     * True screen bottom (px, screen coords): max of every
+     * source that can report it, so a source that excludes
+     * system bars cannot shrink it. Visible display frame is
+     * deliberately NOT used: with decorFits=false its bottom
+     * can include the nav area, which read overlap as 0 while
+     * the window was behind the bar (keys underneath it).
+     */
+    private fun screenBottomPx(decorBottomPx: Int): Int {
+        var bottom = maxOf(decorBottomPx,
+            resources.displayMetrics.heightPixels)
+        try {
+            val wm = window?.window?.windowManager
+            if (Build.VERSION.SDK_INT >= 30 && wm != null)
+                bottom = maxOf(bottom,
+                    wm.maximumWindowMetrics.bounds.height())
+            @Suppress("DEPRECATION")
+            val display = wm?.defaultDisplay
+            if (display != null) {
+                val size = android.graphics.Point()
+                @Suppress("DEPRECATION") display.getRealSize(size)
+                bottom = maxOf(bottom, size.y)
+            }
+        } catch (e: Exception) { /* fall back to metrics above */ }
+        return bottom
+    }
+
+    /**
+     * Docked wrapper bottom padding = measured overlap of the
+     * IME window bottom with the nav-bar region, for gesture
+     * AND 3-button nav alike (see NavInsetLogic). Independent
+     * of wrapper padding; bottom-anchored window grows upward
+     * when padded, so repeated inset/layout callbacks converge.
      */
     private fun dockedNavPaddingPx(wrap: View): Int {
         val decor = window?.window?.decorView
         if (decor == null || decor.height <= 0) {
-            if (wrap.height <= 0) return 0
-            // No decor yet: cannot prove overlap; layout listener
-            // recomputes once the window exists.
-            return 0
+            // No decor yet: provisional full-inset pad (keys
+            // never behind the bar); layout listener recomputes
+            // from real bounds once the window exists.
+            return NavInsetLogic.dockedBottomPaddingPx(navInsetPx, 0, 0)
         }
         val loc = IntArray(2); decor.getLocationOnScreen(loc)
-        val frame = Rect(); decor.getWindowVisibleDisplayFrame(frame)
+        val windowBottom = loc[1] + decor.height
         return NavInsetLogic.dockedBottomPaddingPx(
-            navInsetPx, loc[1] + decor.height, frame.bottom,
-            gestureInsetPx, tappableInsetPx)
+            navInsetPx, windowBottom, screenBottomPx(windowBottom))
     }
 
     /**
@@ -602,10 +629,12 @@ class LinkaKeyboardService : InputMethodService() {
                 val density = resources.displayMetrics.density
                 fun dpv(px: Int) = "%.1f".format(px / density)
                 val lp = window?.window?.attributes
+                val screenBottom = screenBottomPx(dLoc[1] + decor.height)
+                val navTop = NavInsetLogic.navTopPx(screenBottom, navInsetPx)
                 val sig = listOf(prefs.floatingMode, decor.height,
                     dLoc[1], frame.bottom, navInsetPx, gestureInsetPx,
                     tappableInsetPx, wrap.height, wrap.paddingBottom,
-                    rootPad, lastRowBottom).joinToString(",")
+                    rootPad, lastRowBottom, screenBottom).joinToString(",")
                 if (sig == lastGeometryLog) return@post
                 lastGeometryLog = sig
                 android.util.Log.d("LinkaImeGeometry",
@@ -616,15 +645,15 @@ class LinkaKeyboardService : InputMethodService() {
                     "visibleFrame=$frame navInset=$navInsetPx " +
                     "gestureInset=$gestureInsetPx " +
                     "tappableInset=$tappableInsetPx " +
-                    "navTop=${frame.bottom} " +
+                    "screenBottom=$screenBottom navTop=$navTop " +
                     "wrapH=${wrap.height} wrapY=${wLoc[1]} " +
                     "wrapPadBottom=${wrap.paddingBottom} " +
                     "rootH=${view?.height} rootY=${rLoc[1]} " +
                     "rootPadBottom=$rootPad " +
                     "lastRowBottom=$lastRowBottom " +
-                    "gapToNavTopPx=${NavInsetLogic.gapPx(frame.bottom, lastRowBottom)} " +
-                    "gapToNavTopDp=${dpv(NavInsetLogic.gapPx(frame.bottom, lastRowBottom))} " +
-                    "gapRootToNavTopPx=${frame.bottom - (rLoc[1] + (view?.height ?: 0))}")
+                    "gapToNavTopPx=${NavInsetLogic.gapPx(navTop, lastRowBottom)} " +
+                    "gapToNavTopDp=${dpv(NavInsetLogic.gapPx(navTop, lastRowBottom))} " +
+                    "gapRootToNavTopPx=${navTop - (rLoc[1] + (view?.height ?: 0))}")
             } catch (e: Exception) { /* diagnostics only */ }
         }
     }
@@ -683,11 +712,10 @@ class LinkaKeyboardService : InputMethodService() {
                     } else {
                         // Draw behind the nav bar so the docked
                         // window bottom is the screen bottom, not
-                        // navTop: gesture mode then sits Gboard-
-                        // close (wrapper bg + navigationBarColor
-                        // keep the v1.97 seamless surface), and
-                        // 3-button mode pads the measured overlap
-                        // so keys never cover the buttons.
+                        // navTop; wrapper then pads the measured
+                        // overlap in BOTH nav modes so keys end
+                        // ~10dp above nav-bar top (wrapper bg +
+                        // navigationBarColor keep v1.97 surface).
                         if (Build.VERSION.SDK_INT >= 30)
                             win.setDecorFitsSystemWindows(false)
                         else @Suppress("DEPRECATION")
