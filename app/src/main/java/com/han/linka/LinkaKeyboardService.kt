@@ -2126,14 +2126,26 @@ class LinkaKeyboardService : InputMethodService() {
                 setMargins(dp(PanelMetrics.OVERFLOW_CELL_MARGIN_DP), dp(2),
                     dp(PanelMetrics.OVERFLOW_CELL_MARGIN_DP), dp(2))
             }
+            setPadding(dp(2), dp(2), dp(2), dp(2))
             addView(IconView(this@LinkaKeyboardService, item.icon, tint,
-                prefs.toolbarIconSizeDp.toFloat()).apply {
+                minOf(20, prefs.toolbarIconSizeDp).toFloat()).apply {
                 // Icon is decoration only: it must never eat the
                 // tile's tap (v1.92).
                 isClickable = false; isFocusable = false
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            })
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = item.label
+                textSize = 9.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (item.active) palette.onAccentContainer else palette.mutedText)
+                gravity = Gravity.CENTER
+                isSingleLine = false
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(2), 0, dp(2), 0)
                 layoutParams = LinearLayout.LayoutParams(
-                    dp(prefs.toolbarIconSizeDp + 12),
-                    dp(prefs.toolbarIconSizeDp + 12))
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             })
             isClickable = true
             attachPressEffect(this)
@@ -4317,7 +4329,9 @@ class LinkaKeyboardService : InputMethodService() {
         contentDescription = desc
         background = rounded(
             if (primary) palette.accent else palette.accentContainer, 16)
-        layoutParams = LinearLayout.LayoutParams(dp(54), dp(40))
+        minimumWidth = dp(48)
+        minimumHeight = dp(44)
+        layoutParams = LinearLayout.LayoutParams(dp(54), dp(44))
             .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
@@ -4739,9 +4753,10 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
             setTextColor(palette.onAccentContainer)
             background = rounded(palette.accentContainer, 16)
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            minHeight = dp(40)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
             ).apply { setMargins(dp(3), 0, dp(3), 0) }
             attachPressEffect(this)
             setOnClickListener { feedback(); onClick() }

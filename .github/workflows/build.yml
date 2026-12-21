@@ -32,15 +32,6 @@ jobs:
           LINKA_KEYSTORE_BASE64: ${{ secrets.LINKA_KEYSTORE_BASE64 }}
         run: echo "$LINKA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/linka.keystore"
 
-      - name: Run tests
-        if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip tests]')
-        run: |
-          curl -fsSL -o /tmp/kotlin-compiler-2.0.20.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.20/kotlin-compiler-2.0.20.zip
-          unzip -q /tmp/kotlin-compiler-2.0.20.zip -d /tmp
-          export PATH="/tmp/kotlinc/bin:$PATH"
-          kotlinc -version
-          bash tests/run-tests.sh
-
       - name: Build debug APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

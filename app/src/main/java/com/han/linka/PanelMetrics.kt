@@ -14,11 +14,11 @@ package com.han.linka
  */
 object PanelMetrics {
     // Panel header (was 46dp tall).
-    const val HEADER_HEIGHT_DP = 40
+    const val HEADER_HEIGHT_DP = 44
     const val HEADER_ICON_W_DP = 30
     const val HEADER_ICON_H_DP = 34
     const val HEADER_ACTION_W_DP = 42
-    const val HEADER_ACTION_H_DP = 34
+    const val HEADER_ACTION_H_DP = 38
     const val HEADER_TITLE_SP = 14.5f
 
     // Clipboard / Saved text rows (was ~62dp: 44dp buttons +
@@ -30,7 +30,7 @@ object PanelMetrics {
     const val LIST_ROW_PAD_R_DP = 2
     const val LIST_ROW_RADIUS_DP = 10
     const val LIST_TEXT_SP = 13.5f
-    const val LIST_ROW_BUTTON_DP = 38
+    const val LIST_ROW_BUTTON_DP = 40
     const val LIST_PHOTO_THUMB_DP = 44
     const val LIST_EMPTY_PAD_V_DP = 10
 
@@ -94,7 +94,7 @@ object PanelMetrics {
     const val OVERFLOW_GRID_PAD_H_DP = 6
 
     /** Tile height for an overflow cell at [iconDp] icon size. */
-    fun overflowCellHeightDp(iconDp: Int): Int = iconDp + 18
+    fun overflowCellHeightDp(iconDp: Int): Int = maxOf(54, iconDp + 30)
 
     /**
      * Columns for [totalItems] overflow items on a [screenDp]-wide
@@ -105,7 +105,7 @@ object PanelMetrics {
     fun overflowColumns(totalItems: Int, screenDp: Int, iconDp: Int): Int {
         if (totalItems <= 0) return 1
         val fit = ((screenDp - OVERFLOW_GRID_PAD_H_DP * 2) /
-            (iconDp + 22)).coerceIn(4, OVERFLOW_MAX_COLUMNS)
+            (iconDp + 26)).coerceIn(3, OVERFLOW_MAX_COLUMNS)
         // Fewest rows that fit, then spread items evenly over
         // them: 11 -> 6+5, 14 -> 5+5+4 (never 6+6+2).
         val rows = (totalItems + fit - 1) / fit
