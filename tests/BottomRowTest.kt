@@ -18,9 +18,16 @@ fun main() {
         "EN specials wider, Z-M equal")
     check(my.size == 10 && my.first() == my.last() &&
         my.subList(1, 9).all { it == 1f }, "MY row shape")
-    check(BottomRowLogic.ENGLISH_SPECIAL_WEIGHT > 1.5f &&
-        BottomRowLogic.MYANMAR_SPECIAL_WEIGHT > 1.2f,
-        "specials wider than before")
+    check(BottomRowLogic.ENGLISH_SPECIAL_WEIGHT >= 1.8f &&
+        BottomRowLogic.MYANMAR_SPECIAL_WEIGHT >= 1.5f,
+        "specials noticeably wider")
+    // Regression: only the 9-letter home row is inset. The EN
+    // bottom row (Shift+7+Backspace) and symbols row are also
+    // 9 keys but contain special keys -> full board width.
+    check(BottomRowLogic.homeRowInset(9, true), "home row inset")
+    check(!BottomRowLogic.homeRowInset(9, false),
+        "bottom/symbols row NOT inset")
+    check(!BottomRowLogic.homeRowInset(10, true), "10-key no inset")
 
     // Widths at small / typical / large boards, default spacing 2dp.
     for (screen in listOf(320f, 360f, 412f, 800f)) {
@@ -40,9 +47,18 @@ fun main() {
     val oldAvail = 360f - 5 * 2
     val old = BottomRowLogic.visualWidthsDp(
         oldAvail, listOf(1.5f) + List(7) { 1f } + listOf(1.5f), 2)
-    check(now[1] >= 30f, "letter >=30dp at 360 (${now[1]})")
+    check(now[1] >= 29f, "letter >=29dp at 360 (${now[1]})")
     check(now.first() > old.first(), "shift wider than before")
-    check(now[1] > old[1] * 0.97f, "letter barely shrinks")
+    // Actual previous rendered geometry: weight 1.6 PLUS the
+    // erroneous 0.5+0.5 home-row spacers (total 11.2, spacers
+    // carry no margins). That is why nothing looked different.
+    val prevUnit = (avail360 - 36f) / 11.2f
+    val prevShift = 1.6f * prevUnit
+    val prevLetter = prevUnit
+    check(now.first() > prevShift * 1.15f,
+        "shift >15% wider than actual previous ($prevShift -> ${now.first()})")
+    check(now[1] > prevLetter,
+        "letters also wider than actual previous ($prevLetter -> ${now[1]})")
 
     // Customizer width 85% and spacing extremes stay inside board.
     val side85 = KeyboardCustomizerLogic.sidePaddingDp(
@@ -90,6 +106,10 @@ fun main() {
     check("weight = 1.9f" in layouts, "PC shift untouched")
     check("dp(BottomRowLogic.ROOT_SIDE_PAD_DP)" in service,
         "root padding uses logic")
+    check("BottomRowLogic.homeRowInset(" in service &&
+        "it.type == KeyType.CHAR" in service,
+        "real keyboard insets only all-char home row")
+    check("LinkaBottomRow" in service, "debug rendered-width log")
     check("BottomRowLogic.ENGLISH_SPECIAL_WEIGHT" in settings,
         "preview matches keyboard")
 

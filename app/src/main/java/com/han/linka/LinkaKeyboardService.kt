@@ -2357,6 +2357,30 @@ class LinkaKeyboardService : InputMethodService() {
         else -> Layouts.english(shift != Shift.OFF, prefs.numberRow)
     }
 
+    /** Debug-only rendered bottom-row widths (tag LinkaBottomRow). */
+    private fun logBottomRow(row: LinearLayout?, keys: List<KeyDef>) {
+        if (row == null || applicationInfo.flags and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        row.post {
+            try {
+                val density = resources.displayMetrics.density
+                fun dpv(px: Int) = "%.1f".format(px / density)
+                val widths = (0 until row.childCount).map {
+                    row.getChildAt(it).width }
+                android.util.Log.d("LinkaBottomRow",
+                    "lang=$language floating=${prefs.floatingMode} " +
+                    "rowW=${row.width}px/${dpv(row.width)}dp " +
+                    "shift=${widths.firstOrNull()}px/" +
+                    "${dpv(widths.firstOrNull() ?: 0)}dp " +
+                    "letters=${widths.drop(1).dropLast(1)} " +
+                    "backspace=${widths.lastOrNull()}px/" +
+                    "${dpv(widths.lastOrNull() ?: 0)}dp " +
+                    "weights=${keys.map { it.weight }} " +
+                    "spacingH=${prefs.keySpacingHDp}dp")
+            } catch (e: Exception) { /* diagnostics only */ }
+        }
+    }
+
     private fun buildKeyboard(heightDp: Int = panelHeightDp()): View {
         keyViews.clear()
         val rows = currentRows()
@@ -2369,6 +2393,8 @@ class LinkaKeyboardService : InputMethodService() {
             prefs.customizerMetrics, prefs.floatingMode)
         if (sidePad > 0) container.setPadding(dp(sidePad), 0, dp(sidePad), 0)
         val rowHeight = (heightDp / rows.size).coerceAtLeast(38)
+        var bottomRowView: LinearLayout? = null
+        var bottomRowKeys: List<KeyDef> = emptyList()
         for (rowKeys in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2376,9 +2402,12 @@ class LinkaKeyboardService : InputMethodService() {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
                 )
             }
-            // Gboard insets the 9-key home row by half a key on each side
-            // (never on the PC layout, where every row is full width).
-            val inset = !pcMode() && rowKeys.size == 9
+            // Gboard insets the 9-LETTER home row by half a key on
+            // each side (never PC). The bottom alphabet row is
+            // also 9 keys but contains Shift/Backspace: it must
+            // span the full board width, not be inset.
+            val inset = !pcMode() && BottomRowLogic.homeRowInset(
+                rowKeys.size, rowKeys.all { it.type == KeyType.CHAR })
             if (inset) row.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
             })
@@ -2387,7 +2416,12 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
             })
             container.addView(row)
+            if (!pcMode() && rowKeys.any { it.type == KeyType.SHIFT } &&
+                rowKeys.any { it.type == KeyType.BACKSPACE }) {
+                bottomRowView = row; bottomRowKeys = rowKeys
+            }
         }
+        logBottomRow(bottomRowView, bottomRowKeys)
         return container
     }
 

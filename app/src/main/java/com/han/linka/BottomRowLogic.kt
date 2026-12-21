@@ -16,15 +16,26 @@ object BottomRowLogic {
     /** Root side padding (dp); edge gap = this + key spacing. */
     const val ROOT_SIDE_PAD_DP = 4
 
-    /** English Shift/Backspace weight (was 1.5, letters 1.0). */
-    const val ENGLISH_SPECIAL_WEIGHT = 1.6f
+    /** English Shift/Backspace weight (letters 1.0). 1.8 is a
+     *  clearly visible Gboard-like proportion; 1.6 was not. */
+    const val ENGLISH_SPECIAL_WEIGHT = 1.8f
 
-    /** Myanmar Shift/Backspace weight (was 1.2, 8 letters 1.0). */
-    const val MYANMAR_SPECIAL_WEIGHT = 1.35f
+    /** Myanmar Shift/Backspace weight (8 letters 1.0). */
+    const val MYANMAR_SPECIAL_WEIGHT = 1.5f
 
     /** Symbols-row left key (=< / ?123) and Backspace weights. */
-    const val SYMBOLS_LEFT_WEIGHT = 1.5f
-    const val SYMBOLS_BACKSPACE_WEIGHT = 1.6f
+    const val SYMBOLS_LEFT_WEIGHT = 1.7f
+    const val SYMBOLS_BACKSPACE_WEIGHT = 1.8f
+
+    /**
+     * Only the 9-letter home row (asdfghjkl) gets the half-key
+     * side inset. The EN bottom row is also 9 keys
+     * (Shift+7 letters+Backspace) and the symbols row likewise;
+     * insetting those stole a full key width from the row and
+     * made the previous weight change invisible on device.
+     */
+    fun homeRowInset(keyCount: Int, allCharKeys: Boolean): Boolean =
+        keyCount == 9 && allCharKeys
 
     fun englishWeights(): List<Float> =
         listOf(ENGLISH_SPECIAL_WEIGHT) + List(7) { 1f } +
