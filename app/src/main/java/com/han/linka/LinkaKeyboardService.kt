@@ -46,6 +46,7 @@ import android.provider.Settings
 import android.util.Size
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestion
 import android.view.inputmethod.InlineSuggestionsRequest
@@ -1116,6 +1117,7 @@ class LinkaKeyboardService : InputMethodService() {
         language = prefs.language
         if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
         capsLock = false; ctrlState = 0; altState = 0
+        myanmarEState = MyanmarEInputLogic.State()
         emojiSearchMode = false; emojiSearchCapture = false
         langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
@@ -2475,7 +2477,7 @@ class LinkaKeyboardService : InputMethodService() {
                 contentDescription = when (key.type) {
                     KeyType.SHIFT -> if (shift == Shift.CAPS) "Caps lock on" else "Shift"
                     KeyType.BACKSPACE -> "Backspace"
-                    KeyType.SWITCH_LANG -> "Switch language"
+                    KeyType.SWITCH_LANG -> "Switch language. Long press to choose keyboard"
                     KeyType.EMOJI -> "Emoji"
                     else -> "Enter"
                 }
@@ -2599,6 +2601,12 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                 }
                 KeyType.SPACE -> switchLanguage()
+                KeyType.SWITCH_LANG -> {
+                    // Hold globe = Android's input method picker
+                    // (Gboard); tap still cycles EN/မြန်မာ/PC.
+                    feedback(ClickSound.Kind.FUNCTION)
+                    showInputMethodPicker()
+                }
                 KeyType.SYMBOLS -> {
                     numpadLayer = true; symbolsLayer = false; moreSymbolsLayer = false
                     hideOverlay(); rebuildKeyboard()
@@ -3078,6 +3086,9 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun onKey(key: KeyDef) {
+        if (key.type == KeyType.ENTER || key.type == KeyType.SPACE) {
+            resolveMyanmarEPending()
+        }
         // CHAR/SPACE/ENTER/SHIFT/BACKSPACE already buzzed on touch-down.
         if (key.type !in listOf(KeyType.CHAR, KeyType.SPACE,
                 KeyType.ENTER, KeyType.SHIFT, KeyType.BACKSPACE)) {
@@ -3262,6 +3273,7 @@ class LinkaKeyboardService : InputMethodService() {
      * next-word learning — Gboard/MBoard behaviour.
      */
     private fun handleSpace() {
+        resolveMyanmarEPending()
         val ic = currentInputConnection ?: return
         val now = System.currentTimeMillis()
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
@@ -3368,6 +3380,35 @@ class LinkaKeyboardService : InputMethodService() {
      *  on the next Space so the user's spelling sticks. */
     private var autocorrectExempt: String? = null
 
+    /** Flexible Myanmar \u1031 pending state (see MyanmarEInputLogic). */
+    private var myanmarEState = MyanmarEInputLogic.State()
+
+    /** Drop a provisional pending \u1031 before a non-character
+     *  action; always clears the pending state. */
+    private fun resolveMyanmarEPending() {
+        val st = myanmarEState
+        myanmarEState = MyanmarEInputLogic.State()
+        if (!prefs.flexibleMyanmarE || captureActive()) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return
+        if (MyanmarEInputLogic.dropProvisionalOnOtherAction(before, st)) {
+            ic.deleteSurroundingText(1, 0)
+        }
+    }
+
+    /** Android's system input method picker (globe long-press).
+     *  Never throws into the touch handler. */
+    private fun showInputMethodPicker() {
+        resolveMyanmarEPending()
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? InputMethodManager
+            imm?.showInputMethodPicker()
+        } catch (e: Exception) {
+            // Picker unavailable on this device/ROM: stay on Linka.
+        }
+    }
+
     private fun afterCharCommitted() {
         if (shift == Shift.ONCE) {
             shift = Shift.OFF
@@ -3377,6 +3418,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun switchLanguage() {
+        resolveMyanmarEPending()
         // Globe key / long-press Space / Space flick cycle:
         // English -> မြန်မာ -> Computer (PC) -> English …
         PcToggleLogic.rememberReturn(language)?.let {
@@ -3548,6 +3590,32 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         val before = ic.getTextBeforeCursor(8, 0)?.toString() ?: ""
+        if (prefs.flexibleMyanmarE) {
+            val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
+            val decision = MyanmarEInputLogic.decide(
+                output, before, myanmarEState, hasSelection)
+            myanmarEState = decision.state
+            when (decision.action) {
+                MyanmarEInputLogic.Action.IGNORE -> return
+                MyanmarEInputLogic.Action.REORDER_PENDING_E -> {
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(output + "\u1031", 1)
+                    return
+                }
+                MyanmarEInputLogic.Action.MEDIAL_BEFORE_E -> {
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(output + "\u1031", 1)
+                    return
+                }
+                MyanmarEInputLogic.Action.DROP_PROVISIONAL_THEN_COMMIT ->
+                    ic.deleteSurroundingText(1, 0)
+                MyanmarEInputLogic.Action.COMMIT -> Unit
+            }
+            // COMMIT falls through to the normal path below (auto
+            // \u102c/\u102b, punctuation spacing, auto-capitalize).
+            // The word-initial \u1031 reorder below is subsumed by
+            // REORDER_PENDING_E when flexible mode is on.
+        }
         val consonants = "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ"
         if (output.length == 1 && output[0] in consonants && before.endsWith("ေ")) {
             val head = before.dropLast(1)
@@ -3633,6 +3701,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun moveCursor(direction: Int) {
+        resolveMyanmarEPending()
         val ic = currentInputConnection ?: return
         val code = if (direction > 0) KeyEvent.KEYCODE_DPAD_RIGHT
             else KeyEvent.KEYCODE_DPAD_LEFT
@@ -3653,6 +3722,18 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
+        if (prefs.flexibleMyanmarE && myanmarEState.pendingE &&
+            ic.getSelectedText(0).isNullOrEmpty() &&
+            ic.getTextBeforeCursor(1, 0)?.toString() == "\u1031") {
+            // Backspace cancels the pending \u1031 alone; the
+            // grapheme-cluster delete below would take the whole
+            // preceding syllable with it.
+            myanmarEState = MyanmarEInputLogic.State()
+            ic.deleteSurroundingText(1, 0)
+            updateSuggestionsSoon()
+            return
+        }
+        myanmarEState = MyanmarEInputLogic.State()
         val selected = ic.getSelectedText(0)
         // Backspace right after an autocorrect reverts to the word as
         // typed (trailing space goes too, cursor lands at its end) —
