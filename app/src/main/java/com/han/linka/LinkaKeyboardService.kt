@@ -1129,6 +1129,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
         capsLock = false; ctrlState = 0; altState = 0
         myanmarEState = MyanmarEInputLogic.State()
+        myanmarEPreviewActive = false
         emojiSearchMode = false; emojiSearchCapture = false
         langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
@@ -3469,6 +3470,9 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Myanmar Smart Input pending \u1031 state (see MyanmarEInputLogic). */
     private var myanmarEState = MyanmarEInputLogic.State()
+    // held-ေ is shown immediately as composing text, then replaced by
+    // the resolved canonical sequence when the next key is typed.
+    private var myanmarEPreviewActive = false
 
     /** Drop a provisional pending \u1031 before a non-character
      *  action; always clears the pending state. */
@@ -3477,6 +3481,12 @@ class LinkaKeyboardService : InputMethodService() {
         myanmarEState = MyanmarEInputLogic.State()
         if (captureActive()) return
         val ic = currentInputConnection ?: return
+        if (myanmarEPreviewActive) {
+            myanmarEPreviewActive = false
+            ic.setComposingText("", 1)
+            ic.finishComposingText()
+            return
+        }
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return
         if (MyanmarEInputLogic.dropProvisionalOnOtherAction(before, st)) {
             ic.deleteSurroundingText(1, 0)
@@ -3677,18 +3687,57 @@ class LinkaKeyboardService : InputMethodService() {
             ic.commitText("ုံ", 1)
             return
         }
-        val before = ic.getTextBeforeCursor(16, 0)?.toString() ?: ""
+        val beforeRaw = ic.getTextBeforeCursor(16, 0)?.toString() ?: ""
+        // Android editors generally include composing text in the text
+        // before cursor. Remove only our one-character preview before
+        // asking the pure Myanmar ordering logic to resolve held-ေ.
+        val before = if (myanmarEPreviewActive && beforeRaw.endsWith("\u1031"))
+            beforeRaw.dropLast(1) else beforeRaw
         run {
             val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
+            val hadPreview = myanmarEPreviewActive
             val decision = MyanmarEInputLogic.decide(
                 output, before, myanmarEState, hasSelection,
                 smartMode = prefs.myanmarSmartInput,
                 autoAa = prefs.autoAa)
             myanmarEState = decision.state
+
+            if (hadPreview) {
+                when (decision.action) {
+                    // Keep the live preview visible while held-ေ waits
+                    // for its resolving key (including a duplicate ေ).
+                    MyanmarEInputLogic.Action.IGNORE -> return
+                    MyanmarEInputLogic.Action.COMMIT -> {
+                        val resolved = decision.commit
+                        myanmarEPreviewActive = false
+                        if (resolved != null) {
+                            ic.setComposingText(resolved, 1)
+                            ic.finishComposingText()
+                            return
+                        }
+                        // The next key does not complete held-ေ. Remove
+                        // its preview, then process that key normally.
+                        ic.setComposingText("", 1)
+                        ic.finishComposingText()
+                    }
+                    else -> {
+                        myanmarEPreviewActive = false
+                        ic.setComposingText("", 1)
+                        ic.finishComposingText()
+                    }
+                }
+            }
+
             when (decision.action) {
-                // Duplicate, or strict Smart-Input ေ after a bare
-                // consonant: nothing is inserted.
-                MyanmarEInputLogic.Action.IGNORE -> return
+                // Show held-ေ immediately as an editor-owned composing
+                // preview; the following key resolves/replaces it.
+                MyanmarEInputLogic.Action.IGNORE -> {
+                    if (decision.state.heldE && !myanmarEPreviewActive) {
+                        ic.setComposingText("\u1031", 1)
+                        myanmarEPreviewActive = true
+                    }
+                    return
+                }
                 MyanmarEInputLogic.Action.REORDER_PENDING_E -> {
                     ic.deleteSurroundingText(1, 0)
                     ic.commitText(output + "\u1031", 1)
@@ -3705,8 +3754,7 @@ class LinkaKeyboardService : InputMethodService() {
                 MyanmarEInputLogic.Action.DROP_PROVISIONAL_THEN_COMMIT ->
                     ic.deleteSurroundingText(1, 0)
                 MyanmarEInputLogic.Action.COMMIT -> {
-                    // Held-ေ completion commits its sequence
-                    // (medial+ေ / ေ+ာ / next-consonant+ေ) directly.
+                    // Held-ေ completion is handled above when previewed.
                     decision.commit?.let {
                         ic.commitText(it, 1)
                         return
@@ -6017,27 +6065,48 @@ class LinkaKeyboardService : InputMethodService() {
         val chips = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(3), 0, dp(3))
+            setPadding(dp(2), 0, dp(2), 0)
         }
         for (term in listOf("trending", "funny", "love", "happy", "sad", "wow", "thanks", "good morning", "cat", "dance")) {
-            chips.addView(chip(term) {
-                gifQuery = if (term == "trending") "" else term
-                gifLoadedFor = null
-                updateGifSearchField()
-                handler.removeCallbacks(gifSearchDebounce)
-                showPanel(Panel.EMOJI)
+            val selected = (term == "trending" && gifQuery.isBlank()) ||
+                (term != "trending" && gifQuery.equals(term, ignoreCase = true))
+            val label = if (term == "trending") "Trending" else term.replaceFirstChar {
+                if (it.isLowerCase()) it.titlecase() else it.toString()
+            }
+            chips.addView(TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (selected) palette.onAccent else palette.keyText)
+                background = rounded(
+                    if (selected) palette.accent else palette.specialKeyBackground,
+                    16)
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                includeFontPadding = false
+                setPadding(dp(11), 0, dp(11), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)
+                ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                attachPressEffect(this)
+                setOnClickListener {
+                    feedback()
+                    gifQuery = if (term == "trending") "" else term
+                    gifLoadedFor = null
+                    updateGifSearchField()
+                    handler.removeCallbacks(gifSearchDebounce)
+                    showPanel(Panel.EMOJI)
+                }
             })
         }
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            clipChildren = true
-            clipToPadding = true
-            setBackgroundColor(palette.background)
-            elevation = dp(3).toFloat()
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, dp(1), 0, dp(1))
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(PanelMetrics.EMOJI_CHIPS_ROW_DP)
-            ).apply { bottomMargin = dp(12) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+            ).apply { bottomMargin = dp(4) }
             addView(chips)
         }
     }
@@ -7098,7 +7167,7 @@ class LinkaKeyboardService : InputMethodService() {
             clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(12)
+                topMargin = dp(2)
             }
         }
         if (prefs.effectiveGifApiKey.isBlank()) {
