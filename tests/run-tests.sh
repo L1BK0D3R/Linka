@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Pure-JVM regression tests (main()-based, no framework). Each test
+# compiles with the pure logic sources and runs; any failure exits 1.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+KOTLINC="${KOTLINC:-kotlinc}"
+PURE="app/src/main/java/com/han/linka/FloatingLogic.kt app/src/main/java/com/han/linka/PanelMetrics.kt app/src/main/java/com/han/linka/PastePhotoLogic.kt app/src/main/java/com/han/linka/TypingTokenLogic.kt app/src/main/java/com/han/linka/PcToggleLogic.kt"
+mkdir -p /tmp/linka-tests
+for t in tests/*Test.kt; do
+  grep -q "fun main" "$t" || { echo "skip $t (no main)"; continue; }
+  name=$(basename "$t" .kt)
+  echo "== $name"
+  # shellcheck disable=SC2086
+  "$KOTLINC" $PURE "$t" -include-runtime -d "/tmp/linka-tests/$name.jar"
+  java -jar "/tmp/linka-tests/$name.jar"
+done
+echo "ALL TESTS PASS"

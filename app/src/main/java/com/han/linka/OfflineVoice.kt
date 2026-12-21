@@ -210,6 +210,7 @@ class OfflineVoice(
     private val previewWorker = Executors.newSingleThreadExecutor()
     @Volatile private var finish = false
     @Volatile private var cancelled = false
+    @Volatile private var closed = false
     private val running = AtomicBoolean(false)
 
     val isRunning: Boolean get() = running.get()
@@ -225,6 +226,7 @@ class OfflineVoice(
             report(VoiceEvent.Problem("Voice model not downloaded"))
             return
         }
+        if (closed) return
         if (!running.compareAndSet(false, true)) return
         finish = false
         cancelled = false
@@ -246,6 +248,18 @@ class OfflineVoice(
 
     fun stop() { finish = true }
     fun cancel() { cancelled = true; finish = true }
+
+    /** Terminal cleanup: cancel capture and shut down both worker
+     *  threads. Idempotent; a closed session cannot restart (the
+     *  service creates a fresh OfflineVoice per mic tap). Without
+     *  this, every voice session leaked two executor threads. */
+    fun close() {
+        if (closed) return
+        closed = true
+        cancel()
+        worker.shutdownNow()
+        previewWorker.shutdownNow()
+    }
 
     private fun post(event: VoiceEvent) {
         if (!cancelled) main.post { if (!cancelled) report(event) }
@@ -390,7 +404,7 @@ class OfflineVoice(
             return VoiceEvent.Problem(
                 "စကားသံ မကြားရပါ — tap mic, speak closer/louder (peak $peak)")
         }
-        previewWorker.submit { }.get()
+        runCatching { previewWorker.submit { }.get() }
         val samples16k = downsample(pcm.copyOf(count), rate)
         val text = if (gemini != null) {
             VoiceDiag.record(context,

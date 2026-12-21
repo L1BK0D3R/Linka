@@ -52,13 +52,10 @@ fun main() {
     check("applied on create input view",
         svc.contains("overlay = over\n        applyNavigationBarColor()"))
     check("re-applied on window shown",
-        svc.contains("override fun onWindowShown() {\n" +
-            "        super.onWindowShown()\n" +
-            "        applyNavigationBarColor()"))
+        svc.substringAfter("override fun onWindowShown()")
+            .substringBefore("override fun").contains("applyFloatingPresentation"))
     check("re-applied on refresh (theme change)",
-        svc.contains("(view.parent as? View)" +
-            "?.setBackgroundColor(palette.background)\n" +
-            "        applyNavigationBarColor()"))
+        svc.contains("if (!prefs.floatingMode) applyNavigationBarColor()"))
     check("outer frame background = keyboard background",
         svc.contains("setBackgroundColor(palette.background)\n" +
             "            // If the IME window extends"))
@@ -67,7 +64,7 @@ fun main() {
     check("bottom nav inset fallback pre-API 30",
         svc.contains("insets.systemWindowInsetBottom"))
     check("inset applied as bottom padding only",
-        svc.contains("v.setPadding(0, 0, 0, bottom)"))
+        svc.contains("v.setPadding(0, 0, 0, if (prefs.floatingMode) 0 else bottom)"))
 
     // --- AI panel dedupe ---
     val panel = svc.substringAfter("private fun buildAiPanel()")
@@ -113,8 +110,8 @@ fun main() {
             panel.contains("scrollTo(maxOf(0, chip.left - dp(12)), 0)"))
 
     // --- Version / docs ---
-    check("versionName 1.98", gradle.contains("versionName = \"1.98\""))
-    check("README version 1.98", readme.contains("Current version: **1.98**"))
+    check("versionName 2.03", gradle.contains("versionName = \"2.03\""))
+    check("README version 2.03", readme.contains("Current version: **2.03**"))
     check("README no Formal action",
         !readme.contains("Translate / Formal / Shorten"))
     check("README seamless nav note",

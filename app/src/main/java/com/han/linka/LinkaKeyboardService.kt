@@ -373,6 +373,7 @@ class LinkaKeyboardService : InputMethodService() {
             ?.removePrimaryClipChangedListener(clipboardListener)
         try { contentResolver.unregisterContentObserver(mediaObserver) }
         catch (e: Exception) { /* already gone */ }
+        offlineVoice?.close(); offlineVoice = null
         tts?.stop(); tts?.shutdown(); tts = null
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -7129,6 +7130,7 @@ class LinkaKeyboardService : InputMethodService() {
                     voiceWave?.level = event.level
                 }
                 is VoiceEvent.Result -> {
+                    offlineVoice?.close(); offlineVoice = null
                     setVoiceActive(false)
                     voiceStatus = ""
                     voicePartial = ""
@@ -7136,6 +7138,7 @@ class LinkaKeyboardService : InputMethodService() {
                     updateSuggestionsSoon()
                 }
                 is VoiceEvent.Problem -> {
+                    offlineVoice?.close(); offlineVoice = null
                     setVoiceActive(false)
                     voiceStatus = event.text
                     voicePartial = ""
@@ -7149,6 +7152,7 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             }
         }
+        offlineVoice?.close()
         offlineVoice = voice
         voice.start()
     }
