@@ -20,18 +20,40 @@ fun main() {
     check(land.yDp + 320 <= 400, "landscape fits")
     val tiny = FloatingLogic.defaultFrame(200, 400, 320, 0)
     check(tiny.widthDp <= 184, "tiny screen width")
-    // resize proportional + limits + left anchor
+    // horizontal resize: dx -> width only, scale untouched
     val r = FloatingLogic.resized(d, -86, false, 400, 800, 320, 24)
-    check(r.widthDp == 258 && r.scalePercent == 75, "resize proportional 344->258 scale 75")
-    val rMax = FloatingLogic.resized(d, 9999, false, 400, 800, 320, 24)
-    check(rMax.scalePercent == 110 && rMax.widthDp <= 384, "resize max scale cap")
-    val rMin = FloatingLogic.resized(d, -9999, false, 400, 800, 320, 24)
-    check(rMin.scalePercent == 70 && rMin.widthDp >= 240, "resize min")
+    check(r.widthDp == 258 && r.scalePercent == 100, "right grip left shrinks width only")
+    check(FloatingLogic.resized(d, 20, false, 400, 800, 320, 24).widthDp == 364, "right grip right grows")
+    check(FloatingLogic.resized(d, -20, true, 400, 800, 320, 24).widthDp == 364, "left grip left grows")
+    check(FloatingLogic.resized(d, 44, true, 400, 800, 320, 24).widthDp == 300, "left grip right shrinks")
     val left = FloatingLogic.resized(d, 44, true, 400, 800, 320, 24)
     check(left.xDp + left.widthDp == d.xDp + d.widthDp, "left grip right edge anchored")
-    // repeated resize drift-free-ish
+    check(FloatingLogic.resized(d, -20, false, 400, 800, 320, 24).xDp == d.xDp, "right grip left edge anchored")
+    // min/max width + screen edges
+    check(FloatingLogic.resized(d, -9999, false, 400, 800, 320, 24).widthDp == 240, "min width")
+    check(FloatingLogic.resized(d, 9999, false, 400, 800, 320, 24).widthDp == 384, "max width")
+    val atLeft = FloatingLogic.resized(d.copy(xDp = 8), -9999, true, 400, 800, 320, 24)
+    check(atLeft.xDp >= 8 && atLeft.xDp + atLeft.widthDp <= 392, "left edge clamp")
+    val atRight = FloatingLogic.resized(d, 9999, false, 400, 800, 320, 24)
+    check(atRight.xDp + atRight.widthDp <= 392, "right edge clamp")
+    // v1.98 bug: scale at cap must NOT freeze horizontal resize
+    val capped = d.copy(scalePercent = 110)
+    check(FloatingLogic.resized(capped, 20, false, 400, 800, 320, 24).widthDp == 364, "width moves at max scale")
+    check(FloatingLogic.resized(d.copy(scalePercent = 70), -20, false, 400, 800, 320, 24).widthDp == 324, "width moves at min scale")
+    // vertical resize: dy -> scale only, width untouched
+    val v = FloatingLogic.resized(d, 0, false, 400, 800, 320, 24, dyDp = 32)
+    check(v.widthDp == d.widthDp && v.scalePercent == 110, "dy down taller, width same")
+    val v2 = FloatingLogic.resized(d, 0, false, 400, 800, 320, 24, dyDp = -64)
+    check(v2.widthDp == d.widthDp && v2.scalePercent == 80, "dy up shorter, width same")
+    check(FloatingLogic.resized(d, 0, false, 400, 800, 320, 24, dyDp = -9999).scalePercent == 70, "min scale")
+    // H then V, V then H independent
+    val hv = FloatingLogic.resized(FloatingLogic.resized(d, -44, false, 400, 800, 320, 24), 0, false, 400, 800, 320, 24, dyDp = -32)
+    check(hv.widthDp == 300 && hv.scalePercent == 90, "H then V")
+    val vh = FloatingLogic.resized(FloatingLogic.resized(d, 0, false, 400, 800, 320, 24, dyDp = -32), -44, false, 400, 800, 320, 24)
+    check(vh.widthDp == 300 && vh.scalePercent == 90, "V then H")
+    // repeated resize drift-free
     var f = d; repeat(10) { f = FloatingLogic.resized(f, -10, false, 400, 800, 320, 24) }
     repeat(10) { f = FloatingLogic.resized(f, 10, false, 400, 800, 320, 24) }
-    check(kotlin.math.abs(f.widthDp - d.widthDp) <= 12, "resize roundtrip drift small: ${f.widthDp}")
+    check(f.widthDp == d.widthDp, "resize roundtrip exact: ${f.widthDp}")
     println("FloatingLogicTest $n/$n PASS")
 }

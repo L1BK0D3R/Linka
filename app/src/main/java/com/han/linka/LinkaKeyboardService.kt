@@ -597,6 +597,7 @@ class LinkaKeyboardService : InputMethodService() {
             wrap.addView(gripLeft); wrap.addView(gripRight)
         }
         gripLeft?.visibility = View.VISIBLE; gripRight?.visibility = View.VISIBLE
+        gripLeft?.bringToFront(); gripRight?.bringToFront()
         positionGrips(currentFrame())
     }
 
@@ -610,18 +611,19 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun makeGrip(left: Boolean): View {
-        var startX = 0f; var start: FloatingLogic.Frame? = null
+        var startX = 0f; var startY = 0f; var start: FloatingLogic.Frame? = null
         return View(this).apply {
-            contentDescription = if (left) "Resize keyboard" else "Resize keyboard"
+            contentDescription = "Resize keyboard"
             setOnTouchListener { _, e ->
                 val density = resources.displayMetrics.density
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { startX = e.rawX; start = currentFrame(); true }
+                    MotionEvent.ACTION_DOWN -> { startX = e.rawX; startY = e.rawY; start = currentFrame(); true }
                     MotionEvent.ACTION_MOVE -> {
                         val from = start ?: return@setOnTouchListener false
                         val dx = ((e.rawX - startX) / density).toInt()
+                        val dy = ((e.rawY - startY) / density).toInt()
                         val f = FloatingLogic.resized(from, dx, left, screenWDp(),
-                            screenHDp(), cardHeightDp(), navBottomDp())
+                            screenHDp(), cardHeightDp(), navBottomDp(), dyDp = dy)
                         transientFrame = f; positionCard(f); true
                     }
                     MotionEvent.ACTION_UP -> {

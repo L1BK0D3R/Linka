@@ -30,17 +30,19 @@ object FloatingLogic {
     fun dragged(f: Frame, dxDp: Int, dyDp: Int, screenWDp: Int, screenHDp: Int, cardHDp: Int, navBottomDp: Int, statusTopDp: Int = 0) =
         clamp(f.copy(xDp = f.xDp + dxDp, yDp = f.yDp + dyDp), screenWDp, screenHDp, cardHDp, navBottomDp, statusTopDp)
 
-    /** Corner resize: width follows dx (sign flips for left grip, right edge anchored);
-     *  scale follows the ACTUAL width ratio so limits stay proportional. */
-    fun resized(f: Frame, dxDp: Int, leftGrip: Boolean, screenWDp: Int, screenHDp: Int, cardHDp: Int, navBottomDp: Int, statusTopDp: Int = 0): Frame {
+    /** Corner resize: dx drives WIDTH only, dy drives key-height SCALE
+     *  only — independent, so hitting the scale cap can never freeze
+     *  horizontal resizing (the v1.98 bug: width was pulled back to
+     *  keep proportion, so at scale 110/70 width stopped moving).
+     *  Left grip anchors the right edge; right grip anchors the left. */
+    fun resized(f: Frame, dxDp: Int, leftGrip: Boolean, screenWDp: Int, screenHDp: Int, cardHDp: Int, navBottomDp: Int, statusTopDp: Int = 0, dyDp: Int = 0): Frame {
         val wantW = f.widthDp + if (leftGrip) -dxDp else dxDp
         val w = wantW.coerceIn(minOf(MIN_WIDTH_DP, maxWidthDp(screenWDp)), maxWidthDp(screenWDp))
-        val scale = (f.scalePercent * w.toFloat() / f.widthDp).roundToInt().coerceIn(MIN_SCALE, MAX_SCALE)
-        // If scale cap bit, pull width back to keep proportion.
-        val w2 = if (scale == MIN_SCALE || scale == MAX_SCALE)
-            (f.widthDp * scale.toFloat() / f.scalePercent).roundToInt()
-                .coerceIn(minOf(MIN_WIDTH_DP, maxWidthDp(screenWDp)), maxWidthDp(screenWDp)) else w
-        val x = if (leftGrip) f.xDp + (f.widthDp - w2) else f.xDp
-        return clamp(Frame(x, f.yDp, w2, scale), screenWDp, screenHDp, cardHDp, navBottomDp, statusTopDp)
+        val scale = if (dyDp == 0 || cardHDp <= 0) f.scalePercent
+            else (f.scalePercent * (cardHDp + dyDp).toFloat() / cardHDp)
+                .roundToInt().coerceIn(MIN_SCALE, MAX_SCALE)
+        val x = if (leftGrip) f.xDp + (f.widthDp - w) else f.xDp
+        return clamp(Frame(x, f.yDp, w, scale), screenWDp, screenHDp, cardHDp, navBottomDp, statusTopDp)
     }
+
 }
