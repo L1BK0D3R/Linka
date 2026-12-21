@@ -2294,6 +2294,8 @@ class LinkaKeyboardService : InputMethodService() {
     ): View = IconView(this, icon, tint).apply {
         contentDescription = desc
         background = keyBackground(palette.background, 10)
+        minimumWidth = dp(sizeDp)
+        minimumHeight = dp(sizeDp)
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
@@ -4712,6 +4714,8 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.HEADER_HEIGHT_DP)
             )
+            setPadding(dp(6), 0, dp(6), 0)
+            contentDescription = "$title panel header"
         }
         if (icon != null) {
             row.addView(IconView(this, icon, palette.accent).apply {
@@ -4725,6 +4729,9 @@ class LinkaKeyboardService : InputMethodService() {
             textSize = PanelMetrics.HEADER_TITLE_SP
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.keyText)
+            contentDescription = title
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(2), 0, 0, 0)
         })
@@ -4748,6 +4755,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun smallButton(label: String, onClick: () -> Unit): TextView =
         TextView(this).apply {
             text = label
+            contentDescription = label
             textSize = 13.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
@@ -4907,6 +4915,7 @@ class LinkaKeyboardService : InputMethodService() {
             } else {
             row.addView(TextView(this).apply {
                 text = entry.text
+                contentDescription = "Text entry. Tap to insert or paste."
                 textSize = PanelMetrics.LIST_TEXT_SP
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -5137,6 +5146,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             row.addView(TextView(this).apply {
                 text = entry.text
+                contentDescription = "Text entry. Tap to insert or paste."
                 textSize = PanelMetrics.LIST_TEXT_SP
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -5558,6 +5568,8 @@ class LinkaKeyboardService : InputMethodService() {
             text = readText.ifBlank {
                 "Nothing to read yet. Type or select text, or tap Clipboard."
             }
+            contentDescription = if (readText.isBlank())
+                "No text loaded for reading" else "Text to read"
             textSize = 15f
             maxLines = 6
             ellipsize = TextUtils.TruncateAt.END
@@ -5676,6 +5688,13 @@ class LinkaKeyboardService : InputMethodService() {
         for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
             tabs.addView(TextView(this).apply {
                 text = icon
+                contentDescription = when (index) {
+                    -4 -> "GIFs"
+                    -1 -> "Recent emoji"
+                    -2 -> "Kaomoji"
+                    -3 -> "Special characters"
+                    else -> "Emoji tools"
+                }
                 setTextColor(palette.keyText)
                 if (index == -1) emojiTypeface()?.let { typeface = it }
                 textSize = if (index == -4) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
@@ -5695,6 +5714,7 @@ class LinkaKeyboardService : InputMethodService() {
         EmojiData.categories.forEachIndexed { index, (icon, _) ->
             tabs.addView(TextView(this).apply {
                 text = icon
+                contentDescription = EmojiData.categories[index].first
                 emojiTypeface()?.let { typeface = it }
                 textSize = 20f
                 gravity = Gravity.CENTER
@@ -5766,6 +5786,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun emojiCell(emoji: String?, category: Int): TextView =
         TextView(this).apply {
             text = emoji ?: ""
+            contentDescription = emoji?.let {
+                "Emoji $it. Tap to insert; long-press for variants."
+            }
             setTextColor(palette.keyText)
             // Special characters are text glyphs: normal font, not the
             // color emoji font, so they stay crisp.
@@ -6000,7 +6023,7 @@ class LinkaKeyboardService : InputMethodService() {
                 row.addView(ImageView(this).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     background = rounded(palette.keyBackground, 12)
-                    contentDescription = "Sticker"
+                    contentDescription = "Sticker. Tap to insert; long-press to delete."
                     layoutParams = LinearLayout.LayoutParams(
                         0, dp(PanelMetrics.STICKER_CELL_DP), 1f)
                         .apply { setMargins(dp(PanelMetrics.GRID_CELL_MARGIN_DP),
@@ -6216,11 +6239,11 @@ class LinkaKeyboardService : InputMethodService() {
             glyph: String, desc: String, checked: Boolean, flip: () -> Unit
         ) {
             toggles.addView(TextView(this).apply {
-                text = glyph
+                text = "$glyph\n$desc"
                 contentDescription = desc
-                textSize = 13f
+                textSize = 11.5f
+                maxLines = 2
                 gravity = Gravity.CENTER
-                isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
                 typeface = Typeface.create(
                     "sans-serif-medium", Typeface.NORMAL)
@@ -6387,6 +6410,11 @@ class LinkaKeyboardService : InputMethodService() {
                 duckAddress.isNotEmpty() -> duckAddress
                 else -> "No address yet"
             }
+            contentDescription = when {
+                duckBusy -> "Generating Duck email address"
+                duckAddress.isNotEmpty() -> "Generated Duck email address: $duckAddress"
+                else -> "No Duck email address generated"
+            }
             textSize = 17f
             typeface = Typeface.MONOSPACE
             setTextColor(palette.keyText)
@@ -6498,6 +6526,8 @@ class LinkaKeyboardService : InputMethodService() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(TextView(this).apply {
             text = translateInput.ifEmpty { "Tap here and type to translate…" }
+            contentDescription = if (translateInput.isEmpty())
+                "Translation input. Tap to type." else "Translation input: $translateInput"
             textSize = 15f
             setTextColor(
                 if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
@@ -6546,6 +6576,7 @@ class LinkaKeyboardService : InputMethodService() {
         translateResult?.let { result ->
             body.addView(TextView(this).apply {
                 text = result
+                contentDescription = "Translation result: $result"
                 textSize = 16f
                 setTextColor(palette.keyText)
                 background = rounded(palette.accentContainer, 12, palette.outline)
@@ -7017,7 +7048,10 @@ class LinkaKeyboardService : InputMethodService() {
                         row.addView(ImageView(this).apply {
                             scaleType = ImageView.ScaleType.CENTER_CROP
                             background = rounded(palette.keyBackground, 10)
-                            contentDescription = item?.title ?: ""
+                            contentDescription = item?.title?.let {
+                                "$it. Tap to insert; long-press to share."
+                            } ?: "GIF preview loading"
+                            background = rounded(palette.keyBackground, 10, palette.outline)
                             layoutParams = LinearLayout.LayoutParams(
                                 0, dp(PanelMetrics.GIF_CELL_DP), 1f)
                                 .apply { setMargins(
