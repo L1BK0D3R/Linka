@@ -3624,33 +3624,41 @@ class LinkaKeyboardService : InputMethodService() {
             ic.commitText("ုံ", 1)
             return
         }
-        val before = ic.getTextBeforeCursor(8, 0)?.toString() ?: ""
+        val before = ic.getTextBeforeCursor(16, 0)?.toString() ?: ""
         run {
             val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
             val decision = MyanmarEInputLogic.decide(
                 output, before, myanmarEState, hasSelection,
-                smartMode = prefs.myanmarSmartInput)
+                smartMode = prefs.myanmarSmartInput,
+                autoAa = prefs.autoAa)
             myanmarEState = decision.state
             when (decision.action) {
+                // Duplicate, or strict Smart-Input ေ after a bare
+                // consonant: nothing is inserted.
                 MyanmarEInputLogic.Action.IGNORE -> return
                 MyanmarEInputLogic.Action.REORDER_PENDING_E -> {
                     ic.deleteSurroundingText(1, 0)
                     ic.commitText(output + "\u1031", 1)
                     return
                 }
-                MyanmarEInputLogic.Action.MEDIAL_BEFORE_E -> {
-                    ic.deleteSurroundingText(1, 0)
-                    ic.commitText(output + "\u1031", 1)
-                    return
-                }
-                MyanmarEInputLogic.Action.REORDER_TRAILING -> {
-                    ic.deleteSurroundingText(1, 0)
-                    ic.commitText(output + decision.trailing, 1)
+                // Late medial / vowel reorder: delete exactly the
+                // active syllable suffix (may be several chars,
+                // e.g. ော) and commit the reordered sequence once.
+                MyanmarEInputLogic.Action.REORDER_SUFFIX -> {
+                    ic.deleteSurroundingText(decision.deleteCount, 0)
+                    ic.commitText(decision.commit ?: output, 1)
                     return
                 }
                 MyanmarEInputLogic.Action.DROP_PROVISIONAL_THEN_COMMIT ->
                     ic.deleteSurroundingText(1, 0)
-                MyanmarEInputLogic.Action.COMMIT -> Unit
+                MyanmarEInputLogic.Action.COMMIT -> {
+                    // Held-ေ completion commits its sequence
+                    // (medial+ေ / ေ+ာ) directly.
+                    decision.commit?.let {
+                        ic.commitText(it, 1)
+                        return
+                    }
+                }
             }
             // COMMIT falls through to the normal path below (auto
             // \u102c/\u102b, punctuation spacing, auto-capitalize).
@@ -3753,6 +3761,11 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
+        if (myanmarEState.heldE) {
+            // Strict-order held \u1031 was never inserted; clear it
+            // and let Backspace delete the visible character.
+            myanmarEState = MyanmarEInputLogic.State()
+        }
         if (myanmarEState.pendingE &&
             ic.getSelectedText(0).isNullOrEmpty() &&
             ic.getTextBeforeCursor(1, 0)?.toString() == "\u1031") {

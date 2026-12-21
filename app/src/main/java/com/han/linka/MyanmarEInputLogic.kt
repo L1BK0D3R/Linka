@@ -8,21 +8,28 @@ package com.han.linka
  * Settings -> Typing -> Myanmar Smart Input Mode (default OFF):
  *
  * OFF (canonical order): plain commits only. Type the consonant
- * first, then ေ: က then ေ -> ကေ. A ေ typed before a consonant is
- * left exactly as typed (no reordering).
+ * first, then ေ: က then ေ -> ကေ. No smart reordering at all.
  *
- * ON (pre-vowel / visual order, Gboard-like): every ေ is pending
- * for the NEXT consonant and is reordered behind it:
- * ေ then က -> ကေ. The after-consonant reading is disabled: in
- * က ေ က the ေ belongs to the second syllable -> ကကေ, never
- * ကေက. Mid-word visual order is ambiguous from text alone, so
- * the service tracks the pending state instead of guessing: a
- * pending ေ typed right after a completed ေ-syllable is
- * provisional (possible duplicate) and is dropped if no consonant
- * follows. Smart reordering also moves a late medial before its
- * vowel (ကေ+ျ -> ကျေ, ကာ+ျ -> ကျာ) and a vowel before a
- * preceding anusvara (ကံ+ု -> ကုံ). Only the active sequence at
- * the cursor is touched; existing text is never reordered.
+ * ON (pre-vowel / visual order, Gboard-like): ေ is typed BEFORE
+ * its consonant and reordered behind it: ေ then က -> ကေ.
+ * Strict order: ေ typed immediately after a bare consonant
+ * cluster is NOT inserted into the editor. It is held invisibly
+ * for exactly one following key: only a medial or a ော-forming
+ * vowel (ာ/ါ/ံ/့) completes that syllable (က+ေ+ာ+ြ -> ကြော,
+ * က+ေ+ျ -> ကျေ); any other next input (consonant, space,
+ * cursor move, selection) drops it, so က+ေ alone stays က and
+ * က+ေ+က stays ကက — the after-consonant reading is never
+ * committed. A ေ typed after a completed syllable / space /
+ * punctuation is pending for the next consonant (visual order);
+ * right after a completed ေ-syllable it is provisional
+ * (possible duplicate) and dropped if no consonant follows.
+ *
+ * Late medial reordering (ON): a medial typed after a vowel
+ * suffix moves before the COMPLETE suffix of the active
+ * syllable (ကော+ြ -> ကြော, ပျော, ကျာ), parsed by
+ * [activeSyllableSuffix]; only that exact suffix is deleted and
+ * recommitted once. Existing text outside the active syllable
+ * is never reordered; no global normalization.
  */
 object MyanmarEInputLogic {
     const val E: Char = '\u1031' // ေ
@@ -31,62 +38,113 @@ object MyanmarEInputLogic {
     val CONSONANTS: Set<Char> =
         "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ".toSet()
 
-    /** Medials that belong between consonant and ေ (ကျေ = က+ျ+ေ). */
+    /** Medials that belong between consonant and vowel. */
     val MEDIALS: Set<Char> = "ျြွှ".toSet()
 
     /** Dependent vowel/tone signs a late medial must precede. */
     val DEPENDENT_VOWELS: Set<Char> =
         "\u102C\u102B\u102D\u102E\u102F\u1030\u1032\u1036\u1037".toSet() // ာ ါ ိ ီ ု ူ ဲ ံ ့
 
+    /** Signs that can form the vowel suffix of an active syllable
+     *  (dependent vowels + ေ + asat ္ + visarga း). */
+    val SUFFIX_SIGNS: Set<Char> = DEPENDENT_VOWELS + E + '\u103A' + '\u1038'
+
     enum class Action {
-        /** Commit [output] unchanged. */
+        /** Commit [Decision.commit] if set, else the output. */
         COMMIT,
         /** Delete the pending ေ, commit consonant+ေ (canonical). */
         REORDER_PENDING_E,
-        /** Delete the trailing ေ, commit medial+ေ (canonical). */
-        MEDIAL_BEFORE_E,
-        /** Drop the input (duplicate ေ). */
+        /** Drop the input (duplicate, or strict-order rejected ေ). */
         IGNORE,
         /** Delete the provisional pending ေ, then commit output. */
         DROP_PROVISIONAL_THEN_COMMIT,
-        /** Delete the trailing mark, commit output + [Decision.trailing]. */
-        REORDER_TRAILING,
+        /** Delete [Decision.deleteCount] chars (the exact active
+         *  suffix), then commit [Decision.commit] once. */
+        REORDER_SUFFIX,
     }
 
-    data class State(val pendingE: Boolean = false, val provisionalE: Boolean = false)
+    /**
+     * [pendingE]: a committed ေ waiting for its consonant.
+     * [provisionalE]: pending right after a completed ေ-syllable.
+     * [heldE]: strict-order ေ after a bare consonant, NOT in the
+     * editor; resolves only on an immediately following medial /
+     * ော-forming vowel, dropped by anything else.
+     */
+    data class State(
+        val pendingE: Boolean = false,
+        val provisionalE: Boolean = false,
+        val heldE: Boolean = false,
+    )
 
-    data class Decision(val action: Action, val state: State, val trailing: String = "")
+    data class Decision(
+        val action: Action,
+        val state: State,
+        val deleteCount: Int = 0,
+        val commit: String? = null,
+    )
 
     private val CLEARED = State()
 
-    /** True when [before] ends with a bare consonant cluster that a
-     *  following ေ would attach to: consonant (+medials/stacked
-     *  sign ္+consonant), with no vowel sign yet. */
-    fun endsWithBareConsonant(before: String): Boolean {
-        if (before.isEmpty()) return false
-        var i = before.length - 1
+    /** Index where the consonant cluster ending at [endExclusive]
+     *  starts, or -1: consonant (+medials), allowing a stacked
+     *  consonant (္+consonant) before it. */
+    private fun clusterStart(before: String, endExclusive: Int): Int {
+        var i = endExclusive - 1
         while (i >= 0 && before[i] in MEDIALS) i--
-        if (i < 0) return false
-        if (before[i] in CONSONANTS) {
-            // င်္က style stack: consonant preceded by ္ is still a base.
-            return true
+        if (i < 0 || before[i] !in CONSONANTS) return -1
+        // Stacked base: …consonant+္+this consonant(+medials).
+        if (i >= 2 && before[i - 1] == '\u1039' && before[i - 2] in CONSONANTS) {
+            var j = i - 3
+            while (j >= 0 && before[j] in MEDIALS) j--
+            if (j >= 0 && before[j] in CONSONANTS) return j
+            return i - 2
         }
-        return false
+        return i
     }
 
+    /** True when [before] ends with a bare consonant cluster
+     *  (consonant+medials, no vowel sign yet). */
+    fun endsWithBareConsonant(before: String): Boolean =
+        before.isNotEmpty() && before.last() !in SUFFIX_SIGNS &&
+            clusterStart(before, before.length) >= 0 &&
+            // Cluster must reach the end (no trailing non-medial).
+            before.substring(clusterStart(before, before.length))
+                .all { it in CONSONANTS || it in MEDIALS || it == '\u1039' }
+
     /** True when [before] ends with consonant(+medials)+ေ. */
-    fun endsWithESyllable(before: String): Boolean {
-        if (before.length < 2 || before.last() != E) return false
-        return endsWithBareConsonant(before.dropLast(1))
+    fun endsWithESyllable(before: String): Boolean =
+        before.length >= 2 && before.last() == E &&
+            endsWithBareConsonant(before.dropLast(1))
+
+    /** The dependent-vowel suffix of the active syllable at the
+     *  end of [before] (e.g. "ော" in ကော, "ာ" in ကာ, "ေ" in
+     *  ကေ), or null when there is no consonant cluster + suffix.
+     *  The cluster itself is never part of the suffix. */
+    fun activeSyllableSuffix(before: String): String? {
+        var i = before.length
+        while (i > 0 && before[i - 1] in SUFFIX_SIGNS) i--
+        if (i == before.length) return null
+        if (clusterStart(before, i) < 0) return null
+        return before.substring(i)
+    }
+
+    /** Medials already present in the active cluster of [before]
+     *  (cluster = text before its vowel suffix). */
+    private fun clusterMedials(before: String): Set<Char> {
+        val suffix = activeSyllableSuffix(before)
+        val clusterEnd = before.length - (suffix?.length ?: 0)
+        val start = clusterStart(before, clusterEnd)
+        if (start < 0) return emptySet()
+        return before.substring(start, clusterEnd).filter { it in MEDIALS }.toSet()
     }
 
     /**
      * Decide one key output. [before] is text before the cursor,
-     * [state] the pending state from the previous key.
-     * [smartMode] false (default) = canonical order, plain commit;
-     * true = pre-vowel ေ + smart reordering (see class doc).
-     * [hasSelection] forces a plain commit (the selection is
-     * replaced, nothing is reordered).
+     * [state] the state from the previous key. [smartMode] false
+     * (default) = canonical order, plain commit; true = strict
+     * pre-vowel ေ + smart reordering (see class doc).
+     * [hasSelection] forces a plain commit. [autoAa] mirrors the
+     * auto ာ/ါ preference for a held-ေ + ာ completion.
      */
     fun decide(
         output: String,
@@ -94,23 +152,69 @@ object MyanmarEInputLogic {
         state: State,
         hasSelection: Boolean = false,
         smartMode: Boolean = false,
+        autoAa: Boolean = true,
     ): Decision {
         if (!smartMode || hasSelection) return Decision(Action.COMMIT, CLEARED)
         val single = output.singleOrNull()
+
+        // Strict-order held ေ: resolve or drop on this key.
+        if (state.heldE) {
+            when {
+                single == E -> return Decision(Action.IGNORE, state)
+                single != null && single in MEDIALS -> {
+                    if (single in clusterMedials(before)) {
+                        return Decision(Action.IGNORE, CLEARED)
+                    }
+                    // က + held-ေ + ျ -> ကျေ (append medial+ေ).
+                    return Decision(Action.COMMIT, CLEARED,
+                        commit = "$single$E")
+                }
+                single != null && single in "\u102C\u102B\u1036\u1037" -> {
+                    // က + held-ေ + ာ -> ကော (diphthong completion).
+                    val vowel = if (single == '\u102C' || single == '\u102B') {
+                        if (!autoAa) single
+                        else {
+                            val start = clusterStart(before, before.length)
+                            val cluster = if (start >= 0)
+                                before.substring(start) else ""
+                            val base = cluster.firstOrNull { it in CONSONANTS }
+                            val tall = cluster.none { it in MEDIALS } &&
+                                base != null && base in "ခဂငဒပဝ"
+                            if (tall) '\u102B' else '\u102C'
+                        }
+                    } else single
+                    return Decision(Action.COMMIT, CLEARED,
+                        commit = "$E$vowel")
+                }
+                // Anything else drops the held ေ and is processed
+                // normally below with cleared state.
+                else -> return decide(output, before, CLEARED,
+                    hasSelection = false, smartMode = true, autoAa = autoAa)
+            }
+        }
+
         return when {
             single == E -> when {
                 // Second ေ while one is already pending: duplicate.
                 state.pendingE && before.lastOrNull() == E ->
                     Decision(Action.IGNORE, state)
-                // Always pending for the next consonant, even right
-                // after a bare consonant (after-order disabled).
-                // Provisional only after a completed ေ-syllable
-                // (possible duplicate, resolved by what follows).
+                // Strict ON order: after a bare consonant cluster
+                // ေ is NOT inserted; held for one resolving key.
+                endsWithBareConsonant(before) ->
+                    Decision(Action.IGNORE, State(heldE = true))
+                // Otherwise pending for the next consonant;
+                // provisional only after a completed ေ-syllable.
                 else -> Decision(
                     Action.COMMIT,
                     State(pendingE = true, provisionalE = endsWithESyllable(before)),
                 )
             }
+            // Multi-char ော/ေါ key right after a completed
+            // ေ-syllable: ကေ + ော -> ကော (no duplicate ေ).
+            output.length == 2 && output[0] == E &&
+                endsWithESyllable(before) ->
+                Decision(Action.REORDER_SUFFIX, CLEARED,
+                    deleteCount = 1, commit = output)
             single != null && single in CONSONANTS -> {
                 if (state.pendingE && before.lastOrNull() == E) {
                     Decision(Action.REORDER_PENDING_E, CLEARED)
@@ -121,27 +225,25 @@ object MyanmarEInputLogic {
                 }
             }
             single != null && single in MEDIALS -> {
-                val last = before.lastOrNull()
-                val cluster = before.dropLast(1)
+                val suffix = activeSyllableSuffix(before)
                 when {
-                    last == single -> Decision(Action.IGNORE, CLEARED)
-                    // ကေ+ျ typed late still means ကျေ. Skip a medial
-                    // the cluster already has (duplicate).
-                    endsWithESyllable(before) ->
-                        if (single in cluster.takeLast(3)) {
+                    before.lastOrNull() == single ->
+                        Decision(Action.IGNORE, CLEARED)
+                    // Late medial before the complete vowel suffix:
+                    // ကော+ြ -> ကြော, ကေ+ျ -> ကျေ, ကာ+ျ -> ကျာ.
+                    suffix != null ->
+                        if (single in clusterMedials(before)) {
                             Decision(Action.IGNORE, CLEARED)
                         } else {
-                            Decision(Action.MEDIAL_BEFORE_E, CLEARED)
+                            // A medial makes ာ short (ပျော, ကျာ):
+                            // normalize a tall ါ in the suffix.
+                            Decision(Action.REORDER_SUFFIX, CLEARED,
+                                deleteCount = suffix.length,
+                                commit = single + if (autoAa)
+                                    suffix.replace('\u102B', '\u102C')
+                                else suffix)
                         }
-                    // ကာ+ျ -> ကျာ: medial before the vowel sign.
-                    last != null && last in DEPENDENT_VOWELS &&
-                        endsWithBareConsonant(cluster) ->
-                        if (single in cluster.takeLast(3)) {
-                            Decision(Action.IGNORE, CLEARED)
-                        } else {
-                            Decision(Action.REORDER_TRAILING, CLEARED, last.toString())
-                        }
-                    state.provisionalE && last == E ->
+                    state.provisionalE && before.lastOrNull() == E ->
                         Decision(Action.DROP_PROVISIONAL_THEN_COMMIT, CLEARED)
                     else -> Decision(Action.COMMIT, CLEARED)
                 }
@@ -156,10 +258,10 @@ object MyanmarEInputLogic {
                     // Pending ေ then ာ/ါ/့…: က+ေ+ာ -> ကော (kept).
                     state.pendingE && last == E ->
                         Decision(Action.COMMIT, CLEARED)
-                    // ကံ+ု/ူ/ိ -> ကုံ/ကူ႔-style canonical: vowel
-                    // before anusvara.
+                    // ကံ+ု/ူ/ိ/ီ -> ကုံ-style: vowel before anusvara.
                     last == 'ံ' && single in "\u102F\u1030\u102D\u102E" ->
-                        Decision(Action.REORDER_TRAILING, CLEARED, "ံ")
+                        Decision(Action.REORDER_SUFFIX, CLEARED,
+                            deleteCount = 1, commit = "$singleံ")
                     else -> Decision(Action.COMMIT, CLEARED)
                 }
             }
@@ -176,8 +278,10 @@ object MyanmarEInputLogic {
     }
 
     /** Non-character action (space/enter/switch/cursor): a
-     *  provisional pending ေ is dropped, anything else is kept.
-     *  Returns true when the caller must delete one char first. */
+     *  provisional pending ေ is dropped from the editor; a held
+     *  strict-order ေ was never inserted, so nothing to delete.
+     *  Returns true when the caller must delete one char first.
+     *  Caller always clears the state. */
     fun dropProvisionalOnOtherAction(before: String, state: State): Boolean =
         state.provisionalE && before.lastOrNull() == E
 }

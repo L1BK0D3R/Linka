@@ -12,19 +12,21 @@ private class Editor(var text: String = "", val smart: Boolean = true) {
     fun type(output: String) {
         val d = MyanmarEInputLogic.decide(output, text, state, smartMode = smart)
         state = d.state
+        // Applied generically from the decision (exact delete
+        // count + commit text), as the service does — the editor
+        // does not re-derive any reordering itself.
         when (d.action) {
             MyanmarEInputLogic.Action.IGNORE -> Unit
-            MyanmarEInputLogic.Action.REORDER_PENDING_E,
-            MyanmarEInputLogic.Action.MEDIAL_BEFORE_E -> {
+            MyanmarEInputLogic.Action.REORDER_PENDING_E -> {
                 text = text.dropLast(1) + output + "ေ"
             }
             MyanmarEInputLogic.Action.DROP_PROVISIONAL_THEN_COMMIT -> {
                 text = text.dropLast(1) + output
             }
-            MyanmarEInputLogic.Action.REORDER_TRAILING -> {
-                text = text.dropLast(1) + output + d.trailing
+            MyanmarEInputLogic.Action.REORDER_SUFFIX -> {
+                text = text.dropLast(d.deleteCount) + (d.commit ?: output)
             }
-            MyanmarEInputLogic.Action.COMMIT -> text += output
+            MyanmarEInputLogic.Action.COMMIT -> text += d.commit ?: output
         }
     }
     fun typeAll(vararg outputs: String) = outputs.forEach(::type)
@@ -36,7 +38,12 @@ private class Editor(var text: String = "", val smart: Boolean = true) {
         text += suffix
     }
     fun backspace() {
-        if (state.pendingE && text.lastOrNull() == 'ေ') {
+        if (state.heldE) {
+            // Held strict-order ေ was never inserted; Backspace
+            // deletes the visible character (service mirrors this).
+            state = MyanmarEInputLogic.State()
+            if (text.isNotEmpty()) text = text.dropLast(1)
+        } else if (state.pendingE && text.lastOrNull() == 'ေ') {
             state = MyanmarEInputLogic.State()
             text = text.dropLast(1)
         } else if (text.isNotEmpty()) {
@@ -58,11 +65,20 @@ fun main() {
     check(beforeFirst.text == "ကေ", "ON e+ka = ${beforeFirst.text}")
     check(codes(beforeFirst.text) == listOf(0x1000, 0x1031),
         "ON canonical order ${codes(beforeFirst.text)}")
-    // ON: after-consonant reading disabled — က ေ က is က + ကေ,
-    // never ကေက. (Bare က ေ alone is pending; kept if nothing
-    // follows, stored ကေ.)
-    check(Editor().apply { typeAll("က", "ေ", "က") }.text == "ကကေ",
-        "ON after-order disabled")
+    // ON strict: ေ after a bare consonant is NOT inserted.
+    val strict = Editor().apply { typeAll("က", "ေ") }
+    check(strict.text == "က" && codes(strict.text) == listOf(0x1000),
+        "ON ka+e rejected, not inserted: ${strict.text}")
+    check(strict.state.heldE && !strict.state.pendingE,
+        "ON rejected e held invisibly only")
+    check(Editor().apply { typeAll("က", "ေ"); otherAction(" ") }.text == "က ",
+        "ON rejected e dropped on space, no pending left")
+    check(Editor().apply { typeAll("က", "ေ", "က") }.text == "ကက",
+        "ON ka+e+ka does not accept after-consonant e")
+    check(Editor().apply { typeAll("ကျ", "ေ") }.text == "ကျ",
+        "ON e after bare cluster rejected")
+    check(Editor().apply { typeAll("က", "ေ", "ေ", "က") }.text == "ကက",
+        "ON double rejected e still dropped")
     // OFF (default): consonant first, then ေ -> canonical ကေ.
     val off = Editor(smart = false).apply { typeAll("က", "ေ") }
     check(off.text == "ကေ" && codes(off.text) == listOf(0x1000, 0x1031),
@@ -103,14 +119,14 @@ fun main() {
     check(Editor().apply { typeAll("ေ", "က", "ျ") }.text == "ကျေ",
         "medial after pending reorder")
     check(Editor().apply { typeAll("က", "ေ", "ျ") }.text == "ကျေ",
-        "late medial")
+        "held e completed by late medial")
     check(Editor().apply { typeAll("ေ", "က", "ျ", "ွ") }.text == "ကျွေ",
         "two medials canonical")
     check(codes(Editor().apply { typeAll("ေ", "က", "ျ") }.text) ==
         listOf(0x1000, 0x103B, 0x1031), "medial code order")
-    // Canonical medial order unchanged: က ျ ေ.
-    check(Editor().apply { typeAll("က", "ျ", "ေ") }.text == "ကျေ",
-        "canonical medial+e attaches")
+    // ON strict: canonical က ျ ေ — trailing ေ rejected.
+    check(Editor().apply { typeAll("က", "ျ", "ေ") }.text == "ကျ",
+        "ON cluster+e rejected")
 
     // Backspace cancels pending ေ only, syllable survives.
     check(Editor().apply { typeAll("ေ", "က", "ေ"); backspace() }.text == "ကေ",
@@ -136,18 +152,56 @@ fun main() {
         MyanmarEInputLogic.State(pendingE = true), smartMode = true)
     check(stale.action == MyanmarEInputLogic.Action.COMMIT, "stale pending no steal")
 
-    // ON smart reordering: က+ြ+ေ and ေ+က+ြ both -> ကြေ canonical.
-    val krae1 = Editor().apply { typeAll("က", "ြ", "ေ") }
+    // ON: pre-vowel ေ+က+ြ -> ကြေ canonical; က+ြ+ေ rejected.
     val krae2 = Editor().apply { typeAll("ေ", "က", "ြ") }
-    check(krae1.text == "ကြေ" && krae2.text == "ကြေ", "krae both sequences")
-    check(codes(krae1.text) == listOf(0x1000, 0x103C, 0x1031) &&
-        codes(krae1.text) == codes(krae2.text), "krae code order")
-    // ကြော် both sequences, canonical [1000 103C 1031 102C 103A].
-    val kraw1 = Editor().apply { typeAll("က", "ြ", "ေ", "ာ", "်") }
+    check(krae2.text == "ကြေ", "krae pre-vowel sequence")
+    check(codes(krae2.text) == listOf(0x1000, 0x103C, 0x1031),
+        "krae code order")
+    check(Editor().apply { typeAll("က", "ြ", "ေ") }.text == "ကြ",
+        "ON kra+e rejected")
+    // Late medial before complete ော suffix (mandatory examples):
+    // က+ေ+ာ+ြ -> ကြော [1000 103C 1031 102C] (held ေ completed
+    // by ာ, then medial moves before the whole ော suffix).
+    val kraw0 = Editor().apply { typeAll("က", "ေ", "ာ", "ြ") }
+    check(kraw0.text == "ကြော", "ka+e+aa+ra = krao: ${kraw0.text}")
+    check(codes(kraw0.text) == listOf(0x1000, 0x103C, 0x1031, 0x102C),
+        "krao code order ${codes(kraw0.text)}")
+    val pyaw = Editor().apply { typeAll("ပ", "ေ", "ာ", "ျ") }
+    check(pyaw.text == "ပျော", "pa+e+aa+ya = pyao: ${pyaw.text}")
+    check(codes(pyaw.text) == listOf(0x1015, 0x103B, 0x1031, 0x102C),
+        "pyao code order ${codes(pyaw.text)}")
+    val kraw1 = Editor().apply { typeAll("က", "ေ", "ာ", "ြ", "်") }
     val kraw2 = Editor().apply { typeAll("ေ", "က", "ြ", "ာ", "်") }
     check(kraw1.text == "ကြော်" && kraw2.text == "ကြော်", "kraw both sequences")
     check(codes(kraw1.text) == listOf(0x1000, 0x103C, 0x1031, 0x102C, 0x103A) &&
         codes(kraw1.text) == codes(kraw2.text), "kraw code order")
+    // Same via the one-key ော output, and duplicate late medial.
+    check(Editor().apply { typeAll("က", "ော", "ြ") }.text == "ကြော",
+        "ka+eo-key+ra = krao")
+    check(Editor().apply { typeAll("က", "ော", "ြ", "ြ") }.text == "ကြော",
+        "duplicate late medial ignored")
+    check(Editor().apply { typeAll("ေ", "က", "ာ", "ြ") }.text == "ကြော",
+        "pre-vowel then aa then late medial")
+    // Suffix parser: exact suffix only, cluster never included.
+    check(MyanmarEInputLogic.activeSyllableSuffix("ကော") == "ော",
+        "suffix of ka-eo")
+    check(MyanmarEInputLogic.activeSyllableSuffix("ကျာ") == "ာ",
+        "suffix of kyaa")
+    check(MyanmarEInputLogic.activeSyllableSuffix("က") == null,
+        "no suffix bare")
+    check(MyanmarEInputLogic.activeSyllableSuffix("ော") == null,
+        "no suffix without cluster")
+    val late = MyanmarEInputLogic.decide("ြ", "ကော",
+        MyanmarEInputLogic.State(), smartMode = true)
+    check(late.action == MyanmarEInputLogic.Action.REORDER_SUFFIX &&
+        late.deleteCount == 2 && late.commit == "ြော",
+        "late medial deletes exact 2-char suffix: $late")
+    // Held-ေ backspace deletes visible consonant, held cleared.
+    check(Editor().apply { typeAll("က", "ေ"); backspace() }.text == "",
+        "backspace after rejected e deletes consonant")
+    // Multi-syllable ON visual order with diphthongs.
+    check(Editor().apply { typeAll("ေ", "က", "ာ", "ေ", "က", "ာ") }.text == "ကောကော",
+        "multi-syllable diphthong visual order")
     // Late medial before vowel, vowel before anusvara, duplicates.
     check(Editor().apply { typeAll("က", "ာ", "ျ") }.text == "ကျာ",
         "medial before aa")
@@ -182,6 +236,14 @@ fun main() {
     check("imm?.showInputMethodPicker()" in svc, "system picker API used")
     check("KeyType.SWITCH_LANG -> switchLanguage()" in svc,
         "tap still cycles language")
+    check("ic.deleteSurroundingText(decision.deleteCount, 0)" in svc,
+        "service deletes exact suffix length")
+    check("ic.commitText(decision.commit ?: output, 1)" in svc,
+        "service commits reordered suffix once")
+    check("myanmarEState.heldE" in svc,
+        "service clears held e on backspace")
+    check("getTextBeforeCursor(16, 0)" in svc,
+        "service reads enough context for suffix parse")
     check("smartMode = prefs.myanmarSmartInput" in svc,
         "service reads smart input pref per keypress")
     val prefs = File("app/src/main/java/com/han/linka/Prefs.kt").readText()
