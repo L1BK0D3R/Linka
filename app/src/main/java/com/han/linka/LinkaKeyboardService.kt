@@ -3415,7 +3415,7 @@ class LinkaKeyboardService : InputMethodService() {
      *  on the next Space so the user's spelling sticks. */
     private var autocorrectExempt: String? = null
 
-    /** Flexible Myanmar \u1031 pending state (see MyanmarEInputLogic). */
+    /** Myanmar Smart Input pending \u1031 state (see MyanmarEInputLogic). */
     private var myanmarEState = MyanmarEInputLogic.State()
 
     /** Drop a provisional pending \u1031 before a non-character
@@ -3628,7 +3628,8 @@ class LinkaKeyboardService : InputMethodService() {
         run {
             val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
             val decision = MyanmarEInputLogic.decide(
-                output, before, myanmarEState, hasSelection)
+                output, before, myanmarEState, hasSelection,
+                smartMode = prefs.myanmarSmartInput)
             myanmarEState = decision.state
             when (decision.action) {
                 MyanmarEInputLogic.Action.IGNORE -> return
@@ -3642,24 +3643,19 @@ class LinkaKeyboardService : InputMethodService() {
                     ic.commitText(output + "\u1031", 1)
                     return
                 }
+                MyanmarEInputLogic.Action.REORDER_TRAILING -> {
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(output + decision.trailing, 1)
+                    return
+                }
                 MyanmarEInputLogic.Action.DROP_PROVISIONAL_THEN_COMMIT ->
                     ic.deleteSurroundingText(1, 0)
                 MyanmarEInputLogic.Action.COMMIT -> Unit
             }
             // COMMIT falls through to the normal path below (auto
             // \u102c/\u102b, punctuation spacing, auto-capitalize).
-            // The word-initial \u1031 reorder below is subsumed by
-            // REORDER_PENDING_E (flexible ေ is always on).
         }
         val consonants = "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ"
-        if (output.length == 1 && output[0] in consonants && before.endsWith("ေ")) {
-            val head = before.dropLast(1)
-            if (head.isEmpty() || head.last().isWhitespace() || head.last() in "။၊.!?") {
-                ic.deleteSurroundingText(1, 0)
-                ic.commitText(output + "ေ", 1)
-                return
-            }
-        }
         // Punctuation auto-spacing (SwiftKey/Gboard): "hello ." ->
         // "hello." (drop the space before closing punctuation), and
         // "hello.World" -> "hello. World" (space after sentence end

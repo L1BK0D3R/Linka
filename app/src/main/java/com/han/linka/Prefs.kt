@@ -220,6 +220,12 @@ class Prefs(context: Context) {
     /** Auto ာ/ါ: tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ otherwise. */
     var autoAa: Boolean
         get() = sp.getBoolean("auto_aa", true); set(v) = sp.edit().putBoolean("auto_aa", v).apply()
+    /** Myanmar Smart Input Mode: OFF (default) = type consonant
+     *  then ေ (canonical order); ON = type ေ before the consonant
+     *  with smart Unicode reordering. Read per keypress. */
+    var myanmarSmartInput: Boolean
+        get() = sp.getBoolean("myanmar_smart_input", false)
+        set(v) = sp.edit().putBoolean("myanmar_smart_input", v).apply()
     /** Long-press delay ms (200..600). */
     var longPressMs: Int
         get() = sp.getInt("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v.coerceIn(200, 600)).apply()

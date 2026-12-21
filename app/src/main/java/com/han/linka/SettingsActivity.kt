@@ -250,7 +250,7 @@ class SettingsActivity : Activity() {
                 "customize live preview keyboard height key height spacing width layout size reset"
             ) { listOf(customizerCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
-                "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
+                "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume preview capitalize double space paste long press learned myanmar smart input mode e pre vowel unicode reorder") { listOf(typingCard()) },
             Page("Floating keyboard", Icon.FLOATING,
                 if (prefs.floatingMode) "On • drag pill to move"
                 else "Off • docked keyboard",
@@ -1549,6 +1549,12 @@ class SettingsActivity : Activity() {
         addView(switchRow("Auto ာ/ါ selection",
             "Tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ otherwise (incl. ော/ေါ)",
             prefs.autoAa) { prefs.autoAa = it })
+        addView(dividerView())
+        addView(switchRow("Myanmar Smart Input Mode",
+            "Choose how to type ေ and automatically arrange " +
+                "Myanmar characters correctly. Off: consonant " +
+                "first, then ေ. On: ေ before the consonant.",
+            prefs.myanmarSmartInput) { prefs.myanmarSmartInput = it })
         addView(dividerView())
         addView(sliderRow("Long-press delay", "${prefs.longPressMs} ms",
             (prefs.longPressMs - 200) / 10, 40) { value, label ->
