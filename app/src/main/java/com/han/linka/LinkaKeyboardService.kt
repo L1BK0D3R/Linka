@@ -3064,8 +3064,12 @@ class LinkaKeyboardService : InputMethodService() {
     ): Pair<List<TextView>, View> {
         val over = overlay ?: return emptyList<TextView>() to anchor
         clearOverlayExceptRings()
-        val perRow = 8
-        val cellW = dp(46); val cellH = dp(52)
+        // Fit the alternate picker inside narrow phone screens too.
+        // Keep at most 8 columns, shrinking cells to a usable 32dp
+        // minimum before wrapping additional choices onto another row.
+        val perRow = PanelMetrics.alternatePopupColumns(screenWDp())
+        val cellW = dp(PanelMetrics.alternatePopupCellWidthDp(screenWDp(), perRow))
+        val cellH = dp(52)
         val rows = (alternates.size + perRow - 1) / perRow
         val cols = minOf(alternates.size, perRow)
         val w = cols * cellW + dp(10)

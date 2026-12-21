@@ -93,6 +93,19 @@ fun main() {
         m.LIST_PHOTO_THUMB_DP + m.LIST_ROW_PAD_V_DP * 2 +
             m.LIST_ROW_MARGIN_V_DP * 2 <= 58)
 
+    // 6. Long-press alternate popup stays inside common phone widths.
+    for (screen in listOf(240, 280, 320, 360, 412)) {
+        val cols = m.alternatePopupColumns(screen)
+        val cell = m.alternatePopupCellWidthDp(screen, cols)
+        val popupWidth = cols * cell + m.ALTERNATE_POPUP_PADDING_DP
+        check("alternate popup fits ${screen}dp",
+            popupWidth <= screen - m.ALTERNATE_SCREEN_MARGIN_DP)
+        check("alternate cells usable ${screen}dp",
+            cell in m.ALTERNATE_MIN_CELL_DP..m.ALTERNATE_MAX_CELL_DP)
+        check("alternate columns capped ${screen}dp",
+            cols in 1..m.ALTERNATE_MAX_COLUMNS)
+    }
+
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

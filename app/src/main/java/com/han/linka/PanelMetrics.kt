@@ -119,6 +119,31 @@ object PanelMetrics {
         return (totalItems + cols - 1) / cols
     }
 
+    // Long-press alternate popup. Reserve 24dp outer screen margins and
+    // 10dp popup padding; cells may shrink from 46dp to 32dp before
+    // the number of columns is reduced. This prevents clipping on
+    // compact devices while keeping the hit targets practical.
+    const val ALTERNATE_MAX_COLUMNS = 8
+    const val ALTERNATE_MIN_CELL_DP = 32
+    const val ALTERNATE_MAX_CELL_DP = 46
+    const val ALTERNATE_POPUP_PADDING_DP = 10
+    const val ALTERNATE_SCREEN_MARGIN_DP = 24
+
+    fun alternatePopupColumns(screenDp: Int): Int {
+        val usable = (screenDp - ALTERNATE_SCREEN_MARGIN_DP -
+            ALTERNATE_POPUP_PADDING_DP).coerceAtLeast(ALTERNATE_MIN_CELL_DP)
+        return (usable / ALTERNATE_MIN_CELL_DP)
+            .coerceIn(1, ALTERNATE_MAX_COLUMNS)
+    }
+
+    fun alternatePopupCellWidthDp(screenDp: Int, columns: Int): Int {
+        val usable = (screenDp - ALTERNATE_SCREEN_MARGIN_DP -
+            ALTERNATE_POPUP_PADDING_DP).coerceAtLeast(ALTERNATE_MIN_CELL_DP)
+        return minOf(ALTERNATE_MAX_CELL_DP,
+            (usable / columns.coerceIn(1, ALTERNATE_MAX_COLUMNS))
+                .coerceAtLeast(ALTERNATE_MIN_CELL_DP))
+    }
+
     /** Whole rows of [rowDp] that fit in [availableDp]. */
     fun rowsVisible(availableDp: Int, rowDp: Int): Int =
         if (rowDp <= 0) 0 else availableDp / rowDp
