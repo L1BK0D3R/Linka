@@ -73,5 +73,16 @@ fun main() {
         check("child.tag == toolbarTag" in refresh, "refreshToolbar sweeps tagged toolbars")
         check("tag = toolbarTag" in src, "toolbar container tagged")
     }
+    // v2.01 drag UX + Myanmar number row wiring
+    run {
+        val src = java.io.File("app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
+        val handle = src.substringAfter("private fun buildFloatingHandle()").substringBefore("private fun toggleFloating()")
+        check("dp(44)" in handle, "handle 44dp touch target")
+        check("scaledTouchSlop" in handle, "drag uses touch slop")
+        check("ACTION_CANCEL" in handle && "requestDisallowInterceptTouchEvent" in handle, "cancel + no intercept")
+        check("refresh()" !in handle.substringAfter("ACTION_MOVE").substringBefore("ACTION_UP"), "no rebuild during drag MOVE")
+        check("Layouts.myanmar(shift != Shift.OFF, numberRow = false)" in src, "Myanmar number row hidden")
+        check("Layouts.english(shift != Shift.OFF, prefs.numberRow)" in src, "English number row kept")
+    }
     println("FloatingLogicTest $n/$n PASS")
 }

@@ -40,6 +40,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.provider.Settings
 import android.util.Size
@@ -522,7 +523,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun cardHeightDp(): Int {
         val h = root?.height ?: 0
         return if (h > 0) (h / resources.displayMetrics.density).toInt()
-            else contentHeightDp() + 24 + 48
+            else contentHeightDp() + 44 + 48
     }
     private fun currentFrame(): FloatingLogic.Frame {
         val saved = transientFrame ?: prefs.floatingFrame
@@ -650,43 +651,61 @@ class LinkaKeyboardService : InputMethodService() {
     private fun buildFloatingHandle(): View {
         var startX = 0f; var startY = 0f
         var start: FloatingLogic.Frame? = null; var lastTap = 0L
+        var dragging = false
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         return FrameLayout(this).apply {
+            // 44dp touch target (was 24dp — hard to grab); the visible
+            // pill stays small and centred, whole strip drags.
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
             contentDescription = "Drag to move keyboard. Double tap to reset."
             addView(View(this@LinkaKeyboardService).apply {
                 background = rounded(palette.mutedText, 3)
                 layoutParams = FrameLayout.LayoutParams(dp(48), dp(5)).apply {
                     gravity = Gravity.CENTER }
             })
-            setOnTouchListener { _, e ->
+            setOnTouchListener { v, e ->
                 val density = resources.displayMetrics.density
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        startX = e.rawX; startY = e.rawY; start = currentFrame(); true }
+                        startX = e.rawX; startY = e.rawY; start = currentFrame()
+                        dragging = false
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        true }
                     MotionEvent.ACTION_MOVE -> {
                         val from = start ?: return@setOnTouchListener false
+                        val dxPx = e.rawX - startX; val dyPx = e.rawY - startY
+                        val dist = kotlin.math.hypot(dxPx, dyPx)
+                        if (!dragging && dist <= touchSlop) return@setOnTouchListener true
+                        dragging = true
+                        // Subtract the slop along the drag direction so the
+                        // card starts moving from where it sits (no jump),
+                        // then tracks the finger 1:1. Position-only update:
+                        // no refresh/rebuild during drag.
+                        val k = if (dist > 0f) (dist - touchSlop) / dist else 0f
                         val f = FloatingLogic.dragged(from,
-                            ((e.rawX - startX) / density).toInt(),
-                            ((e.rawY - startY) / density).toInt(),
+                            kotlin.math.round(dxPx * k / density).toInt(),
+                            kotlin.math.round(dyPx * k / density).toInt(),
                             screenWDp(), screenHDp(), cardHeightDp(), navBottomDp())
                         transientFrame = f; positionCard(f); true
                     }
                     MotionEvent.ACTION_UP -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
                         val f = transientFrame
-                        if (f != null && f != start) {
+                        if (dragging && f != null && f != start) {
                             prefs.floatingFrame = f; feedback()
-                        } else {
+                        } else if (start != null && !dragging) {
                             val now = System.currentTimeMillis()
                             if (now - lastTap < 350) {
                                 prefs.floatingFrame = null; feedback(); refresh()
                                 lastTap = 0L
                             } else lastTap = now
                         }
-                        transientFrame = null; start = null; true
+                        transientFrame = null; start = null; dragging = false; true
                     }
-                    MotionEvent.ACTION_CANCEL -> {
-                        transientFrame = null; start = null
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        transientFrame = null; start = null; dragging = false
                         positionCard(currentFrame()); true
                     }
                     else -> false
@@ -2002,7 +2021,7 @@ class LinkaKeyboardService : InputMethodService() {
         numpadLayer -> Layouts.numpad(numpadMyanmar)
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols()
-        language == "my" -> Layouts.myanmar(shift != Shift.OFF, prefs.numberRow)
+        language == "my" -> Layouts.myanmar(shift != Shift.OFF, numberRow = false) // Myanmar: no number row (English keeps prefs.numberRow)
         else -> (try { ExtensionStore.activeLayout(this, shift != Shift.OFF) }
             catch (e: Exception) { null })
             ?: Layouts.english(shift != Shift.OFF, prefs.numberRow)
