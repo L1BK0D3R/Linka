@@ -3653,7 +3653,7 @@ class LinkaKeyboardService : InputMethodService() {
                     ic.deleteSurroundingText(1, 0)
                 MyanmarEInputLogic.Action.COMMIT -> {
                     // Held-ေ completion commits its sequence
-                    // (medial+ေ / ေ+ာ) directly.
+                    // (medial+ေ / ေ+ာ / next-consonant+ေ) directly.
                     decision.commit?.let {
                         ic.commitText(it, 1)
                         return

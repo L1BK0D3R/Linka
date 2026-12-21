@@ -14,12 +14,15 @@ package com.han.linka
  * its consonant and reordered behind it: ေ then က -> ကေ.
  * Strict order: ေ typed immediately after a bare consonant
  * cluster is NOT inserted into the editor. It is held invisibly
- * for exactly one following key: only a medial or a ော-forming
+ * for exactly one following key: a medial or a ော-forming
  * vowel (ာ/ါ/ံ/့) completes that syllable (က+ေ+ာ+ြ -> ကြော,
- * က+ေ+ျ -> ကျေ); any other next input (consonant, space,
- * cursor move, selection) drops it, so က+ေ alone stays က and
- * က+ေ+က stays ကက — the after-consonant reading is never
- * committed. A ေ typed after a completed syllable / space /
+ * က+ေ+ျ -> ကျေ); a following consonant takes it as ITS
+ * pre-vowel and is committed consonant+ေ in canonical order
+ * (ရေပြ+ေ+လ -> ရေပြလေ, က+ေ+က -> ကကေ — the ေ belongs to
+ * the second consonant, never the first); any other next input
+ * (space, cursor move, selection) drops it, so က+ေ alone
+ * stays က with nothing inserted. A ေ typed after a completed
+ * syllable / space /
  * punctuation is pending for the next consonant (visual order);
  * right after a completed ေ-syllable it is provisional
  * (possible duplicate) and dropped if no consonant follows.
@@ -67,8 +70,9 @@ object MyanmarEInputLogic {
      * [pendingE]: a committed ေ waiting for its consonant.
      * [provisionalE]: pending right after a completed ေ-syllable.
      * [heldE]: strict-order ေ after a bare consonant, NOT in the
-     * editor; resolves only on an immediately following medial /
-     * ော-forming vowel, dropped by anything else.
+     * editor; resolves on an immediately following medial /
+     * ော-forming vowel (that syllable) or consonant (that
+     * consonant's pre-vowel), dropped by anything else.
      */
     data class State(
         val pendingE: Boolean = false,
@@ -185,6 +189,14 @@ object MyanmarEInputLogic {
                     } else single
                     return Decision(Action.COMMIT, CLEARED,
                         commit = "$E$vowel")
+                }
+                single != null && single in CONSONANTS -> {
+                    // Held ေ is the PRE-VOWEL of this next
+                    // consonant: commit consonant+ေ canonical,
+                    // e.g. ရေပြ + held-ေ + လ -> ရေပြလေ.
+                    // Never attached to the previous consonant.
+                    return Decision(Action.COMMIT, CLEARED,
+                        commit = "$single$E")
                 }
                 // Anything else drops the held ေ and is processed
                 // normally below with cleared state.

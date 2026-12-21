@@ -73,12 +73,40 @@ fun main() {
         "ON rejected e held invisibly only")
     check(Editor().apply { typeAll("က", "ေ"); otherAction(" ") }.text == "က ",
         "ON rejected e dropped on space, no pending left")
-    check(Editor().apply { typeAll("က", "ေ", "က") }.text == "ကက",
-        "ON ka+e+ka does not accept after-consonant e")
+    // Held ေ belongs to the NEXT consonant (its pre-vowel),
+    // never the previous one: က+ေ+က -> ကကေ, not ကေက.
+    val heldNext = Editor().apply { typeAll("က", "ေ", "က") }
+    check(heldNext.text == "ကကေ" &&
+        codes(heldNext.text) == listOf(0x1000, 0x1000, 0x1031),
+        "ON ka+e+ka = ka-kae (e on 2nd): ${heldNext.text}")
+    check(!heldNext.state.heldE && !heldNext.state.pendingE,
+        "held e cleared after next consonant")
+    // Exact reported bug: ရေပြ + ေ + လ -> ရေပြလေ.
+    val bug = Editor("ရေပြ").apply { typeAll("ေ", "လ") }
+    check(bug.text == "ရေပြလေ",
+        "held e after bare cluster + la = yaypya-lay: ${bug.text}")
+    check(codes(bug.text) == listOf(0x101B, 0x1031, 0x1015, 0x103C,
+        0x101C, 0x1031), "bug code order ${codes(bug.text)}")
     check(Editor().apply { typeAll("ကျ", "ေ") }.text == "ကျ",
-        "ON e after bare cluster rejected")
-    check(Editor().apply { typeAll("က", "ေ", "ေ", "က") }.text == "ကက",
-        "ON double rejected e still dropped")
+        "ON e after bare cluster held, not inserted")
+    check(Editor().apply { typeAll("က", "ေ", "ေ", "က") }.text == "ကကေ",
+        "ON double held e: one resolves on next consonant")
+    // Held ေ + Enter/other action: dropped, nothing inserted.
+    check(Editor().apply { typeAll("က", "ေ"); otherAction("\n") }.text == "က\n",
+        "held e dropped on enter")
+    // Held ေ then English: dropped, mixed text intact.
+    check(Editor().apply { typeAll("က", "ေ", "a") }.text == "ကa",
+        "held e dropped before english, no leak")
+    // Decision-level (service integration): heldE + consonant
+    // must be one COMMIT of consonant+ေ, state cleared — the
+    // service commits decision.commit verbatim (checked below).
+    val heldDecision = MyanmarEInputLogic.decide("လ", "ရေပြ",
+        MyanmarEInputLogic.State(heldE = true), smartMode = true)
+    check(heldDecision.action == MyanmarEInputLogic.Action.COMMIT &&
+        heldDecision.commit == "လေ" &&
+        codes(heldDecision.commit!!) == listOf(0x101C, 0x1031) &&
+        !heldDecision.state.heldE,
+        "heldE+consonant decision commits la+e once: $heldDecision")
     // OFF (default): consonant first, then ေ -> canonical ကေ.
     val off = Editor(smart = false).apply { typeAll("က", "ေ") }
     check(off.text == "ကေ" && codes(off.text) == listOf(0x1000, 0x1031),
@@ -242,6 +270,8 @@ fun main() {
         "service commits reordered suffix once")
     check("myanmarEState.heldE" in svc,
         "service clears held e on backspace")
+    check("decision.commit?.let" in svc && "ic.commitText(it, 1)" in svc,
+        "service commits held-e decision text verbatim once")
     check("getTextBeforeCursor(16, 0)" in svc,
         "service reads enough context for suffix parse")
     check("smartMode = prefs.myanmarSmartInput" in svc,
