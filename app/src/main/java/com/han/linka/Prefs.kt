@@ -200,17 +200,9 @@ class Prefs(context: Context) {
     var pcFunctionRow: Boolean
         get() = sp.getBoolean("pc_function_row", true); set(v) = sp.edit().putBoolean("pc_function_row", v).apply()
 
-    /**
-     * Optional GitHub token for in-app update from the private repo's
-     * Releases (fine-grained, Contents read-only, this repo only).
-     * Stored only in private SharedPreferences, like the Gemini key;
-     * never embedded in the APK. Not needed if the repo is public.
-     */
-    var githubToken: String
-        get() = sp.getString("github_token", "") ?: ""
-        set(v) = sp.edit().putString("github_token", v.trim()).apply()
-
     init {
+        // Public repo: old GitHub update token no longer needed.
+        if (sp.contains("github_token")) sp.edit().remove("github_token").apply()
         // Tenor was removed (its API is no longer issued). If the old
         // provider setting says Tenor, the stored key is a Tenor key and
         // useless for GIPHY — clear it so the built-in key takes over.
@@ -381,29 +373,8 @@ data class Palette(
     val onAccent: Int = Color.WHITE
 ) {
     companion object {
-        fun of(prefs: Prefs, context: Context): Palette {
-            val base = builtin(prefs, context)
-            // Extension theme (trial): enabled theme extension colors
-            // override the built-in palette field by field.
-            val ext = try { ExtensionStore.activeTheme(context, prefs.isDark(context)) }
-                catch (e: Exception) { null } ?: return base
-            val (c, darkOverride) = ext
-            return base.copy(
-                background = c["background"] ?: base.background,
-                keyBackground = c["keyBackground"] ?: base.keyBackground,
-                specialKeyBackground = c["specialKeyBackground"]
-                    ?: base.specialKeyBackground,
-                keyText = c["keyText"] ?: base.keyText,
-                mutedText = c["mutedText"] ?: base.mutedText,
-                accent = c["accent"] ?: base.accent,
-                accentContainer = c["accentContainer"] ?: base.accentContainer,
-                onAccentContainer = c["onAccentContainer"]
-                    ?: base.onAccentContainer,
-                outline = c["outline"] ?: base.outline,
-                dark = darkOverride ?: base.dark,
-                onAccent = c["onAccent"] ?: base.onAccent
-            )
-        }
+        fun of(prefs: Prefs, context: Context): Palette =
+            builtin(prefs, context)
 
         private fun builtin(prefs: Prefs, context: Context): Palette {
             // AMOLED: pure-black background, charcoal keys, accent kept

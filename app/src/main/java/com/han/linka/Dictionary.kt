@@ -51,7 +51,7 @@ object Dictionary {
             }
             if (out.size >= limit) return out.toList()
         }
-        // Extension dictionary words rank above the built-in list.
+        // Extra dictionary words rank above the built-in list.
         for (w in extra) {
             if (w.lowercase().startsWith(lower) &&
                 !w.equals(prefix, ignoreCase = true)) {

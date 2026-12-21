@@ -122,8 +122,6 @@ class LinkaKeyboardService : InputMethodService() {
     private lateinit var recentWords: RecentWords
     private lateinit var savedStore: SavedTextStore
     private lateinit var palette: Palette
-    /** Words from enabled dictionary extensions (refreshed on show). */
-    private var extWords: List<String> = emptyList()
 
     private var root: LinearLayout? = null
     private var wrapper: FrameLayout? = null
@@ -1338,8 +1336,6 @@ class LinkaKeyboardService : InputMethodService() {
     /** Rebuilds toolbar + current panel (theme/prefs may have changed). */
     private fun refresh() {
         val view = root ?: return
-        extWords = try { ExtensionStore.dictionaryWords(this) }
-            catch (e: Exception) { emptyList() }
         palette = Palette.of(prefs, this)
         view.setBackgroundColor(palette.background)
         (view.parent as? View)?.setBackgroundColor(
@@ -2139,9 +2135,7 @@ class LinkaKeyboardService : InputMethodService() {
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols()
         language == "my" -> Layouts.myanmar(shift != Shift.OFF, numberRow = false) // Myanmar: no number row (English keeps prefs.numberRow)
-        else -> (try { ExtensionStore.activeLayout(this, shift != Shift.OFF) }
-            catch (e: Exception) { null })
-            ?: Layouts.english(shift != Shift.OFF, prefs.numberRow)
+        else -> Layouts.english(shift != Shift.OFF, prefs.numberRow)
     }
 
     private fun buildKeyboard(heightDp: Int = panelHeightDp()): View {
@@ -3087,7 +3081,7 @@ class LinkaKeyboardService : InputMethodService() {
         val exempt = autocorrectExempt == word && word.isNotEmpty()
         if (exempt) autocorrectExempt = null
         if (!exempt && prefs.autoCorrect && language == "en" && !fieldNoCorrect && wordAction) {
-            val fixed = Dictionary.autoCorrect(word, recentWords.all(), extWords)
+            val fixed = Dictionary.autoCorrect(word, recentWords.all())
             if (fixed != null && fixed != word) {
                 ic.deleteSurroundingText(word.length, 0)
                 commit(fixed)
@@ -3753,7 +3747,7 @@ class LinkaKeyboardService : InputMethodService() {
             prefixMyanmar ->
                 Dictionary.suggestMyanmar(prefix, recentWords.all())
             else ->
-                Dictionary.suggest(prefix, recentWords.all(), extra = extWords)
+                Dictionary.suggest(prefix, recentWords.all())
         }
         // While typing with no dictionary match, show the typed word
         // itself (Gboard verbatim slot) instead of a blank strip —
@@ -3769,7 +3763,7 @@ class LinkaKeyboardService : InputMethodService() {
         val correction = if (prefs.autoCorrect && !prefixMyanmar &&
             !fieldNoCorrect &&
             TypingTokenLogic.wordActionAllowed(beforeText)) {
-            Dictionary.autoCorrect(prefix, recentWords.all(), extWords)
+            Dictionary.autoCorrect(prefix, recentWords.all())
         } else null
         val center = correction ?: effectiveSuggestions.firstOrNull()
         val sides = effectiveSuggestions.filter { it != center }

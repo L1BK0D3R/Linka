@@ -66,8 +66,8 @@ class SettingsActivity : Activity() {
     private var downloadSpacerView: View? = null
     private var downloadLabelView: TextView? = null
     private var updatePromptShowing = false
-    // Auto-check runs on every app entry (onCreate, and onResume after
-    // being backgrounded a while). Within one session the dialog is
+    // Auto-check throttled to once per 6 hours (onCreate / onResume
+    // after being backgrounded a while). Within one session the dialog is
     // shown once per build so Later is respected until the next entry;
     // a manual check always shows it.
     private var sessionPromptedCode = 0L
@@ -116,17 +116,16 @@ class SettingsActivity : Activity() {
         maybeAutoCheckUpdate()
     }
 
-    /** Auto update check on every app entry: fresh open always
-     *  checks; returning from the background checks again once the
-     *  app was away at least 15 s (so permission sheets and the
-     *  installer returning do not re-trigger it). A newer release
-     *  shows the update dialog; failures (private repo, no token)
-     *  stay silent, in the App update card only. */
+    /** Automatic update check: at most once every 6 hours (manual
+     *  Check for update always bypasses). Failures stay silent in
+     *  the App update card only. */
     private fun maybeAutoCheckUpdate(fromResume: Boolean = false) {
         if (fromResume) {
             val away = System.currentTimeMillis() - pausedAt
             if (pausedAt == 0L || away < 15_000L) return
         }
+        if (System.currentTimeMillis() - prefs.lastUpdateCheck <
+            6L * 60 * 60 * 1000) return
         checkForUpdate(manual = false)
     }
 
@@ -205,29 +204,6 @@ class SettingsActivity : Activity() {
                     runOnUiThread { toast("Import failed: ${e.message}") }
                 }
             }.start()
-            REQ_EXT_IMPORT -> Thread {
-                try {
-                    val bytes = contentResolver.openInputStream(uri)
-                        ?.use { it.readBytes() }
-                        ?: throw IllegalStateException("Could not read file")
-                    val summary = ExtensionStore.import(this, bytes)
-                    runOnUiThread { toast(summary); buildUi() }
-                } catch (e: Exception) {
-                    runOnUiThread { toast("Extension import failed: ${e.message}") }
-                }
-            }.start()
-            REQ_EXT_SAMPLE -> Thread {
-                try {
-                    contentResolver.openOutputStream(uri)?.use {
-                        it.write(ExtensionStore.sampleZip())
-                    } ?: throw IllegalStateException("Could not open file")
-                    runOnUiThread {
-                        toast("Sample extension exported — unzip, edit, re-import")
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread { toast("Export failed: ${e.message}") }
-                }
-            }.start()
             REQ_STICKER -> Thread {
                 try {
                     StickerStore.createFromUri(this, uri)
@@ -297,16 +273,10 @@ class SettingsActivity : Activity() {
                 "microphone mic photos photo gallery storage permission internet vibration"
             ) { listOf(permissionsCard()) },
             Page("App update", Icon.REFRESH, Updater.installedDisplay(this),
-                "update version github release download install token"
+                "update version github release download install"
             ) { listOf(updateCard()) },
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
                 "backup export import restore saved shortcuts learned words file") { listOf(backupCard()) },
-            Page("Extensions", Icon.PLUS,
-                ExtensionStore.list(this).let { exts ->
-                    if (exts.isEmpty()) "Import theme / layout / dictionary"
-                    else "${exts.count { it.enabled }} of ${exts.size} enabled"
-                },
-                "extension import theme layout dictionary plugin addon zip json florisboard") { listOf(extensionsCard()) },
             Page("Privacy", Icon.INCOGNITO, "On-device processing",
                 "privacy data clipboard learned local"
             ) { listOf(privacyCard()) }
@@ -386,7 +356,7 @@ class SettingsActivity : Activity() {
             addView(IconView(this@SettingsActivity, Icon.CHEVRON_LEFT, fg, 24f).apply {
                 contentDescription = "Back"
                 background = ripple(null, 999)
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
                 setOnClickListener {
                     if (currentPage != null) { currentPage = null; buildUi() }
                     else finish()
@@ -439,10 +409,12 @@ class SettingsActivity : Activity() {
     private fun buildHome(content: LinearLayout) {
         // Gboard grouping: related sections share one card.
         val groups = listOf(
-            listOf("Setup", "Appearance", "Typing"),
-            listOf("Voice", "AI (Gemini)", "Duck email", "GIF & Stickers"),
-            listOf("Saved & Shortcuts", "Permissions", "Extensions"),
-            listOf("Backup", "App update", "Privacy")
+            "Keyboard" to listOf("Setup", "Appearance", "Typing"),
+            "Smart features" to listOf(
+                "Voice", "AI (Gemini)", "Duck email", "GIF & Stickers"),
+            "Personal" to listOf("Saved & Shortcuts"),
+            "App & Data" to listOf("Permissions", "Backup"),
+            "About & Privacy" to listOf("App update", "Privacy")
         )
         val allPages = pages().associateBy { it.label }
         // (page, row, divider above it or null, group card)
@@ -451,11 +423,48 @@ class SettingsActivity : Activity() {
             val group: View
         )
         val rows = mutableListOf<RowEntry>()
-        val noResults = body("No settings match your search.").apply {
-            gravity = Gravity.CENTER
+        val noResults = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(28), 0, 0)
             visibility = View.GONE
+            addView(body("No settings match your search.").apply {
+                gravity = Gravity.CENTER
+            })
+            addView(secondaryButton("Clear search") {
+                // Rebuild home with an empty query.
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 12) })
         }
+        // Identity header: app icon, name, installed version.
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(10), dp(4), dp(8))
+            layoutParams = matchWrap()
+            addView(ImageView(this@SettingsActivity).apply {
+                setImageResource(applicationInfo.icon)
+                contentDescription = "Linka app icon"
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            })
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Linka"
+                    textSize = 20f
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(fg)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = Updater.installedDisplay(this@SettingsActivity)
+                    textSize = 13.5f
+                    setTextColor(muted)
+                })
+            })
+        })
+        var clearSearch: View? = null
         // Search pill with a leading magnifier, like Gboard.
         content.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -515,18 +524,43 @@ class SettingsActivity : Activity() {
                         }
                         noResults.visibility =
                             if (anyVisible) View.GONE else View.VISIBLE
+                        clearSearch?.visibility =
+                            if (q.isEmpty()) View.GONE else View.VISIBLE
                     }
                     override fun afterTextChanged(e: Editable?) {}
                 })
+                // Clear (x) shown only while a query is present.
+                val edit = this
+                clearSearch = IconView(
+                    this@SettingsActivity, Icon.CLOSE, muted, 18f).apply {
+                    contentDescription = "Clear search"
+                    visibility = View.GONE
+                    background = ripple(null, 999)
+                    layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                    setOnClickListener { edit.setText("") }
+                }
             })
+            addView(clearSearch)
         })
         content.addView(noResults)
-        for (groupLabels in groups) {
+        for ((groupTitle, groupLabels) in groups) {
+            val groupWrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = matchWrap(top = 18)
+            }
+            groupWrap.addView(TextView(this).apply {
+                text = groupTitle
+                textSize = 13f
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+                setTextColor(muted)
+                setPadding(dp(6), 0, 0, dp(6))
+            })
             val groupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = cardBackground()
                 clipToOutline = true
-                layoutParams = matchWrap(top = 16)
+                layoutParams = matchWrap()
             }
             var first = true
             for (label in groupLabels) {
@@ -535,10 +569,11 @@ class SettingsActivity : Activity() {
                 if (divider != null) groupCard.addView(divider)
                 val row = sectionRow(entry)
                 groupCard.addView(row)
-                rows.add(RowEntry(entry, row, divider, groupCard))
+                rows.add(RowEntry(entry, row, divider, groupWrap))
                 first = false
             }
-            content.addView(groupCard)
+            groupWrap.addView(groupCard)
+            content.addView(groupWrap)
         }
     }
 
@@ -546,7 +581,8 @@ class SettingsActivity : Activity() {
     private fun sectionRow(page: Page): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(20), dp(16), dp(20), dp(16))
+        setPadding(dp(20), dp(14), dp(12), dp(14))
+        minimumHeight = dp(64)
         isClickable = true
         background = ripple(null, 0)
         contentDescription = page.label
@@ -574,6 +610,9 @@ class SettingsActivity : Activity() {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
+        })
+        addView(IconView(this@SettingsActivity, Icon.CHEVRON_RIGHT, muted, 20f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(48))
         })
     }
 
@@ -665,8 +704,9 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
             addView(rowLabel(versionDisplay))
-            addView(body("From GitHub Releases. Private repo: add a " +
-                "read-only token below (stays on this device)."))
+            addView(body("Updates come from public GitHub Releases — " +
+                "no account or token needed. Downloads are verified " +
+                "before installing."))
             val status = body(updateStatus ?: "Not checked yet.")
                 .apply { setPadding(0, dp(8), 0, 0) }
             updateStatusView = status
@@ -710,20 +750,6 @@ class SettingsActivity : Activity() {
                 }.apply { layoutParams = matchWrap(top = 8) })
             }
 
-            addView(fieldLabel("GitHub token (private repo only)")
-                .apply { setPadding(0, dp(16), 0, dp(6)) })
-            val tokenField = inputField("github_pat_…").apply {
-                setText(prefs.githubToken)
-                inputType = InputType.TYPE_CLASS_TEXT or
-                    InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }
-            addView(tokenField)
-            addView(secondaryButton("Save token") {
-                prefs.githubToken = tokenField.text.toString()
-                toast(if (prefs.githubToken.isBlank()) "Token cleared"
-                      else "Token saved on this device")
-                checkForUpdate(manual = true)
-            }.apply { layoutParams = matchWrap(top = 8) })
         })
     }
 
@@ -736,7 +762,7 @@ class SettingsActivity : Activity() {
         }
         Thread {
             try {
-                val release = Updater.checkLatest(this, prefs.githubToken)
+                val release = Updater.checkLatest(this)
                 prefs.lastUpdateCheck = System.currentTimeMillis()
                 runOnUiThread {
                     updateBusy = false
@@ -1056,7 +1082,7 @@ class SettingsActivity : Activity() {
         buildUi()
         Thread {
             try {
-                val apk = Updater.download(this, release, prefs.githubToken) { pct ->
+                val apk = Updater.download(this, release) { pct ->
                     runOnUiThread {
                         updateStatus = "Downloading ${release.displayVersion}… $pct%"
                         updateStatusView?.text = updateStatus
@@ -1782,63 +1808,6 @@ class SettingsActivity : Activity() {
     }
 
 
-    private fun extensionsCard(): View = cardView {
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
-            addView(body("Trial extension system: import a .zip or .json " +
-                "extension (data only, no code) — a theme overrides " +
-                "keyboard colors, a layout replaces the English layout, " +
-                "dictionary words join suggestions. Export the sample, " +
-                "unzip it, edit the JSON, and re-import your own."))
-            addView(primaryButton("Import extension (.zip / .json)") {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
-                        "application/zip", "application/json", "*/*"))
-                }
-                startActivityForResult(intent, REQ_EXT_IMPORT)
-            }.apply { layoutParams = matchWrap(top = 12) })
-            addView(secondaryButton("Export sample extension") {
-                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/zip"
-                    putExtra(Intent.EXTRA_TITLE, "linka-sample-extension.zip")
-                }
-                startActivityForResult(intent, REQ_EXT_SAMPLE)
-            }.apply { layoutParams = matchWrap(top = 8) })
-            val exts = ExtensionStore.list(this@SettingsActivity)
-            if (exts.isEmpty()) {
-                addView(body("No extensions imported yet.").apply {
-                    layoutParams = matchWrap(top = 12)
-                })
-            }
-            for (ext in exts) {
-                addView(dividerView().apply { layoutParams = matchWrap(top = 12) })
-                addView(switchRow(
-                    "${ext.name}  v${ext.version}",
-                    listOf(ext.kinds,
-                        ext.author.takeIf { it.isNotEmpty() }
-                            ?.let { "by $it" },
-                        ext.description.takeIf { it.isNotEmpty() })
-                        .filterNotNull().joinToString(" • "),
-                    ext.enabled
-                ) { on ->
-                    ExtensionStore.setEnabled(this@SettingsActivity, ext.id, on)
-                    toast(if (on) "\"${ext.name}\" enabled"
-                          else "\"${ext.name}\" disabled")
-                    buildUi()
-                })
-                addView(secondaryButton("Delete \"${ext.name}\"") {
-                    ExtensionStore.delete(this@SettingsActivity, ext.id)
-                    toast("Extension deleted")
-                    buildUi()
-                }.apply { layoutParams = matchWrap(top = 4) })
-            }
-        })
-    }
-
     private fun backupCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -2313,8 +2282,6 @@ class SettingsActivity : Activity() {
         private const val REQ_EXPORT = 2
         private const val REQ_IMPORT = 3
         private const val REQ_STICKER = 4
-        private const val REQ_EXT_IMPORT = 5
-        private const val REQ_EXT_SAMPLE = 6
         private const val REQ_PHOTOS = 7
     }
 }

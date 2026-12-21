@@ -20,22 +20,9 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * In-app update from GitHub Releases (L1BK0D3R/Linka).
- *
- * The repo is PRIVATE, so GitHub's API returns 404 to unauthenticated
- * requests and release assets cannot be downloaded without auth. Two ways
- * this works:
- *  1. Han pastes a fine-grained GitHub token (Contents: read-only, this
- *     repo only) into Settings -> App update. It is stored only in private
- *     SharedPreferences, like the Gemini key. No token is ever embedded.
- *  2. The repo is made public — then no token is needed.
- *
- * Version comparison: the workflow tags releases "v1.1.<run_number>" and
- * the APK versionCode is run_number + 100, so a tag v1.1.21 means
- * versionCode 121. If the tag scheme ever changes to a real semver
- * (v1.18), that is compared against versionName instead. The downloaded
- * APK is verified before install: package name, versionCode newer than
- * installed, and signing certificate identical to the installed app.
+ * In-app update from public GitHub Releases (L1BK0D3R/Linka) —
+ * no authentication. Downloaded APK is verified before install:
+ * package, newer versionCode, identical signing certificate.
  */
 object Updater {
     private const val REPO = "L1BK0D3R/Linka"
@@ -75,20 +62,19 @@ object Updater {
     }
 
     /** Blocking network call — run on a background thread. */
-    fun checkLatest(context: Context, token: String): Release {
-        val conn = open(LATEST_URL, token, "application/vnd.github+json")
+    fun checkLatest(context: Context): Release {
+        val conn = open(LATEST_URL, "application/vnd.github+json")
         val code = conn.responseCode
-        if (code == 404 || code == 401 || code == 403) {
+        if (code == 403 || code == 429) {
             conn.disconnect()
             throw UpdateException(
-                if (token.isBlank())
-                    "GitHub returned $code. The repo is private, so update " +
-                        "check needs a GitHub token below (Contents " +
-                        "read-only), or make the repo public."
-                else
-                    "GitHub returned $code. The token may be expired or " +
-                        "missing Contents read permission for this repo."
-            )
+                "GitHub rate limit reached. Please wait a while and " +
+                    "try Check for update again.")
+        }
+        if (code == 404) {
+            conn.disconnect()
+            throw UpdateException(
+                "No public release found yet. Please try again later.")
         }
         if (code !in 200..299) {
             conn.disconnect()
@@ -122,7 +108,7 @@ object Updater {
             if (root.isNull("body")) "" else root.optString("body"))
         if (notes.isBlank()) {
             notes = cleanNotes(commitMessageForTag(
-                tag, root.optString("target_commitish"), token))
+                tag, root.optString("target_commitish")))
         }
         if (notes.isBlank()) {
             val label = if (candidate > 100) "build ${candidate - 100}"
@@ -160,7 +146,7 @@ object Updater {
     /** Commit message the release tag points at, or "" on any
      *  failure (notes then fall back to a generic line). */
     private fun commitMessageForTag(
-        tag: String, targetCommitish: String, token: String
+        tag: String, targetCommitish: String
     ): String {
         return try {
             var sha = targetCommitish.trim()
@@ -168,22 +154,20 @@ object Updater {
             if (sha.isBlank() && tag.isNotBlank()) {
                 val encoded = tag.replace("/", "%2F")
                 val ref = getJson(
-                    "https://api.github.com/repos/$REPO/git/ref/tags/$encoded",
-                    token) ?: return ""
+                    "https://api.github.com/repos/$REPO/git/ref/tags/$encoded") ?: return ""
                 val obj = ref.optJSONObject("object") ?: return ""
                 sha = obj.optString("sha")
                 if (obj.optString("type") == "tag" && sha.isNotBlank()) {
                     // Annotated tag: dereference to the commit.
                     val tagObj = getJson(
-                        "https://api.github.com/repos/$REPO/git/tags/$sha",
-                        token) ?: return ""
+                        "https://api.github.com/repos/$REPO/git/tags/$sha") ?: return ""
                     sha = tagObj.optJSONObject("object")
                         ?.optString("sha") ?: return ""
                 }
             }
             if (sha.isBlank()) return ""
             val commit = getJson(
-                "https://api.github.com/repos/$REPO/commits/$sha", token)
+                "https://api.github.com/repos/$REPO/commits/$sha")
                 ?: return ""
             commit.optJSONObject("commit")?.optString("message") ?: ""
         } catch (_: Exception) {
@@ -191,8 +175,8 @@ object Updater {
         }
     }
 
-    private fun getJson(url: String, token: String): JSONObject? {
-        val conn = open(url, token, "application/vnd.github+json")
+    private fun getJson(url: String): JSONObject? {
+        val conn = open(url, "application/vnd.github+json")
         return try {
             if (conn.responseCode !in 200..299) null
             else JSONObject(
@@ -224,7 +208,7 @@ object Updater {
      * cacheDir/updates. Throws UpdateException on any mismatch.
      */
     fun download(
-        context: Context, release: Release, token: String,
+        context: Context, release: Release,
         onProgress: (Int) -> Unit
     ): File {
         // The asset name/size come from the release JSON: never let a
@@ -243,15 +227,15 @@ object Updater {
             .takeIf { it.endsWith(".apk", ignoreCase = true) }
             ?: "Linka.apk"
         val out = File(dir, safeName)
-        val conn = open(release.assetApiUrl, token, "application/octet-stream")
+        val conn = open(release.assetApiUrl, "application/octet-stream")
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
                 throw UpdateException(
-                    "Download failed: GitHub returned HTTP $code" +
-                        if (token.isBlank()) " (private repo needs a token)"
-                        else ""
-                )
+                    if (code == 403 || code == 429)
+                        "Download failed: GitHub rate limit reached. " +
+                            "Please wait a while and try again."
+                    else "Download failed: GitHub returned HTTP $code")
             }
             val total = if (release.assetSize > 0) release.assetSize
                 else conn.contentLengthLong
@@ -381,7 +365,7 @@ object Updater {
         context.startActivity(intent)
     }
 
-    private fun open(url: String, token: String, accept: String): HttpURLConnection {
+    private fun open(url: String, accept: String): HttpURLConnection {
         return (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 60_000
@@ -389,9 +373,6 @@ object Updater {
             setRequestProperty("Accept", accept)
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", "Linka-Keyboard-Updater")
-            if (token.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer ${token.trim()}")
-            }
         }
     }
 }

@@ -170,7 +170,7 @@ outlined text fields, surface-container cards, search bar and
 state-layer ripples. No keyboard preview on top of the app —
 grouped cards of bare-icon rows
 (Setup, Appearance, Typing, Voice, AI, GIF & Stickers, Saved &
-Shortcuts, Permissions, Extensions, Backup, App update, Privacy)
+Shortcuts, Permissions, Backup, App update, Privacy)
 with a live value summary;
 tapping opens that section as a preference sub-page, and Back
 returns to the same scroll position. Live keyboard preview inside
@@ -186,25 +186,6 @@ voiced per key family), vibration
 with **intensity** slider, and **backup/restore** of
 saved text, shortcuts and learned words (JSON export, merge import).
 
-### Extensions (trial)
-
-FlorisBoard-inspired, data-only (no code): **Settings → Extensions**
-imports a `.zip` or `.json` extension — `extension.json` manifest
-(id/name/version/author/description) plus optional `theme.json`,
-`layout.json` (rows of keys;
-replaces the English layout, Shift-aware, standard bottom row added
-if no Space key) and `dictionary.json` / `dictionary.txt` (words
-joining suggestions and autocorrect). Enable/disable or delete each
-extension in the list. A single `.json` file also works: manifest
-fields at top level plus `theme` / `layout` / `dictionary` keys.
-`theme.json` colours (hex) override the palette field by field, and
-a theme can carry **light + dark variants** —
-`{ "light": {colours…}, "dark": {colours…} }` — which auto-switch
-with the System/Light/Dark/AMOLED theme mode; top-level colours are
-shared by both variants, and a flat theme applies in both modes.
-**Export sample extension** writes a working teal light+dark theme +
-Dvorak-layout + dictionary zip to unzip, edit and re-import.
-
 ### Updates
 
 GitHub Actions builds every push and publishes **Linka.apk** as a
@@ -214,8 +195,8 @@ checks for updates** and shows a polished dialog (version pill,
 release notes, Later/Download); the download button itself becomes
 the progress button (fill + %). Downloads verify package, version
 and signing certificate before opening the system installer. The
-repo is private, so paste a fine-grained read-only token (Contents,
-this repo only) in Settings → App update — it stays on the device.
+repo is public, so updates need no account or token; automatic
+checks run at most once every 6 hours, manual check anytime.
 
 ## Privacy
 
@@ -223,7 +204,7 @@ Typing, clipboard history, learned words and settings stay on the
 device (app-private storage, backups disabled). Network is used only
 for: Gemini AI/translate/English-voice (your key, only when you use
 them), GIPHY GIF search, the one-time voice-model download, and
-update checks. The Gemini key and update token live in private
+update checks. The Gemini key lives in private
 SharedPreferences (not encrypted) — use restricted credentials.
 
 ## Build
@@ -286,7 +267,6 @@ app/src/main/
     Stores.kt, Prefs.kt          Clipboard/saved/learned, settings/themes
     Features.kt, Tools.kt        Panels and helper features
     Updater.kt                   GitHub Releases update check/download
-    Extensions.kt                Extension import/apply (theme/layout/dictionary)
     SettingsActivity.kt          Settings UI (Material You / M3, dynamic colour)
     Icons.kt                     Canvas-drawn line icons
 .github/workflows/build.yml      CI: build + publish Linka.apk Release
