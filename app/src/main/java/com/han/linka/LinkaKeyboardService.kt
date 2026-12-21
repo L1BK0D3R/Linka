@@ -3831,7 +3831,7 @@ class LinkaKeyboardService : InputMethodService() {
         ) {
             val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
             if (after.isEmpty() ||
-                (!after.first().isWhitespace() && after.first() !in "\")]}»’\u0022")) {
+                (!after.first().isWhitespace() && after.first() !in ")]}»’" && after.first() != '"' )) {
                 ic.commitText(" ", 1)
             }
         }
