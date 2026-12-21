@@ -120,6 +120,25 @@ class Prefs(context: Context) {
                 .take(MAX_TOOLBAR_TOOLS))
 
     /** Toolbar tools as round chips (Samsung-style) instead of plain icons. */
+    /** Floating keyboard (default off = v1.97 docked). Frame in dp; -1 = default. */
+    var floatingMode: Boolean
+        get() = sp.getBoolean("floating_mode", false)
+        set(v) = sp.edit().putBoolean("floating_mode", v).apply()
+    var floatingFrame: FloatingLogic.Frame?
+        get() {
+            if (!sp.contains("floating_width_dp")) return null
+            return FloatingLogic.Frame(sp.getInt("floating_x_dp", -1),
+                sp.getInt("floating_y_dp", -1), sp.getInt("floating_width_dp", -1),
+                sp.getInt("floating_scale", 100))
+        }
+        set(f) {
+            if (f == null) sp.edit().remove("floating_x_dp").remove("floating_y_dp")
+                .remove("floating_width_dp").remove("floating_scale").apply()
+            else sp.edit().putInt("floating_x_dp", f.xDp).putInt("floating_y_dp", f.yDp)
+                .putInt("floating_width_dp", f.widthDp)
+                .putInt("floating_scale", f.scalePercent).apply()
+        }
+
     var toolbarRoundChips: Boolean
         get() = sp.getBoolean("toolbar_round_chips", false)
         set(v) = sp.edit().putBoolean("toolbar_round_chips", v).apply()

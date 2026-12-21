@@ -264,7 +264,7 @@ class SettingsActivity : Activity() {
                 "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
-                "theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
+                "floating theme light dark accent color key height label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
                 "auto correct suggestions vibration intensity sound volume preview capitalize double space paste long press learned") { listOf(typingCard()) },
             Page("Voice", Icon.MIC,
@@ -1296,6 +1296,12 @@ class SettingsActivity : Activity() {
             prefs.emojiSizePercent = 75 + value
             label.text = "${prefs.emojiSizePercent}%"
         })
+        addView(dividerView())
+        addView(switchRow("Floating keyboard",
+            "Smaller movable keyboard card (drag the pill handle, " +
+                "resize from the bottom corners, double-tap handle to reset). " +
+                "Also in the keyboard ⋯ menu.",
+            prefs.floatingMode) { prefs.floatingMode = it })
         addView(dividerView())
         addView(switchRow("Computer (PC) layout",
             "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +

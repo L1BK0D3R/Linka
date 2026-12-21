@@ -19,7 +19,7 @@ enum class Icon {
     CHEVRON_LEFT, CHEVRON_RIGHT, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT,
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
-    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL
+    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL, FLOATING
 }
 
 class IconView(
@@ -364,6 +364,12 @@ class IconView(
                 path(c) {
                     moveTo(8.5f, 13.8f); lineTo(12f, 10.8f); lineTo(15.5f, 13.8f)
                 }
+            }
+            Icon.FLOATING -> {
+                roundRect(c, 5f, 9f, 19f, 20f, 2.4f)
+                line(c, 9f, 5.5f, 15f, 5.5f)
+                for (x in listOf(8.2f, 11.5f, 14.8f)) circle(c, x, 13.5f, 0.9f, filled = true)
+                line(c, 9f, 17f, 15f, 17f)
             }
             Icon.HIDE_KEYBOARD -> {
                 roundRect(c, 3f, 8.5f, 21f, 19.5f, 2.4f)
