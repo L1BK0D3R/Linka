@@ -3973,10 +3973,10 @@ class LinkaKeyboardService : InputMethodService() {
             backspaceRepeatView?.let { pressEffect(it) }
             if (backspaceRepeatTicks > 22) deleteWord() else deleteOne()
             val delay = when {
-                backspaceRepeatTicks < 6 -> 65L
-                backspaceRepeatTicks < 14 -> 45L
-                backspaceRepeatTicks < 22 -> 32L
-                else -> 140L // word-at-a-time pace
+                backspaceRepeatTicks < 6 -> 28L
+                backspaceRepeatTicks < 14 -> 20L
+                backspaceRepeatTicks < 22 -> 15L
+                else -> 45L // fastest practical word-at-a-time pace
             }
             handler.postDelayed(this, delay)
         }
@@ -3988,7 +3988,7 @@ class LinkaKeyboardService : InputMethodService() {
         backspaceRepeating = true
         backspaceRepeatTicks = 0
         feedback()
-        handler.postDelayed(backspaceRunnable, 60)
+        handler.postDelayed(backspaceRunnable, 25)
     }
 
     private fun stopBackspaceRepeat() {
