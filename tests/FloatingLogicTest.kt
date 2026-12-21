@@ -84,5 +84,20 @@ fun main() {
         check("Layouts.myanmar(shift != Shift.OFF, numberRow = false)" in src, "Myanmar number row hidden")
         check("Layouts.english(shift != Shift.OFF, prefs.numberRow)" in src, "English number row kept")
     }
+    // v2.02 resize handles: repeated resize + wiring
+    run {
+        var f = d.copy(widthDp = 280)
+        repeat(5) { f = FloatingLogic.resized(f, 10, false, 400, 800, 320, 24, dyDp = 16) }
+        check(f.widthDp == 330 && f.scalePercent > d.scalePercent, "resize repeatedly right: $f")
+        repeat(5) { f = FloatingLogic.resized(f, -10, true, 400, 800, 320, 24, dyDp = -16) }
+        check(f.widthDp == 380, "resize repeatedly left: $f")
+        val src = java.io.File("app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
+        check("addOnLayoutChangeListener" in src, "grips reposition after measured layout")
+        check("g.parent !== wrap" in src, "grips re-attach to recreated wrapper")
+        check("root?.post { if (prefs.floatingMode) ensureGrips() }" in src, "post-refresh grip reposition")
+        check("showResizePreview(f)" in src && "hideResizePreview()" in src, "live preview show/hide")
+        check("drawRoundRect" in src && "dp(40)" in src, "visible 40dp grip indicators")
+        check("ACTION_POINTER_DOWN" in src.substringAfter("private fun makeGrip").substringBefore("private fun buildFloatingHandle"), "grip multi-pointer cancel")
+    }
     println("FloatingLogicTest $n/$n PASS")
 }

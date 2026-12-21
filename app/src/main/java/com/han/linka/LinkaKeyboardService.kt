@@ -129,6 +129,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var wrapper: FrameLayout? = null
     private var gripLeft: View? = null
     private var gripRight: View? = null
+    private var resizeOutline: View? = null
+    private var resizeLabel: TextView? = null
+    private var resizing = false
     private var appliedFloating: Boolean? = null
     private var navInsetPx = 0
     private var transientFrame: FloatingLogic.Frame? = null
@@ -470,6 +473,18 @@ class LinkaKeyboardService : InputMethodService() {
             setBackgroundColor(palette.background)
         }
         root = view
+        // Grips must follow the card's MEASURED size. After a resize
+        // refresh() the new key-height scale changes root height only
+        // on the next layout pass; positioning grips before that used
+        // the stale height and left them outside the touchable card
+        // (dead until a drag repositioned them). Reposition on every
+        // actual bounds change instead.
+        view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
+            if (prefs.floatingMode && !resizing &&
+                (r - l != orr - ol || b - t != ob - ot)) {
+                ensureGrips()
+            }
+        }
         applyRootPadding(view)
         buildInto(view)
         // Overlay for key preview / long-press alternates.
@@ -585,6 +600,7 @@ class LinkaKeyboardService : InputMethodService() {
             view.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             gripLeft?.visibility = View.GONE; gripRight?.visibility = View.GONE
+            hideResizePreview()
         }
     }
 
@@ -599,46 +615,164 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun ensureGrips() {
         val wrap = wrapper ?: return
-        if (gripLeft == null) {
-            gripLeft = makeGrip(left = true); gripRight = makeGrip(left = false)
-            wrap.addView(gripLeft); wrap.addView(gripRight)
+        if (gripLeft == null) gripLeft = makeGrip(left = true)
+        if (gripRight == null) gripRight = makeGrip(left = false)
+        // Re-attach if the wrapper was recreated (new input view):
+        // grips left on the old wrapper are invisible/untouchable.
+        for (g in listOf(gripLeft, gripRight)) {
+            if (g != null && g.parent !== wrap) {
+                (g.parent as? ViewGroup)?.removeView(g)
+                wrap.addView(g)
+            }
+            g?.visibility = View.VISIBLE
+            g?.invalidate() // repaint with current palette
+            g?.bringToFront()
         }
-        gripLeft?.visibility = View.VISIBLE; gripRight?.visibility = View.VISIBLE
-        gripLeft?.bringToFront(); gripRight?.bringToFront()
         positionGrips(currentFrame())
     }
 
-    private fun positionGrips(f: FloatingLogic.Frame) {
-        val top = dp(f.yDp + cardHeightDp() - 32)
-        gripLeft?.layoutParams = FrameLayout.LayoutParams(dp(32), dp(32),
-            Gravity.TOP or Gravity.START).apply { leftMargin = dp(f.xDp); topMargin = top }
-        gripRight?.layoutParams = FrameLayout.LayoutParams(dp(32), dp(32),
-            Gravity.TOP or Gravity.START).apply {
-            leftMargin = dp(f.xDp + f.widthDp - 32); topMargin = top }
+    private fun positionGrips(f: FloatingLogic.Frame, heightDp: Int = cardHeightDp()) {
+        // 40dp touch target, offset 8dp outside the card so key
+        // overlap stays at the old 32dp; still inside the +16dp
+        // touchable-region padding.
+        val top = dp(f.yDp + heightDp - 32)
+        fun place(g: View?, leftDp: Int) {
+            val lp = g?.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null && lp.width == dp(40) && lp.leftMargin == dp(leftDp) &&
+                lp.topMargin == top) return // idempotent: no layout loop
+            g?.layoutParams = FrameLayout.LayoutParams(dp(40), dp(40),
+                Gravity.TOP or Gravity.START).apply {
+                leftMargin = dp(leftDp); topMargin = top }
+        }
+        place(gripLeft, f.xDp - 8)
+        place(gripRight, f.xDp + f.widthDp - 32)
+    }
+
+    private fun predictedCardHeightDp(): Int = contentHeightDp() + 44 + 48
+
+    private fun ensureResizePreview() {
+        val wrap = wrapper ?: return
+        if (resizeOutline == null) {
+            resizeOutline = View(this).apply {
+                isClickable = false; isFocusable = false
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(20).toFloat()
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(2), palette.accent)
+                }
+                visibility = View.GONE
+            }
+        }
+        if (resizeLabel == null) {
+            resizeLabel = TextView(this).apply {
+                isClickable = false; isFocusable = false
+                textSize = 12f; gravity = Gravity.CENTER
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                visibility = View.GONE
+            }
+        }
+        for (v in listOf(resizeOutline, resizeLabel)) {
+            if (v != null && v.parent !== wrap) {
+                (v.parent as? ViewGroup)?.removeView(v); wrap.addView(v)
+            }
+        }
+    }
+
+    private fun showResizePreview(f: FloatingLogic.Frame) {
+        ensureResizePreview()
+        val h = predictedCardHeightDp()
+        resizeOutline?.apply {
+            (background as? GradientDrawable)?.setStroke(dp(2), palette.accent)
+            layoutParams = FrameLayout.LayoutParams(dp(f.widthDp), dp(h),
+                Gravity.TOP or Gravity.START).apply {
+                leftMargin = dp(f.xDp); topMargin = dp(f.yDp) }
+            visibility = View.VISIBLE; bringToFront()
+        }
+        resizeLabel?.apply {
+            text = "${f.widthDp}dp \u00b7 ${f.scalePercent}%"
+            setTextColor(palette.onAccent)
+            background = rounded(palette.accent, 12)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START).apply {
+                leftMargin = dp(f.xDp + f.widthDp / 2 - 44)
+                topMargin = dp((f.yDp - 34).coerceAtLeast(8)) }
+            visibility = View.VISIBLE; bringToFront()
+        }
+        gripLeft?.bringToFront(); gripRight?.bringToFront()
+        positionGrips(f, h)
+    }
+
+    private fun hideResizePreview() {
+        resizeOutline?.visibility = View.GONE
+        resizeLabel?.visibility = View.GONE
     }
 
     private fun makeGrip(left: Boolean): View {
         var startX = 0f; var startY = 0f; var start: FloatingLogic.Frame? = null
-        return View(this).apply {
+        return object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val d = resources.displayMetrics.density
+                // Small rounded surface tucked into the card corner
+                // (grip extends 8dp outside), diagonal lines mirrored.
+                val inset = 8f * d; val size = 24f * d
+                val l = if (left) inset else width - inset - size
+                val t = height - inset - size
+                paint.style = Paint.Style.FILL
+                paint.color = palette.specialKeyBackground
+                canvas.drawRoundRect(l, t, l + size, t + size, 7f * d, 7f * d, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1f * d; paint.color = palette.outline
+                canvas.drawRoundRect(l, t, l + size, t + size, 7f * d, 7f * d, paint)
+                paint.strokeWidth = 2f * d; paint.strokeCap = Paint.Cap.ROUND
+                paint.color = palette.accent
+                for (i in 0..2) {
+                    val o = (6 + i * 5) * d
+                    if (left) canvas.drawLine(l + o, t + size - 5f * d,
+                        l + 5f * d, t + size - o, paint)
+                    else canvas.drawLine(l + size - o, t + size - 5f * d,
+                        l + size - 5f * d, t + size - o, paint)
+                }
+            }
+        }.apply {
             contentDescription = "Resize keyboard"
-            setOnTouchListener { _, e ->
+            setOnTouchListener { v, e ->
                 val density = resources.displayMetrics.density
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { startX = e.rawX; startY = e.rawY; start = currentFrame(); true }
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = e.rawX; startY = e.rawY; start = currentFrame()
+                        resizing = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        start?.let { showResizePreview(it) }; true }
                     MotionEvent.ACTION_MOVE -> {
                         val from = start ?: return@setOnTouchListener false
-                        val dx = ((e.rawX - startX) / density).toInt()
-                        val dy = ((e.rawY - startY) / density).toInt()
+                        val dx = kotlin.math.round((e.rawX - startX) / density).toInt()
+                        val dy = kotlin.math.round((e.rawY - startY) / density).toInt()
+                        // Width applies live via positionCard; scale is
+                        // previewed by outline/label and applied by the
+                        // refresh on release (no rebuild per MOVE).
                         val f = FloatingLogic.resized(from, dx, left, screenWDp(),
                             screenHDp(), cardHeightDp(), navBottomDp(), dyDp = dy)
-                        transientFrame = f; positionCard(f); true
+                        transientFrame = f; positionCard(f); showResizePreview(f); true
                     }
                     MotionEvent.ACTION_UP -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        resizing = false; hideResizePreview()
                         val f = transientFrame
-                        if (f != null) { prefs.floatingFrame = f; feedback() }
-                        transientFrame = null; start = null; refresh(); true
+                        if (f != null && f != start) { prefs.floatingFrame = f; feedback() }
+                        transientFrame = null; start = null
+                        refresh() // applies new scale
+                        // Reposition AFTER the rebuilt card is measured;
+                        // the layout-change listener also covers this.
+                        root?.post { if (prefs.floatingMode) ensureGrips() }
+                        true
                     }
-                    MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        resizing = false; hideResizePreview()
                         transientFrame = null; start = null
                         positionCard(currentFrame()); true
                     }
