@@ -495,6 +495,7 @@ class SettingsActivity : Activity() {
             })
             addView(EditText(this@SettingsActivity).apply {
                 hint = "Search settings"
+                contentDescription = "Search settings"
                 textSize = 15.5f
                 setTextColor(fg)
                 setHintTextColor(muted)
@@ -572,6 +573,7 @@ class SettingsActivity : Activity() {
                     "sans-serif-medium", Typeface.NORMAL)
                 setTextColor(muted)
                 setPadding(dp(6), 0, 0, dp(6))
+                if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             })
             val groupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
