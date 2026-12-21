@@ -174,6 +174,12 @@ class LinkaKeyboardService : InputMethodService() {
     // toggle visibility without rebuilding the toolbar (rebuilding
     // would also disturb autofill chip surfaces).
     private var toolbarToolViews: List<View> = emptyList()
+    // The ONE toolbar container currently in root (v2.00). Floating
+    // mode puts the drag handle at root index 0 and the toolbar at 1,
+    // so refreshToolbar() must never assume index 0: removing child 0
+    // deleted the handle and stacked a second toolbar (Han bug).
+    private var toolbarView: View? = null
+    private val toolbarTag = "linka_toolbar"
     private var toolbarToolsHidden = false
     /** Main-row tool button width; shrinks when many tools (up to 8) are pinned. */
     private var toolbarButtonDp = 44
@@ -1227,7 +1233,9 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun buildInto(view: LinearLayout) {
         // Index 0: above a preserved autofill row, if any.
-        view.addView(buildToolbar(), 0)
+        val toolbar = buildToolbar()
+        toolbarView = toolbar
+        view.addView(toolbar, 0)
         if (prefs.floatingMode) view.addView(buildFloatingHandle(), 0)
         if (inlineSuggestions.isNotEmpty() &&
             Build.VERSION.SDK_INT >= 30) {
@@ -1440,6 +1448,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun buildToolbar(): View {
         val container = LinearLayout(this).apply {
+            tag = toolbarTag
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1893,8 +1902,22 @@ class LinkaKeyboardService : InputMethodService() {
     private fun refreshToolbar() {
         val view = root ?: return
         if (view.childCount == 0) return
-        view.removeViewAt(0)
-        view.addView(buildToolbar(), 0)
+        // Remove the tracked toolbar wherever it sits (index 1 in
+        // floating mode, under the drag handle; 0 docked), plus any
+        // stale tagged copy, so exactly one toolbar can exist and
+        // show/hide (⋯) is idempotent however often it is tapped.
+        var index = toolbarView?.let { view.indexOfChild(it) } ?: -1
+        for (i in view.childCount - 1 downTo 0) {
+            val child = view.getChildAt(i)
+            if (child === toolbarView || child.tag == toolbarTag) {
+                if (index < 0) index = i
+                view.removeViewAt(i)
+            }
+        }
+        if (index < 0) index = if (prefs.floatingMode) 1 else 0
+        val toolbar = buildToolbar()
+        toolbarView = toolbar
+        view.addView(toolbar, index.coerceIn(0, view.childCount))
         updateSuggestions()
     }
 

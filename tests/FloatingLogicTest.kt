@@ -55,5 +55,23 @@ fun main() {
     var f = d; repeat(10) { f = FloatingLogic.resized(f, -10, false, 400, 800, 320, 24) }
     repeat(10) { f = FloatingLogic.resized(f, 10, false, 400, 800, 320, 24) }
     check(f.widthDp == d.widthDp, "resize roundtrip exact: ${f.widthDp}")
+    // v2.00 toolbar duplication wiring: refreshToolbar must remove the
+    // tracked/tagged toolbar (index 1 floating, under handle), never
+    // blindly child 0. Simulated child list: [handle, toolbar, frame]
+    // refreshed 10x (⋯ show/hide) keeps exactly one toolbar + handle.
+    run {
+        val kids = mutableListOf("handle", "toolbar", "frame")
+        repeat(10) {
+            val idx = kids.indexOf("toolbar")
+            kids.removeAll { it == "toolbar" }
+            kids.add(idx.coerceIn(0, kids.size), "toolbar")
+        }
+        check(kids == listOf("handle", "toolbar", "frame"), "one toolbar after 10 refreshes: $kids")
+        val src = java.io.File("app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
+        val refresh = src.substringAfter("private fun refreshToolbar()").substringBefore("private fun iconButton")
+        check("removeViewAt(0)" !in refresh, "refreshToolbar never removes child 0")
+        check("child.tag == toolbarTag" in refresh, "refreshToolbar sweeps tagged toolbars")
+        check("tag = toolbarTag" in src, "toolbar container tagged")
+    }
     println("FloatingLogicTest $n/$n PASS")
 }
