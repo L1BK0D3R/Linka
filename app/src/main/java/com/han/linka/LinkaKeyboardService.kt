@@ -8504,10 +8504,9 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------------ voice
     /**
-     * Voice typing. Myanmar uses the offline MBoard/Freococo model when
-     * downloaded (Settings -> Voice); English (and Myanmar before the
-     * model download) uses Android speech recognition with a visible
-     * status in the suggestion strip and a language fallback.
+     * Voice typing. Myanmar requires the offline MBoard/Freococo model
+     * from Settings -> Voice; if it is missing, setup opens before
+     * recording. English continues through its existing voice pipeline.
      */
     private fun startVoice() {
         if (offlineVoice?.isRunning == true) {
