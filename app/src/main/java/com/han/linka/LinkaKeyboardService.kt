@@ -6957,7 +6957,7 @@ class LinkaKeyboardService : InputMethodService() {
                 !modelReady ->
                     "Download NLLB-200 (about 658 MB) in Settings to unlock offline languages."
                 prefs.translateSource == TranslateLanguage.AUTO_CODE ->
-                    "NLLB-200 ready · Auto detects Burmese; choose a source for other languages."
+                    "Auto detects Burmese; other text defaults to English. Select a source for other languages."
                 else ->
                     "NLLB-200 ready · offline on this device."
             }
@@ -7583,8 +7583,15 @@ class LinkaKeyboardService : InputMethodService() {
         val targetCode = prefs.translateTarget
         val source = TranslateLanguages.byCode(sourceCode).promptName
         val target = TranslateLanguages.byCode(targetCode).promptName
-        val tokenizerTags = if (onlineMode) emptySet()
-            else NllbOfflineTranslationEngine.supportedLanguageTags(this)
+        val tokenizerTags = if (onlineMode) emptySet() else try {
+            NllbOfflineTranslationEngine.supportedLanguageTags(this)
+        } catch (e: Exception) {
+            translateResult = null
+            translateStatus = "Could not read the NLLB language list: " +
+                (e.message ?: e.javaClass.simpleName)
+            showPanel(Panel.TRANSLATE)
+            return
+        }
         val sourceTag = if (onlineMode) null
             else TranslationLogic.nllbTag(sourceCode, tokenizerTags)
         val targetTag = if (onlineMode) null
