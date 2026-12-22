@@ -26,6 +26,25 @@ val linkaKeystore: File = File(
 // to ~2.9 MB. COLRv1 rendering needs Android 13+; older versions fall
 // back to the system emoji font (see LinkaKeyboardService.emojiTypeface).
 // ---------------------------------------------------------------------------
+// Package the NDK's shared C++ runtime required by DJL's JNI tokenizer.
+// Native libraries are copied into generated jniLibs for every supported ABI.
+// ---------------------------------------------------------------------------
+val ndkVersionForCppRuntime = "27.2.12479018"
+val cppRuntimeJniLibsDir = layout.buildDirectory.dir("generated/jniLibs/cppRuntime")
+val copyCppRuntime by tasks.registering(Copy::class) {
+    val sdkDir = (System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME"))
+        ?.let(::File) ?: error("ANDROID_SDK_ROOT or ANDROID_HOME must be set to package libc++_shared.so")
+    val hostTag = when {
+        System.getProperty("os.name").lowercase().contains("mac") -> "darwin-x86_64"
+        System.getProperty("os.name").lowercase().contains("windows") -> "windows-x86_64"
+        else -> "linux-x86_64"
+    }
+    val ndkSysrootLibs = sdkDir.resolve("ndk/$ndkVersionForCppRuntime/toolchains/llvm/prebuilt/$hostTag/sysroot/usr/lib")
+    from(ndkSysrootLibs.resolve("aarch64-linux-android/libc++_shared.so")) { into("arm64-v8a") }
+    from(ndkSysrootLibs.resolve("x86_64-linux-android/libc++_shared.so")) { into("x86_64") }
+    into(cppRuntimeJniLibsDir)
+}
+
 val emojiAssetsDir: File = layout.buildDirectory.dir("generated/emojiAssets").get().asFile.apply {
     val fontFile = File(this, "fonts/NotoColorEmoji.ttf")
     fontFile.parentFile.mkdirs()
@@ -40,6 +59,7 @@ val emojiAssetsDir: File = layout.buildDirectory.dir("generated/emojiAssets").ge
 android {
     namespace = "com.han.linka"
     compileSdk = 34
+    ndkVersion = ndkVersionForCppRuntime
 
     defaultConfig {
         applicationId = "com.han.linka"
@@ -84,6 +104,13 @@ android {
     sourceSets {
         named("main") {
             assets.srcDir(emojiAssetsDir)
+            jniLibs.srcDir(cppRuntimeJniLibsDir)
+        }
+    }
+
+    packaging {
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
         }
     }
 
@@ -108,3 +135,6 @@ dependencies {
     // like Bitwarden render their suggestions in the keyboard strip.
     implementation("androidx.autofill:autofill:1.1.0")
 }
+
+// Ensure the shared C++ runtime is present before Android packages native libraries.
+tasks.named("preBuild").configure { dependsOn(copyCppRuntime) }
