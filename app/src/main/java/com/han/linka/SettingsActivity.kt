@@ -115,6 +115,8 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        // Remove the old SMaLL-100 model directory as part of the NLLB-only migration.
+        NllbModelManager.removeLegacySmallModel(this)
         currentPage = intent.getStringExtra("settings_page")
             ?.takeIf { target -> pages().any { it.label == target } }
         buildUi()
