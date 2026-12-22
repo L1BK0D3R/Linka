@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **2.03**
+- Package: `com.han.linka` · Current version: **2.04**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -137,9 +137,10 @@ GIF categories, paste previews.
 
 ### AI & translate (your Gemini key)
 
-- AI panel: Rewrite, Fix grammar, EN ⇄ မြန်မာ, Shorten, Summarize,
-  **26 tones** (incl. Gen Z slang, Flirty, Social post), and **Emoji ✨** suggestions for the typed/selected
-  text (offline keyword fallback without a key).
+- AI panel (v2.04): a **dark minimal compact action rail** with an
+  expandable tone picker; Rewrite, Fix grammar, EN ⇄ မြန်မာ, Shorten,
+  Summarize, **26 tones** (incl. Gen Z slang, Flirty, Social post),
+  and **Emoji ✨** suggestions (offline keyword fallback without a key).
 - Default model **`gemini-3.5-flash-lite`** (free tier; editable in
   Settings). The key is stored in private SharedPreferences — use a
   restricted key; it is never embedded in the APK.

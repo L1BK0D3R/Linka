@@ -338,6 +338,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var autofillCycleAtMs = 0L
     private var aiSourceText = ""
     private var aiHadSelection = false
+    private var aiToneExpanded = false
 
     // Screenshot / just-saved photo detection (v1.86): taking a
     // screenshot produces no clipboard clip and often no keyboard
@@ -7955,12 +7956,96 @@ class LinkaKeyboardService : InputMethodService() {
 
     // --------------------------------------------------------------------- AI
     private fun buildAiPanel(): View {
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("AI Assistant", Icon.SPARKLE, Icon.GEAR,
-            "Settings") { openSettings() })
+        // AI uses its own dark surface so the assistant stays consistent
+        // even when the user's keyboard theme is light.
+        val aiBg = Color.rgb(14, 17, 23)
+        val aiSurface = Color.rgb(22, 27, 36)
+        val aiSurfaceRaised = Color.rgb(29, 36, 47)
+        val aiBorder = Color.rgb(47, 57, 72)
+        val aiText = Color.rgb(238, 242, 248)
+        val aiMuted = Color.rgb(145, 157, 175)
+        val aiAccent = Color.rgb(145, 171, 255)
+        val aiAccentSurface = Color.rgb(38, 53, 83)
+        val aiAccentText = Color.rgb(220, 230, 255)
+
+        fun aiIconButton(icon: Icon, description: String, onClick: () -> Unit): View =
+            IconView(this, icon, aiText, 20f).apply {
+                contentDescription = description
+                background = rounded(aiSurfaceRaised, 14, aiBorder)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    .apply { setMargins(dp(3), 0, dp(3), 0) }
+                attachPressEffect(this)
+                setOnClickListener { feedback(); onClick() }
+            }
+
+        fun aiTextButton(label: String, primary: Boolean = false,
+                         onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            contentDescription = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(if (primary) Color.rgb(13, 18, 29) else aiText)
+            background = rounded(if (primary) aiAccent else aiSurfaceRaised, 13,
+                if (primary) aiAccent else aiBorder)
+            minHeight = dp(42)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+            isEnabled = !aiBusy
+            alpha = if (isEnabled) 1f else 0.55f
+            attachPressEffect(this)
+            setOnClickListener { feedback(); onClick() }
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(aiBg)
+        }
+
+        // Compact top bar: title, provider state, Settings and close.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.AI_HEADER_H_DP))
+            contentDescription = "AI Assistant panel header"
+        }
+        header.addView(IconView(this, Icon.SPARKLE, aiAccent, 23f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(36))
+        })
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                .apply { setMargins(dp(4), 0, dp(4), 0) }
+        }
+        heading.addView(TextView(this).apply {
+            text = "AI Assistant"
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(aiText)
+        })
+        heading.addView(TextView(this).apply {
+            text = if (prefs.geminiApiKey.isBlank())
+                "Emoji works offline · Gemini setup needed"
+            else "Rewrite · Translate · Improve"
+            textSize = 10.5f
+            setTextColor(aiMuted)
+        })
+        header.addView(heading)
+        header.addView(aiIconButton(Icon.GEAR, "AI Settings") { openSettings() })
+        header.addView(aiIconButton(Icon.CLOSE, "Back to keyboard") {
+            aiToneExpanded = false
+            showPanel(Panel.KEYBOARD)
+        })
+        container.addView(header)
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(dp(PanelMetrics.AI_CONTENT_PAD_DP), dp(2),
+                dp(PanelMetrics.AI_CONTENT_PAD_DP), dp(8))
         }
 
         val editor = currentInputConnection
@@ -7968,41 +8053,62 @@ class LinkaKeyboardService : InputMethodService() {
         val typedPreview = editor?.getTextBeforeCursor(180, 0)?.toString()
             ?.trim()?.takeLast(180).orEmpty()
         val previewText = selectedPreview.ifEmpty { typedPreview }
-        content.addView(TextView(this).apply {
-            text = if (selectedPreview.isNotEmpty()) "SELECTED TEXT"
-                else "CURRENT TEXT"
-            textSize = 10.5f
-            letterSpacing = 0.08f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(palette.mutedText)
-            setPadding(dp(9), dp(7), dp(9), dp(2))
-        })
-        content.addView(TextView(this).apply {
-            text = previewText.ifEmpty { "Select text or type a message to get started." }
-            textSize = 13f
-            maxLines = 4
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(if (previewText.isEmpty()) palette.mutedText else palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
-            setPadding(dp(11), dp(9), dp(11), dp(9))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(5), 0, dp(5), dp(5)) }
-        })
-        content.addView(TextView(this).apply {
-            text = "QUICK ACTIONS"
-            textSize = 10.5f
-            letterSpacing = 0.08f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(palette.mutedText)
-            setPadding(dp(9), dp(4), dp(9), dp(2))
-        })
 
-        // Text-labelled AI actions (Han: text version on the top row
-        // too, not icons). Two compact rows of three. No "Formal"
-        // button: Formal is already a tone chip below, so it was
-        // the same function twice (Han's screenshot, v1.97) —
-        // Summarize takes its place.
+        // Small context card instead of the old large preview block.
+        val contextCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(aiSurface, 14, aiBorder)
+            setPadding(dp(11), dp(8), dp(11), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(2), dp(3), dp(2), dp(7)) }
+        }
+        val contextHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        contextHeading.addView(TextView(this).apply {
+            text = if (selectedPreview.isNotEmpty()) "SELECTED TEXT" else "TEXT CONTEXT"
+            textSize = 10f
+            letterSpacing = 0.08f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(aiAccent)
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        contextHeading.addView(TextView(this).apply {
+            text = if (previewText.isEmpty()) "WAITING FOR TEXT"
+                else if (selectedPreview.isNotEmpty()) "SELECTION" else "BEFORE CURSOR"
+            textSize = 9f
+            letterSpacing = 0.04f
+            setTextColor(aiMuted)
+        })
+        contextCard.addView(contextHeading)
+        contextCard.addView(TextView(this).apply {
+            text = previewText.ifEmpty {
+                "Select text or place the cursor after a message in the app."
+            }
+            textSize = 13f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(if (previewText.isEmpty()) aiMuted else aiText)
+            setPadding(0, dp(5), 0, 0)
+            isFocusable = false
+            isClickable = false
+            isLongClickable = false
+            setTextIsSelectable(false)
+        })
+        content.addView(contextCard)
+
+        // Horizontal action rail: one compact row, no bulky 2x3 grid.
+        content.addView(TextView(this).apply {
+            text = "TOOLS"
+            textSize = 10f
+            letterSpacing = 0.1f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(aiMuted)
+            setPadding(dp(4), dp(2), dp(4), dp(4))
+        })
         val actions = listOf(
             "rewrite" to "Rewrite",
             "grammar" to "Fix grammar",
@@ -8011,123 +8117,185 @@ class LinkaKeyboardService : InputMethodService() {
             "summarize" to "Summarize",
             "emoji" to "Emoji ✨"
         )
-        for (chunk in actions.chunked(3)) {
-            val actionRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            for ((action, label) in chunk) {
-                actionRow.addView(TextView(this).apply {
-                    text = label
-                    contentDescription = label
-                    isSingleLine = true
-                    ellipsize = null
-                    textSize = PanelMetrics.AI_ACTION_SP
-                    gravity = Gravity.CENTER
-                    setTextColor(palette.onAccentContainer)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    background = rounded(palette.accentContainer,
-                        PanelMetrics.AI_ACTION_RADIUS_DP)
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, dp(PanelMetrics.AI_ACTION_H_DP), 1f)
-                        .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-                    isEnabled = !aiBusy
-                    alpha = if (isEnabled) 1f else 0.55f
-                    contentDescription = if (aiBusy) "$label unavailable while AI is working" else label
-                    attachPressEffect(this)
-                    setOnClickListener { feedback(); runAi(action) }
-                })
-            }
-            content.addView(actionRow)
+        val actionRail = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-
-        // Rewrite tone: one horizontally scrollable row of text-labelled
-        // chips (Han: keep text on tone buttons, not icons), so the many
-        // tones never crowd the panel. Selected chip is accent-filled.
-        content.addView(TextView(this).apply {
-            text = "Tone · ${AiClient.toneById(prefs.aiTone).label}"
-            textSize = 11f
-            setTextColor(palette.mutedText)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(8), dp(5), dp(8), dp(1))
-        })
-        val toneRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        var selectedChip: View? = null
-        for (tone in AiClient.tones) {
-            val selected = tone.id == prefs.aiTone
-            toneRow.addView(TextView(this).apply {
-                // Tone buttons always show their full text label.
-                text = tone.label
-                contentDescription = "Tone: ${tone.label}"
+        for ((action, label) in actions) {
+            actionRail.addView(TextView(this).apply {
+                text = label
+                contentDescription = label
                 isSingleLine = true
-                ellipsize = null
-                textSize = PanelMetrics.AI_TONE_CHIP_SP
+                textSize = PanelMetrics.AI_ACTION_SP
                 gravity = Gravity.CENTER
-                setPadding(dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0,
-                    dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0)
-                setTextColor(if (selected) palette.onAccent else palette.keyText)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                background = if (selected) rounded(palette.accent, 16)
-                    else rounded(palette.keyBackground, 16, palette.outline)
+                setTextColor(aiText)
+                background = rounded(aiSurfaceRaised,
+                    PanelMetrics.AI_ACTION_RADIUS_DP, aiBorder)
+                minWidth = dp(PanelMetrics.AI_ACTION_MIN_W_DP)
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    dp(PanelMetrics.AI_TONE_CHIP_H_DP)
-                ).apply { setMargins(dp(2), dp(2), dp(2), dp(3)) }
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(PanelMetrics.AI_ACTION_H_DP))
+                    .apply { setMargins(dp(3), 0, dp(3), 0) }
                 isEnabled = !aiBusy
-                alpha = if (isEnabled) 1f else 0.55f
+                alpha = if (isEnabled) 1f else 0.5f
                 attachPressEffect(this)
-                setOnClickListener {
-                    feedback()
-                    prefs.aiTone = tone.id
-                    showPanel(Panel.AI)
-                }
-                if (selected) selectedChip = this
+                setOnClickListener { feedback(); runAi(action) }
             })
         }
         content.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setPadding(dp(4), 0, dp(4), 0)
-            addView(toneRow)
-            // Keep the selected tone visible instead of always
-            // reopening scrolled back to Natural.
-            post {
-                selectedChip?.let { chip ->
-                    scrollTo(maxOf(0, chip.left - dp(12)), 0)
-                }
-            }
+            clipToPadding = false
+            setPadding(dp(1), 0, dp(1), dp(5))
+            addView(actionRail)
         })
 
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val statusText = when {
-            prefs.geminiApiKey.isBlank() ->
-                "Add your Gemini API key in Settings to use AI actions. " +
-                    "Select text (or just type) then tap an action above."
-            aiStatus.isNotEmpty() -> aiStatus
-            else -> "Select text (or just type), then tap an action above."
+        // Tone picker is collapsed by default; expand only when needed.
+        val selectedTone = AiClient.toneById(prefs.aiTone)
+        val toneHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(aiSurface, 12, aiBorder)
+            setPadding(dp(11), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.AI_TONE_HEADER_H_DP))
+                .apply { setMargins(dp(2), dp(2), dp(2), dp(5)) }
+            isEnabled = !aiBusy
+            alpha = if (isEnabled) 1f else 0.55f
+            attachPressEffect(this)
+            setOnClickListener {
+                if (!aiBusy) {
+                    feedback()
+                    aiToneExpanded = !aiToneExpanded
+                    showPanel(Panel.AI)
+                }
+            }
         }
-        body.addView(TextView(this).apply {
+        toneHeader.addView(TextView(this).apply {
+            text = "Tone"
+            textSize = 12f
+            setTextColor(aiMuted)
+        })
+        toneHeader.addView(TextView(this).apply {
+            text = selectedTone.label
+            textSize = 12.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(aiAccent)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                .apply { setMargins(dp(8), 0, dp(8), 0) }
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        toneHeader.addView(TextView(this).apply {
+            text = if (aiToneExpanded) "−" else "+"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(aiAccent)
+            contentDescription = if (aiToneExpanded)
+                "Collapse tone choices" else "Expand tone choices"
+        })
+        content.addView(toneHeader)
+
+        if (aiToneExpanded) {
+            val toneRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            var selectedChip: View? = null
+            for (tone in AiClient.tones) {
+                val selected = tone.id == prefs.aiTone
+                toneRow.addView(TextView(this).apply {
+                    text = tone.label
+                    contentDescription = "Tone: ${tone.label}"
+                    isSingleLine = true
+                    textSize = PanelMetrics.AI_TONE_CHIP_SP
+                    gravity = Gravity.CENTER
+                    setPadding(dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0,
+                        dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0)
+                    setTextColor(if (selected) Color.rgb(13, 18, 29) else aiText)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    background = rounded(if (selected) aiAccent else aiSurfaceRaised,
+                        PanelMetrics.AI_TONE_CHIP_RADIUS_DP,
+                        if (selected) aiAccent else aiBorder)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(PanelMetrics.AI_TONE_CHIP_H_DP))
+                        .apply { setMargins(dp(2), dp(2), dp(2), dp(4)) }
+                    isEnabled = !aiBusy
+                    alpha = if (isEnabled) 1f else 0.5f
+                    attachPressEffect(this)
+                    setOnClickListener {
+                        feedback()
+                        prefs.aiTone = tone.id
+                        aiToneExpanded = false
+                        showPanel(Panel.AI)
+                    }
+                    if (selected) selectedChip = this
+                })
+            }
+            content.addView(HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                setPadding(dp(2), 0, dp(2), 0)
+                addView(toneRow)
+                post {
+                    selectedChip?.let { chip ->
+                        scrollTo(maxOf(0, chip.left - dp(12)), 0)
+                    }
+                }
+            })
+        }
+
+        val statusText = when {
+            aiStatus.isNotEmpty() -> aiStatus
+            prefs.geminiApiKey.isBlank() ->
+                "Gemini key needed for writing tools. Emoji suggestions work offline."
+            else -> "Select text, then choose a tool above."
+        }
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(if (aiBusy) aiAccentSurface else aiSurface,
+                PanelMetrics.AI_STATUS_RADIUS_DP,
+                if (aiBusy) aiAccentSurface else aiBorder)
+            setPadding(dp(11), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(2), dp(3), dp(2), dp(5)) }
+        }
+        statusCard.addView(TextView(this).apply {
             text = statusText
             textSize = PanelMetrics.AI_STATUS_SP
-            setTextColor(if (aiBusy) palette.onAccentContainer else palette.mutedText)
-            background = if (aiBusy) rounded(palette.accentContainer, 10)
-                else rounded(palette.keyBackground, 10, palette.outline)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(5), dp(3), dp(5), dp(5)) }
+            setTextColor(if (aiBusy) aiAccentText else aiMuted)
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        if (prefs.geminiApiKey.isBlank()) {
+            statusCard.addView(TextView(this).apply {
+                text = "SET UP"
+                textSize = 10f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(aiAccent)
+                background = rounded(aiAccentSurface, 10)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                attachPressEffect(this)
+                setOnClickListener { feedback(); openSettings() }
+            })
+        }
+        content.addView(statusCard)
+
         if (aiEmojis.isNotEmpty()) {
-            val emojiRow = LinearLayout(this).apply {
+            val emojiRail = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
             for (emoji in aiEmojis) {
-                emojiRow.addView(TextView(this).apply {
+                emojiRail.addView(TextView(this).apply {
                     text = emoji
-                    textSize = 24f
+                    textSize = 23f
+                    typeface = emojiTypeface() ?: Typeface.DEFAULT
                     gravity = Gravity.CENTER
-                    background = rounded(palette.keyBackground, 12, palette.outline)
+                    background = rounded(aiSurfaceRaised, 12, aiBorder)
                     layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
-                        .apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
+                        .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
                     attachPressEffect(this)
                     setOnClickListener {
                         feedback()
@@ -8136,58 +8304,63 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                 })
             }
-            body.addView(HorizontalScrollView(this).apply {
+            content.addView(HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
-                addView(emojiRow)
+                addView(emojiRail)
             })
-            body.addView(iconActionButton(Icon.INSERT, "Insert all emoji",
-                primary = true) {
+            val insertAll = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            insertAll.addView(aiTextButton("Insert all emoji", primary = true) {
                 commit(aiEmojis.joinToString(" "))
                 aiEmojis.forEach { emojiRecents.add(it) }
             })
+            content.addView(insertAll)
         }
+
         aiResult?.let { result ->
-            body.addView(TextView(this).apply {
-                text = "AI RESULT"
-                textSize = 10.5f
-                letterSpacing = 0.08f
+            content.addView(TextView(this).apply {
+                text = "RESULT"
+                textSize = 10f
+                letterSpacing = 0.1f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.mutedText)
-                setPadding(dp(8), dp(5), dp(8), dp(2))
+                setTextColor(aiAccent)
+                setPadding(dp(4), dp(8), dp(4), dp(3))
             })
-            body.addView(TextView(this).apply {
+            content.addView(TextView(this).apply {
                 text = result
-                textSize = 15f
+                textSize = 14.5f
                 setLineSpacing(dp(2).toFloat(), 1f)
-                setTextColor(palette.keyText)
-                background = rounded(palette.keyBackground, 12, palette.outline)
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setTextColor(aiText)
+                background = rounded(aiSurface, 14, aiBorder)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(dp(2), dp(2), dp(2), dp(5)) }
             })
-            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            buttons.addView(iconActionButton(Icon.INSERT, "Insert result",
-                primary = true) {
+            val resultActions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            resultActions.addView(aiTextButton("Insert", primary = true) {
                 commit(result)
                 aiResult = null
+                aiToneExpanded = false
                 showPanel(Panel.KEYBOARD)
             })
-            buttons.addView(iconActionButton(Icon.REPLACE, "Replace original") {
+            resultActions.addView(aiTextButton("Replace") {
                 replaceWithAiResult(result)
             })
-            buttons.addView(iconActionButton(Icon.TRASH, "Discard result") {
+            resultActions.addView(aiTextButton("Discard") {
                 aiResult = null
                 aiStatus = ""
                 showPanel(Panel.AI)
             })
-            body.addView(buttons)
+            content.addView(resultActions)
         }
-        content.addView(body)
+
         container.addView(ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             isFillViewport = true
             isSmoothScrollingEnabled = true
             isVerticalScrollBarEnabled = false

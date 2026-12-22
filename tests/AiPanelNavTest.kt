@@ -77,52 +77,54 @@ fun main() {
     check("no decorFits=false anywhere (docked+floating fit)",
         !svc.contains("setDecorFitsSystemWindows(false)"))
 
-    // --- AI panel dedupe ---
+    // --- AI assistant redesign ---
     val panel = svc.substringAfter("private fun buildAiPanel()")
         .substringBefore("private fun runAi")
-    check("no Formal top action (tone chip covers it)",
-        !panel.contains("\"formal\" to \"Formal\""))
-    check("Summarize action present",
-        panel.contains("\"summarize\" to \"Summarize\""))
-    check("six actions, two rows of three",
-        panel.contains("actions.chunked(3)") &&
-            listOf("rewrite", "grammar", "translate",
-                   "shorten", "summarize", "emoji")
-                .all { panel.contains("\"$it\" to") })
-    check("Formal tone chip still exists",
-        ai.contains("Tone(\"formal\", \"Formal\""))
-    check("summarize prompt present, formal prompt gone",
-        ai.contains("\"summarize\" -> \"Summarize") &&
-            !ai.contains("\"formal\" ->"))
-    check("action labels stay text (Han)",
-        panel.contains("text = label") &&
-            panel.contains("text = tone.label"))
-
-    // --- AI panel compact metrics ---
+    check("dedicated dark assistant surface",
+        panel.contains("val aiBg = Color.rgb(14, 17, 23)") &&
+        panel.contains("setBackgroundColor(aiBg)"))
+    check("compact header with settings and close",
+        panel.contains("AI_HEADER_H_DP") &&
+        panel.contains("AI Settings") &&
+        panel.contains("Back to keyboard"))
+    check("single horizontal action rail",
+        panel.contains("actionRail") &&
+        panel.contains("HorizontalScrollView(this)") &&
+        !panel.contains("actions.chunked(3)"))
+    check("all six AI actions retained",
+        listOf("rewrite", "grammar", "translate", "shorten", "summarize", "emoji")
+            .all { panel.contains("\\"$it\\" to") })
+    check("context preview remains non-selectable",
+        panel.contains("setTextIsSelectable(false)") &&
+        panel.contains("SELECTED TEXT"))
+    check("tone picker collapsed and expandable",
+        panel.contains("aiToneExpanded") &&
+        panel.contains("Expand tone choices") &&
+        panel.contains("for (tone in AiClient.tones)"))
+    check("all tone chips remain text-labelled",
+        panel.contains("text = tone.label") &&
+        panel.contains("prefs.aiTone = tone.id"))
+    check("selected tone remains visible after expansion",
+        panel.contains("scrollTo(maxOf(0, chip.left - dp(12)), 0)"))
+    check("offline emoji fallback and result actions remain wired",
+        panel.contains("Insert all emoji") &&
+        panel.contains("runAi(action)") &&
+        panel.contains("replaceWithAiResult(result)") &&
+        panel.contains("Discard"))
+    check("AI status and Gemini setup remain available",
+        panel.contains("Gemini key needed") &&
+        panel.contains("openSettings()"))
     fun constInt(name: String): Int =
         Regex("$name = (\\d+)").find(metrics)
             ?.groupValues?.get(1)?.toInt() ?: -1
-    check("AI action height compact 36dp (was 40)",
-        constInt("AI_ACTION_H_DP") == 36)
-    check("AI tone chip height compact 32dp (was 36)",
-        constInt("AI_TONE_CHIP_H_DP") == 32)
-    check("AI action radius 10dp (was 12)",
-        constInt("AI_ACTION_RADIUS_DP") == 10)
-    check("panel uses action metric",
-        panel.contains("dp(PanelMetrics.AI_ACTION_H_DP)"))
-    check("panel uses chip metric",
-        panel.contains("dp(PanelMetrics.AI_TONE_CHIP_H_DP)"))
-    check("two action rows total 80dp (was 88)",
-        (constInt("AI_ACTION_H_DP") + 4) * 2 == 80)
-    check("tone label shortened",
-        panel.contains("\"Tone · \${AiClient.toneById(prefs.aiTone).label}\""))
-    check("selected tone chip scrolls into view",
-        panel.contains("selectedChip = this") &&
-            panel.contains("scrollTo(maxOf(0, chip.left - dp(12)), 0)"))
+    check("AI compact header metric", constInt("AI_HEADER_H_DP") == 52)
+    check("AI action rail touch height", constInt("AI_ACTION_H_DP") >= 38)
+    check("AI tone chips compact", constInt("AI_TONE_CHIP_H_DP") == 30)
+    check("AI tone header metric", constInt("AI_TONE_HEADER_H_DP") == 40)
 
     // --- Version / docs ---
-    check("versionName 2.03", gradle.contains("versionName = \"2.03\""))
-    check("README version 2.03", readme.contains("Current version: **2.03**"))
+    check("versionName 2.04", gradle.contains("versionName = \"2.04\""))
+    check("README version 2.04", readme.contains("Current version: **2.04**"))
     check("README no Formal action",
         !readme.contains("Translate / Formal / Shorten"))
     check("README seamless nav note",
