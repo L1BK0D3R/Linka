@@ -1815,7 +1815,7 @@ class SettingsActivity : Activity() {
         val store = RecentWords(this)
         val words = store.all()
         val builder = AlertDialog.Builder(this)
-            .setTitle("Learned words & personal dictionary")
+            .setTitle("Learned words (${words.size})")
             .setMessage(
                 if (words.isEmpty()) {
                     "No learned words yet. Add words you use often."
@@ -1874,10 +1874,20 @@ class SettingsActivity : Activity() {
                     toast("Enter one word (2–40 characters)")
                     return@setOnClickListener
                 }
-                RecentWords(this).learn(word)
+                val store = RecentWords(this@SettingsActivity)
+                store.learn(word)
+                val saved = store.all().any { it.equals(word, ignoreCase = true) }
+                if (!saved) {
+                    toast("Could not save this word. Please try again.")
+                    return@setOnClickListener
+                }
                 dialog.dismiss()
                 toast("Added \"$word\"")
-                showPersonalDictionaryDialog()
+                // Wait until the add dialog has fully closed before
+                // opening the refreshed list. Opening another AlertDialog
+                // inside the current dialog's click callback can leave the
+                // new list window behind the dismissing window on some devices.
+                edit.postDelayed({ showPersonalDictionaryDialog() }, 200)
             }
         }
         dialog.show()
