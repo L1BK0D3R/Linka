@@ -100,15 +100,12 @@ fun main() {
     check("remember unknown is null",
         PcToggleLogic.rememberReturn("fr") == null)
 
-    // 8. While a typed token is active, only the replacement Edit
-    //    slot (Hide/Unhide) and ⋯ stay visible. Every pinned tool,
-    //    including PC, is controlled by the toggle.
-    check("edit slot stays as Hide/Unhide",
-        PcToggleLogic.staysVisibleWhileTyping("edit"))
+    // 8. The overflow control stays fixed; all pinned tools are
+    //    controlled together by the separate left-side toggle.
     check("more stays available",
         PcToggleLogic.staysVisibleWhileTyping("more"))
-    for (id in listOf("clipboard", "ai", "voice", "settings", "pc", null)) {
-        check("${id ?: "null"} is controlled by Hide/Unhide",
+    for (id in listOf("edit", "clipboard", "ai", "voice", "settings", "pc", null)) {
+        check("${id ?: "null"} is not an exempt pinned tool",
             !PcToggleLogic.staysVisibleWhileTyping(id))
     }
 
@@ -138,14 +135,24 @@ fun main() {
         !service.contains("OverflowItem(Icon.MONITOR"))
     check("exactly one MONITOR toolbar entry",
         service.split("Icon.MONITOR").size - 1 == 1)
-    check("typing visibility uses staysVisibleWhileTyping",
-        service.contains("PcToggleLogic.staysVisibleWhileTyping"))
-    check("Edit slot rebuilds when typed-token state changes",
+    check("separate left-side toggle only exists while typing",
+        service.contains("if (typing) {") &&
+            service.contains("row.addView(visibilityToggle)") &&
+            service.contains("visibilityToggle.tag = \"toolbar_visibility\""))
+    check("Text Edit keeps its original pinned tool action",
+        service.contains("toolbarButton(tool.icon, tool.label, tool.panel,"))
+    check("pinned tools animate instead of rebuilding on toggle",
+        service.contains("animateToolbarToolsVisibility(toolbarToolsHidden)") &&
+            service.contains("refreshAfterClick = false") &&
+            service.contains(".translationX(-dp(10).toFloat())"))
+    check("typing transition adds/removes separate toggle",
         service.contains("if (toolbarTypingState != typing)") &&
             service.contains("toolbarTypingState = typing") &&
             service.contains("refreshToolbar()"))
     check("photo chip alone does not activate Hide/Unhide",
         !service.contains("val typing = isTypingToken() || pastePhotoChipActive()"))
+    check("pinned tools list excludes the fixed more button",
+        !service.contains("toolViews.add(more)"))
     // Catalog size: 13 tools now; unpinned + 4 mode buttons keeps
     // the ⋯ grid total identical to v1.90 (17 - pinned).
     // 13 catalog entries + the ToolbarTool data-class declaration.
