@@ -364,18 +364,8 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        // Normalize saved language choices for the NLLB English ↔ Burmese offline integration.
-        if (prefs.translateMode != "online") {
-            if (prefs.translateSource !in setOf("auto", "en", "my")) {
-                prefs.translateSource = "auto"
-            }
-            if (prefs.translateTarget !in setOf("en", "my")) {
-                prefs.translateTarget = "my"
-            }
-            if (prefs.translateSource == prefs.translateTarget) {
-                prefs.translateSource = "auto"
-            }
-        }
+        // Keep saved language choices. Offline availability is resolved from
+        // the downloaded NLLB tokenizer instead of hard-coding two languages.
         // User selected NLLB as the only offline translator; remove the legacy SMaLL-100 files.
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
         clipboardStore = ClipboardStore(this)
@@ -439,7 +429,7 @@ class LinkaKeyboardService : InputMethodService() {
                 translateCapture -> {
                     translateCapture = false
                     refreshToolbar()
-                    showPanel(Panel.TRANSLATE)
+                    showPanel(Panel.KEYBOARD)
                 }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
@@ -1786,17 +1776,16 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /**
-     * The capture editor is a compact, fixed-height section. Reserve
-     * the root padding and any visible autofill row, then give the
-     * remaining safe height to keyboard rows without changing normal layout.
+     * The unified Translate composer reserves its header, provider selector,
+     * language row and input editor above the keyboard.
      */
     private fun translateCaptureKeyboardHeightDp(): Int {
         val preferred = panelHeightDp()
         if (prefs.floatingMode) return preferred
         val autofillHeight = if (autofillRow?.parent === root &&
             autofillRow?.visibility == View.VISIBLE) 48 else 0
-        // The toolbar is hidden during capture; reserve the language row and editor.
-        val available = dockedSafeHeightDp() - 10 - autofillHeight - 178
+        // Reserve the unified Translate composer above the keyboard.
+        val available = dockedSafeHeightDp() - 10 - autofillHeight - 330
         val minimum = currentRows().size * 24
         return minOf(preferred, available.coerceAtLeast(minimum))
     }
@@ -1809,7 +1798,7 @@ class LinkaKeyboardService : InputMethodService() {
             panelHeightDp() + 46 + 40 + 156
         // Translate composer reserves a compact language row and editor above the keyboard.
         panel == Panel.TRANSLATE && translateCapture ->
-            translateCaptureKeyboardHeightDp() + 178
+            translateCaptureKeyboardHeightDp() + 330
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
@@ -3767,7 +3756,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Appends only within the translation limit and refreshes the live editor. */
     private fun appendTranslateInput(value: String) {
-        if (value.isEmpty()) return
+        if (value.isEmpty() || translateBusy) return
         val remaining = 2_000 - translateInput.length
         if (remaining <= 0) return
         translateInput += value.take(remaining)
@@ -6853,183 +6842,79 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
 
-        if (!translateCapture) {
-            container.addView(panelHeader("Translate", Icon.GLOBE, Icon.GEAR, "Translation settings") {
-                openSettings("Offline Translation")
-            })
+        // One composer replaces the former capture popup and separate
+        // Translate panel. Input, language selection and results stay here.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.HEADER_HEIGHT_DP))
+            setPadding(dp(8), 0, dp(6), 0)
         }
-
-        translateCapturePreview = null
-        translateCaptureCount = null
-        if (translateCapture) {
-            container.addView(buildTranslateLangBar())
-            val editor = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(112))
-                setPadding(dp(10), dp(3), dp(10), dp(3))
-            }
-            val editorHeader = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            editorHeader.addView(TextView(this).apply {
-                text = "TYPE TO TRANSLATE"
-                textSize = 10.5f
-                letterSpacing = 0.08f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.mutedText)
-                layoutParams = LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            val count = TextView(this).apply {
-                text = "${translateInput.length} / 2,000"
-                textSize = 10.5f
-                setTextColor(palette.mutedText)
-            }
-            translateCaptureCount = count
-            editorHeader.layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(14))
-            editorHeader.addView(count)
-            editor.addView(editorHeader)
-
-            val preview = TextView(this).apply {
-                text = translateInput.ifEmpty { "Type or paste text to translate…" }
-                textSize = 15f
-                setLineSpacing(0f, 1.15f)
-                setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
-                setPadding(dp(10), dp(9), dp(10), dp(9))
-                // This is a display-only composer preview, not an editable
-                // selectable TextView. Selection mode was stealing taps
-                // intended for the Paste/Translate action buttons.
-                isFocusable = false
-                isFocusableInTouchMode = false
-                isClickable = false
-                isLongClickable = false
-            }
-            translateCapturePreview = preview
-            editor.addView(ScrollView(this).apply {
-                isVerticalScrollBarEnabled = true
-                background = rounded(palette.keyBackground, 12, palette.outline)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
-                ).apply { setMargins(0, dp(4), 0, dp(4)) }
-                addView(preview)
-            })
-
-            val actions = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
-            }
-            actions.addView(smallButton("Paste") {
-                val clip = getSystemService(ClipboardManager::class.java)
-                    ?.primaryClip?.takeIf { it.itemCount > 0 }
-                val pasted = clip?.getItemAt(0)?.coerceToText(this@LinkaKeyboardService)
-                    ?.toString().orEmpty()
-                if (pasted.isNotBlank()) appendTranslateInput(pasted)
-                else Toast.makeText(this@LinkaKeyboardService,
-                    "Clipboard is empty.", Toast.LENGTH_SHORT).show()
-            })
-            actions.addView(smallButton("Translate") {
-                translateCapture = false
-                translateCapturePreview = null
-                translateCaptureCount = null
-                refreshToolbar()
-                runTranslate()
-            })
-            actions.addView(smallButton("Cancel") {
-                translateCapture = false
-                translateCapturePreview = null
-                translateCaptureCount = null
-                translateInput = ""
-                translateResult = null
-                translateStatus = ""
-                refreshToolbar()
-                showPanel(Panel.KEYBOARD)
-                updateSuggestionsSoon()
-            })
-            editor.addView(actions)
-            container.addView(editor)
-            container.addView(buildKeyboard(
-                heightDp = translateCaptureKeyboardHeightDp()))
-            return container
-        }
+        header.addView(IconView(this, Icon.GLOBE, palette.accent, 22f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(36))
+        })
+        header.addView(TextView(this).apply {
+            text = "Translate"
+            textSize = PanelMetrics.HEADER_TITLE_SP
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.keyText)
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(iconButton(Icon.GEAR, "Translation settings") {
+            openSettings("Offline Translation")
+        })
+        header.addView(iconButton(Icon.CLOSE, "Back to keyboard") {
+            translateCapture = false
+            translateCapturePreview = null
+            translateCaptureCount = null
+            refreshToolbar()
+            showPanel(Panel.KEYBOARD)
+        })
+        container.addView(header)
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(10))
+            setPadding(dp(8), dp(1), dp(8), dp(6))
         }
-
-        // The model is downloaded once; all translation after that is on-device.
         val modelReady = NllbModelManager.isInstalled(this)
         val onlineMode = prefs.translateMode == "online"
-        val modelNotice = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = rounded(
-                if (modelReady) palette.accentContainer else palette.keyBackground,
-                12, palette.outline)
-            setPadding(dp(11), dp(8), dp(11), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(2), dp(2), dp(2), dp(8)) }
-            addView(TextView(this@LinkaKeyboardService).apply {
-                text = when {
-                    onlineMode -> "●  ONLINE TRANSLATION SELECTED"
-                    modelReady -> "●  NLLB-200 READY"
-                    else -> "○  NLLB-200 NOT INSTALLED"
-                }
-                textSize = 11.5f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (modelReady) palette.onAccentContainer else palette.mutedText)
-                layoutParams = LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            if (!onlineMode && !modelReady) {
-                addView(TextView(this@LinkaKeyboardService).apply {
-                    text = "Download · 658 MB  ›"
-                    textSize = 12f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(palette.accent)
-                    setPadding(dp(6), dp(4), 0, dp(4))
-                    setOnClickListener {
-                        feedback()
-                        openSettings("Offline Translation")
-                    }
-                })
-            } else {
-                addView(TextView(this@LinkaKeyboardService).apply {
-                    text = if (onlineMode) "Internet required" else "On this device"
-                    textSize = 11f
-                    setTextColor(palette.onAccentContainer)
-                })
+        if (!onlineMode) {
+            val supported = offlineLanguageCodes()
+            if (prefs.translateSource != TranslateLanguage.AUTO_CODE &&
+                prefs.translateSource !in supported) {
+                prefs.translateSource = "en".takeIf { it in supported }
+                    ?: TranslateLanguage.AUTO_CODE
+            }
+            if (prefs.translateTarget !in supported) {
+                prefs.translateTarget = "my".takeIf { it in supported }
+                    ?: supported.firstOrNull { it != prefs.translateSource } ?: "en"
+            }
+            if (prefs.translateSource == prefs.translateTarget) {
+                prefs.translateSource = TranslateLanguage.AUTO_CODE
             }
         }
-        body.addView(modelNotice)
 
-        // Provider selector. The choice is remembered between sessions.
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(1), dp(2), dp(1))
+            setPadding(dp(2), 0, dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
-            ).apply { setMargins(dp(2), 0, dp(2), dp(2)) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38))
         }
         fun modeOption(label: String, mode: String): TextView =
             TextView(this).apply {
                 text = label
-                textSize = 12.5f
+                textSize = 12f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 gravity = Gravity.CENTER
                 setTextColor(if (prefs.translateMode == mode)
                     palette.onAccentContainer else palette.mutedText)
                 background = rounded(
                     if (prefs.translateMode == mode) palette.accentContainer
-                    else palette.keyBackground, 11, palette.outline)
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    else palette.keyBackground, 10, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
                     marginEnd = dp(4)
                 }
                 attachPressEffect(this)
@@ -7038,12 +6923,16 @@ class LinkaKeyboardService : InputMethodService() {
                         feedback()
                         prefs.translateMode = mode
                         if (mode == "offline") {
+                            val supported = offlineLanguageCodes()
                             if (prefs.translateSource != TranslateLanguage.AUTO_CODE &&
-                                !TranslationLogic.supports(prefs.translateSource)) {
-                                prefs.translateSource = TranslateLanguage.AUTO_CODE
+                                prefs.translateSource !in supported) {
+                                prefs.translateSource = "en".takeIf { it in supported }
+                                    ?: TranslateLanguage.AUTO_CODE
                             }
-                            if (!TranslationLogic.supports(prefs.translateTarget)) {
-                                prefs.translateTarget = "my"
+                            if (prefs.translateTarget !in supported) {
+                                prefs.translateTarget = "my".takeIf { it in supported }
+                                    ?: supported.firstOrNull { it != prefs.translateSource }
+                                    ?: "en"
                             }
                             if (prefs.translateSource == prefs.translateTarget) {
                                 prefs.translateSource = TranslateLanguage.AUTO_CODE
@@ -7058,80 +6947,100 @@ class LinkaKeyboardService : InputMethodService() {
         modeRow.addView(modeOption("Offline · NLLB", "offline"))
         modeRow.addView(modeOption("Online · Gemini", "online"))
         body.addView(modeRow)
-        if (onlineMode) {
-            body.addView(TextView(this).apply {
-                text = if (prefs.geminiApiKey.isBlank()) {
-                    "Online uses your Gemini API key. Add it in Settings → AI (Gemini) before translating."
-                } else {
-                    "Powered by Google Gemini. Your text is sent to Google for translation; Internet and a Gemini API key are required."
-                }
-                textSize = 10.5f
-                setTextColor(palette.mutedText)
-                setPadding(dp(5), 0, dp(5), dp(5))
-            })
-        }
 
-        // Source and target language cards, with a dedicated swap control.
+        body.addView(TextView(this).apply {
+            text = when {
+                onlineMode && prefs.geminiApiKey.isBlank() ->
+                    "Add a Gemini API key in Settings to translate online."
+                onlineMode ->
+                    "Online · text is sent to Google Gemini; Internet required."
+                !modelReady ->
+                    "Download NLLB-200 (about 658 MB) in Settings to unlock offline languages."
+                prefs.translateSource == TranslateLanguage.AUTO_CODE ->
+                    "NLLB-200 ready · Auto detects Burmese; choose a source for other languages."
+                else ->
+                    "NLLB-200 ready · offline on this device."
+            }
+            textSize = 10.5f
+            setTextColor(palette.mutedText)
+            setPadding(dp(5), 0, dp(5), dp(3))
+            if (!onlineMode && !modelReady) {
+                setOnClickListener { openSettings("Offline Translation") }
+            }
+        })
+
         body.addView(buildTranslateLangBar())
 
-        // Input area. Tapping the text opens Linka's own keyboard in capture mode.
-        val inputCard = LinearLayout(this).apply {
+        translateCapturePreview = null
+        translateCaptureCount = null
+        val editor = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(palette.keyBackground, 14, palette.outline)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(2), dp(5), dp(2), dp(4)) }
-            attachPressEffect(this)
-            setOnClickListener {
-                if (!translateBusy) {
-                    feedback()
-                    translateCapture = true
-                    refreshToolbar()
-                    showPanel(Panel.TRANSLATE)
-                    updateSuggestionsSoon()
-                }
-            }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(112))
+            setPadding(dp(8), dp(2), dp(8), dp(2))
         }
-        inputCard.addView(LinearLayout(this).apply {
+        val editorHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(this@LinkaKeyboardService).apply {
-                text = "TEXT TO TRANSLATE"
-                textSize = 10.5f
-                letterSpacing = 0.08f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.mutedText)
-                layoutParams = LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(TextView(this@LinkaKeyboardService).apply {
-                text = "${translateInput.length} / 2,000"
-                textSize = 10.5f
-                setTextColor(palette.mutedText)
-            })
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(16))
+        }
+        editorHeader.addView(TextView(this).apply {
+            text = "TEXT TO TRANSLATE"
+            textSize = 10.5f
+            letterSpacing = 0.07f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.mutedText)
+            layoutParams = LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        inputCard.addView(TextView(this).apply {
-            text = translateInput.ifEmpty { "Tap to type or use selected text…" }
-            contentDescription = if (translateInput.isEmpty())
-                "Translation input. Tap to type." else "Translation input: $translateInput"
-            textSize = 15f
-            setLineSpacing(0f, 1.15f)
-            setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
-            minHeight = dp(58)
-            gravity = Gravity.TOP
-            setPadding(0, dp(9), 0, dp(5))
-            maxLines = 4
-            ellipsize = TextUtils.TruncateAt.END
-        })
-        body.addView(inputCard)
+        val count = TextView(this).apply {
+            text = "${translateInput.length} / 2,000"
+            textSize = 10.5f
+            setTextColor(palette.mutedText)
+        }
+        translateCaptureCount = count
+        editorHeader.addView(count)
+        editor.addView(editorHeader)
 
-        val inputActions = LinearLayout(this).apply {
+        val preview = TextView(this).apply {
+            text = translateInput.ifEmpty { "Type or paste text to translate…" }
+            textSize = 15f
+            setLineSpacing(0f, 1.12f)
+            setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            // Display-only preview: taps belong to the composer buttons.
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            isLongClickable = false
+        }
+        translateCapturePreview = preview
+        editor.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            background = rounded(palette.keyBackground, 11, palette.outline)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+            ).apply { setMargins(0, dp(3), 0, dp(3)) }
+            addView(preview)
+        })
+
+        val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(1), 0, dp(1), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34))
         }
-        inputActions.addView(smallButton("Use selected text") {
+        actions.addView(smallButton("Paste") {
+            val clip = getSystemService(ClipboardManager::class.java)
+                ?.primaryClip?.takeIf { it.itemCount > 0 }
+            val pasted = clip?.getItemAt(0)?.coerceToText(this@LinkaKeyboardService)
+                ?.toString().orEmpty()
+            if (pasted.isNotBlank()) appendTranslateInput(pasted)
+            else Toast.makeText(this@LinkaKeyboardService,
+                "Clipboard is empty.", Toast.LENGTH_SHORT).show()
+        })
+        actions.addView(smallButton("Selected") {
             if (!translateBusy) {
                 val selected = currentInputConnection
                     ?.getSelectedText(0)?.toString()?.trim().orEmpty()
@@ -7142,86 +7051,81 @@ class LinkaKeyboardService : InputMethodService() {
                     translateInput = selected.take(2_000)
                     translateResult = null
                     translateStatus = ""
-                    showPanel(Panel.TRANSLATE)
+                    onCaptureChanged()
                 }
             }
         })
         if (translateInput.isNotEmpty()) {
-            inputActions.addView(smallButton("Clear") {
+            actions.addView(smallButton("Clear") {
                 if (!translateBusy) {
                     translateInput = ""
                     translateResult = null
                     translateStatus = ""
-                    showPanel(Panel.TRANSLATE)
+                    onCaptureChanged()
                 }
             })
         }
-        body.addView(inputActions)
+        editor.addView(actions)
+        body.addView(editor)
 
-        // One clear primary action; disabled while inference is running.
         val translateButton = TextView(this).apply {
-            text = if (translateBusy) {
-                if (prefs.translateMode == "online") "Translating online…" else "Translating offline…"
-            } else "Translate"
-            textSize = 14.5f
+            text = when {
+                translateBusy && onlineMode -> "Translating online…"
+                translateBusy -> "Translating offline…"
+                else -> "Translate"
+            }
+            textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
             setTextColor(palette.onAccent)
-            background = rounded(palette.accent, 14)
-            minHeight = dp(46)
+            background = rounded(palette.accent, 13)
+            minHeight = dp(42)
             isEnabled = !translateBusy
             alpha = if (isEnabled) 1f else 0.65f
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
-            ).apply { setMargins(dp(2), dp(2), dp(2), dp(7)) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { setMargins(dp(2), dp(1), dp(2), dp(5)) }
             attachPressEffect(this)
-            setOnClickListener { feedback(); runTranslate() }
+            setOnClickListener {
+                feedback()
+                translateCapture = true
+                runTranslate()
+            }
         }
         body.addView(translateButton)
 
         if (translateStatus.isNotEmpty()) {
             body.addView(TextView(this).apply {
                 text = translateStatus
-                textSize = 12.5f
+                textSize = 11.5f
                 setTextColor(palette.mutedText)
-                setPadding(dp(4), dp(3), dp(4), dp(7))
+                setPadding(dp(4), dp(2), dp(4), dp(5))
             })
         }
 
         translateResult?.let { result ->
             val resultCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(palette.accentContainer, 14, palette.outline)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = rounded(palette.accentContainer, 13, palette.outline)
+                setPadding(dp(11), dp(8), dp(11), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(2), dp(3), dp(2), dp(5)) }
+                ).apply { setMargins(dp(2), dp(2), dp(2), dp(5)) }
             }
-            resultCard.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(this@LinkaKeyboardService).apply {
-                    text = "TRANSLATION"
-                    textSize = 10.5f
-                    letterSpacing = 0.08f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(palette.onAccentContainer)
-                    layoutParams = LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                addView(TextView(this@LinkaKeyboardService).apply {
-                    text = if (prefs.translateMode == "online") "● ONLINE" else "● OFFLINE"
-                    textSize = 10f
-                    setTextColor(palette.onAccentContainer)
-                })
+            resultCard.addView(TextView(this).apply {
+                text = "TRANSLATION  ·  ${if (onlineMode) "ONLINE" else "NLLB-200 OFFLINE"}"
+                textSize = 10f
+                letterSpacing = 0.06f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.onAccentContainer)
             })
             resultCard.addView(TextView(this).apply {
                 text = result
                 contentDescription = "Translation result: $result"
-                textSize = 16f
-                setLineSpacing(0f, 1.18f)
+                textSize = 15f
+                setLineSpacing(0f, 1.15f)
                 setTextColor(palette.keyText)
-                setPadding(0, dp(9), 0, dp(10))
+                setPadding(0, dp(7), 0, dp(8))
                 setTextIsSelectable(true)
             })
             val resultActions = LinearLayout(this).apply {
@@ -7229,14 +7133,17 @@ class LinkaKeyboardService : InputMethodService() {
                 gravity = Gravity.START
             }
             resultActions.addView(smallButton("Insert") {
+                translateCapture = false
                 commit(result)
+                translateInput = ""
                 translateResult = null
                 translateStatus = ""
+                refreshToolbar()
                 showPanel(Panel.KEYBOARD)
             })
             resultActions.addView(smallButton("Copy") {
-                val cm = getSystemService(ClipboardManager::class.java)
-                cm?.setPrimaryClip(ClipData.newPlainText("translation", result))
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("translation", result))
                 Toast.makeText(this@LinkaKeyboardService,
                     "Translation copied", Toast.LENGTH_SHORT).show()
             })
@@ -7251,6 +7158,8 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(body)
         })
+        container.addView(buildKeyboard(
+            heightDp = translateCaptureKeyboardHeightDp()))
         return container
     }
 
@@ -7457,6 +7366,17 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
+    private fun offlineLanguageCodes(): Set<String> {
+        if (!NllbModelManager.isInstalled(this)) return setOf("en", "my")
+        return try {
+            TranslationLogic.supportedLanguages(
+                NllbOfflineTranslationEngine.supportedLanguageTags(this)
+            ).map { it.code }.toSet().ifEmpty { setOf("en", "my") }
+        } catch (_: Exception) {
+            setOf("en", "my")
+        }
+    }
+
     /**
      * Ordered picker items for the current query. Searching: flat
      * matches, pinned first. Not searching: Detect (source only),
@@ -7466,8 +7386,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun langPickerItems(): List<TranslateLanguage> {
         val side = langPickerSide ?: return emptyList()
         val offline = prefs.translateMode != "online"
+        val offlineCodes = if (offline) offlineLanguageCodes() else emptySet()
         val allowed: (TranslateLanguage) -> Boolean = {
-            !offline || it.code == "en" || it.code == "my"
+            !offline || it.code in offlineCodes
         }
         if (langQuery.isNotBlank()) {
             val pinned = prefs.translatePinned.toSet()
@@ -7633,21 +7554,24 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
 
-        // NLLB offline is currently exposed for English ↔ Burmese.
-        // Gemini online retains the full language picker.
+        // Resolve the selected languages against the exact tokens in the
+        // installed NLLB tokenizer; never guess a model token from an ISO code.
         val sourceCode = if (prefs.translateSource == TranslateLanguage.AUTO_CODE) {
             TranslationLogic.detectSource(text)
         } else prefs.translateSource
         val targetCode = prefs.translateTarget
-        val source = if (onlineMode) TranslateLanguages.byCode(sourceCode).promptName
-            else TranslateLanguages.byCode(TranslationLogic.modelCode(sourceCode) ?: "").promptName
-        val target = if (onlineMode) TranslateLanguages.byCode(targetCode).promptName
-            else TranslateLanguages.byCode(TranslationLogic.modelCode(targetCode) ?: "").promptName
+        val source = TranslateLanguages.byCode(sourceCode).promptName
+        val target = TranslateLanguages.byCode(targetCode).promptName
+        val tokenizerTags = if (onlineMode) emptySet()
+            else NllbOfflineTranslationEngine.supportedLanguageTags(this)
+        val sourceTag = if (onlineMode) null
+            else TranslationLogic.nllbTag(sourceCode, tokenizerTags)
+        val targetTag = if (onlineMode) null
+            else TranslationLogic.nllbTag(targetCode, tokenizerTags)
 
-        if (!onlineMode &&
-            (!TranslationLogic.supports(sourceCode) || !TranslationLogic.supports(targetCode))) {
+        if (!onlineMode && (sourceTag == null || targetTag == null)) {
             translateResult = null
-            translateStatus = "This language is not supported by the offline model. Switch to Online · Gemini."
+            translateStatus = "This language is not included in the installed NLLB tokenizer. Choose another offline language."
             showPanel(Panel.TRANSLATE)
             return
         }
@@ -7668,8 +7592,7 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                 } else {
                     NllbOfflineTranslationEngine(this).use { engine ->
-                        engine.translate(text, TranslationLogic.modelCode(sourceCode)!!,
-                            TranslationLogic.modelCode(targetCode)!!)
+                        engine.translate(text, sourceTag!!, targetTag!!)
                     }
                 }
             } catch (e: Throwable) {
