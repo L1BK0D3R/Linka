@@ -4394,91 +4394,86 @@ class LinkaKeyboardService : InputMethodService() {
             if (ranked.isEmpty() && prefix.isNotEmpty()) listOf(prefix)
             else ranked
         if (effectiveSuggestions.isEmpty() && bar.childCount == 0) return
-        // Gboard strip: three fixed slots, best suggestion BOLD in the
-        // centre. When Space would autocorrect, the centre shows that
-        // correction, so what Space will do is never a surprise; tap
-        // any slot to insert it (SwiftKey-style accept).
+        // Scrollable candidate strip: show every ranked word (up to the
+        // dictionary's six candidates) instead of limiting the row to
+        // three fixed slots. The predicted correction stays first/bold;
+        // the exact-word emoji remains a separate final candidate.
         val correction = if (prefs.autoCorrect && detection.isPureLatin &&
             !fieldNoCorrect &&
             TypingTokenLogic.wordActionAllowed(beforeText)) {
             Dictionary.autoCorrect(prefix, recentWords.all())
         } else null
         val center = correction ?: effectiveSuggestions.firstOrNull()
-        val sides = effectiveSuggestions.filter { it != center }
-        // Emoji suggestion (exact known word only) takes the third
-        // slot; centre/side word completion is never displaced.
+        // Emoji suggestion (exact known word only) never displaces words.
         // Tapping it appends the emoji, keeping the typed word.
         val emojiSuggestion = if (prefs.emojiSuggestions &&
             verbatim == null && correction == null) {
             SmartSuggestionLogic.emojiFor(prefix)
         } else null
-        val slots = listOf(sides.getOrNull(0), center,
-            emojiSuggestion ?: sides.getOrNull(1))
-        // Soft wave (GboardSamsung idea): slots rise/fade in with a
-        // small stagger, but only when the strip content actually
-        // changed — re-rendering the same words every keystroke
-        // would flicker.
-        val signature = slots.joinToString("|") { it ?: "" } +
+        val wordCandidates = buildList {
+            if (correction != null) add(correction)
+            addAll(effectiveSuggestions.filterNot { it == correction })
+        }
+        val visibleSuggestions = wordCandidates +
+            listOfNotNull(emojiSuggestion)
+        // Soft wave: candidates rise/fade in with a small stagger, but
+        // only when the strip content actually changed.
+        val signature = visibleSuggestions.joinToString("|") +
             "#" + bar.childCount
         val waveIn = prefs.suggestionAnimation &&
             signature != lastSuggestionSignature
         lastSuggestionSignature = signature
-        for ((index, suggestion) in slots.withIndex()) {
+        for ((index, suggestion) in visibleSuggestions.withIndex()) {
             if (index > 0) bar.addView(View(this).apply {
                 setBackgroundColor(palette.specialKeyBackground)
                 layoutParams = LinearLayout.LayoutParams(dp(1), dp(20)).apply {
                     gravity = Gravity.CENTER_VERTICAL
                 }
             })
+            val isEmojiSuggestion = emojiSuggestion != null &&
+                suggestion == emojiSuggestion
             bar.addView(TextView(this).apply {
-                text = suggestion ?: ""
+                text = suggestion
                 textSize = prefs.suggestionTextSizeSp.toFloat() +
-                    if (index == 1) 0.5f else 0f
-                typeface = if (index == 1) {
+                    if (!isEmojiSuggestion && suggestion == center) 0.5f else 0f
+                typeface = if (!isEmojiSuggestion && suggestion == center) {
                     Typeface.create("sans-serif", Typeface.BOLD)
                 } else {
                     Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 }
                 setTextColor(
-                    if (index == 1) palette.keyText else palette.mutedText)
+                    if (!isEmojiSuggestion && suggestion == center)
+                        palette.keyText else palette.mutedText)
                 gravity = Gravity.CENTER
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(8), 0, dp(8), 0)
+                maxWidth = dp(168)
+                minWidth = dp(48)
+                setPadding(dp(12), 0, dp(12), 0)
                 layoutParams = LinearLayout.LayoutParams(
-                    if (toolbarToolsHidden) {
-                        // Suggestions own the strip except the kept
-                        // Edit + ⋯ buttons: three equal slots across
-                        // the remaining inner width (root 5+5 + row
-                        // 6+6 padding + 2 dividers + kept buttons),
-                        // so the strip neither overflows nor resizes.
-                        val kept = (if ("edit" in prefs.toolbarTools) 1 else 0) + 1
-                        (resources.displayMetrics.widthPixels - dp(24) -
-                            kept * dp(toolbarButtonDp + 2)) / 3
-                    } else dp(96), dp(toolbarStripHeightDp()))
-                if (suggestion != null) {
-                    attachPressEffect(this)
-                    setOnClickListener {
-                        feedback()
-                        if (index == 2 && suggestion == emojiSuggestion) {
-                            commit(suggestion)
-                            updateSuggestionsSoon()
-                        } else insertSuggestion(suggestion)
-                    }
-                    // MBoard: hold a learned suggestion to forget it.
-                    setOnLongClickListener {
-                        if (suggestion != emojiSuggestion &&
-                            recentWords.forget(suggestion)) {
-                            feedback()
-                            Toast.makeText(this@LinkaKeyboardService,
-                                "Forgot \"$suggestion\"",
-                                Toast.LENGTH_SHORT).show()
-                            updateSuggestions()
-                            true
-                        } else false
-                    }
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    dp(toolbarStripHeightDp()))
+                attachPressEffect(this)
+                setOnClickListener {
+                    feedback()
+                    if (isEmojiSuggestion) {
+                        commit(suggestion)
+                        updateSuggestionsSoon()
+                    } else insertSuggestion(suggestion)
                 }
-                if (waveIn && suggestion != null) {
+                // MBoard: hold a learned suggestion to forget it.
+                setOnLongClickListener {
+                    if (!isEmojiSuggestion &&
+                        recentWords.forget(suggestion)) {
+                        feedback()
+                        Toast.makeText(this@LinkaKeyboardService,
+                            "Forgot \"$suggestion\"",
+                            Toast.LENGTH_SHORT).show()
+                        updateSuggestions()
+                        true
+                    } else false
+                }
+                if (waveIn) {
                     alpha = 0f
                     translationY = dp(7).toFloat()
                     animate().alpha(1f).translationY(0f)
