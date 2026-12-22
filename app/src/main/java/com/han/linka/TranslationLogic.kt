@@ -5,10 +5,14 @@ import java.util.Locale
 /** Language routing for Linka's NLLB-200 offline translator. */
 object TranslationLogic {
     private val iso3Aliases = mapOf(
-        "ar" to "arb",
-        "fil" to "tgl",
-        "tl" to "tgl",
-        "no" to "nob"
+        "am" to "amh", "ar" to "arb", "as" to "asm", "az" to "azj",
+        "bo" to "bod", "dz" to "dzo", "fa" to "pes", "ff" to "fuv",
+        "fil" to "tgl", "gu" to "guj", "hy" to "hye", "ka" to "kat",
+        "km" to "khm", "kn" to "kan", "ks" to "kas", "ku" to "kmr",
+        "lo" to "lao", "ml" to "mal", "mn" to "khk", "ne" to "npi",
+        "no" to "nob", "or" to "ory", "pa" to "pan", "ps" to "pbt",
+        "sd" to "snd", "si" to "sin", "sw" to "swh", "ti" to "tir",
+        "tl" to "tgl", "ug" to "uig", "uz" to "uzn", "yi" to "ydd"
     )
 
     /**
@@ -24,21 +28,26 @@ object TranslationLogic {
             "zh-cn" -> "zho_Hans"
             "zh-tw" -> "zho_Hant"
             "pt-br" -> "por_Latn"
-            "ar" -> "arb_Arab"
-            "fil", "tl" -> "tgl_Latn"
-            "no", "nb" -> "nob_Latn"
-            "nn" -> "nno_Latn"
+            "yue" -> "yue_Hant"
             else -> null
         }
         if (exact != null) return exact.takeIf { it in availableTags }
 
         val language = normalized.substringBefore('-')
-        val iso3 = iso3Aliases[language] ?: runCatching {
-            Locale.forLanguageTag(language).isO3Language
-        }.getOrNull()?.takeIf { it.length == 3 } ?: return null
-
-        val candidates = availableTags.filter {
-            it.substringBefore('_').equals(iso3, ignoreCase = true)
+        val candidatesFor = { prefix: String ->
+            availableTags.filter {
+                it.substringBefore('_').equals(prefix, ignoreCase = true)
+            }
+        }
+        // NLLB-only languages can be represented directly by their ISO-639-3
+        // code (for example ace, bjn or min), even if Android has no ISO-639-1 alias.
+        val directCandidates = if (language.length == 3) candidatesFor(language)
+            else emptyList()
+        val candidates = if (directCandidates.isNotEmpty()) directCandidates else {
+            val iso3 = iso3Aliases[language] ?: runCatching {
+                Locale.forLanguageTag(language).isO3Language
+            }.getOrNull()?.takeIf { it.length == 3 } ?: return null
+            candidatesFor(iso3)
         }
         if (candidates.isEmpty()) return null
 
