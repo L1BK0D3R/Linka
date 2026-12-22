@@ -62,13 +62,12 @@ object PcToggleLogic {
         nextLanguage == "pc"
 
     /**
-     * Toolbar buttons that stay visible while typing (suggestions
-     * own the rest of the strip): Edit, ⋯, and PC when pinned —
-     * the toggle stays one tap away mid-word; unpinned it is
-     * reachable via ⋯, which itself stays visible.
+     * Toolbar controls that stay visible while a typed token is active:
+     * the Edit slot (now Hide/Unhide) and ⋯. All actual pinned tools,
+     * including PC, are hidden or restored together by that toggle.
      */
     fun staysVisibleWhileTyping(toolId: String?): Boolean =
-        toolId == "edit" || toolId == "more" || toolId == TOOL_ID
+        toolId == "edit" || toolId == "more"
 
     /**
      * Main toolbar row tool ids, in order: exactly the tools the
