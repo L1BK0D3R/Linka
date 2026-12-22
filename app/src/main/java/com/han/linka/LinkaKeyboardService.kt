@@ -1214,6 +1214,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (!incognito()) captureClipboard()
         scheduleClipboardRecheck()
         refresh()
+        // Show the English Shift state immediately when a new sentence
+        // starts, including the first word in an empty text field.
+        maybeAutoShift()
     }
 
     override fun onWindowShown() {
@@ -3564,12 +3567,14 @@ class LinkaKeyboardService : InputMethodService() {
      * tapping Shift) consumes it as usual.
      */
     private fun maybeAutoShift() {
-        if (!prefs.autoCapitalize || language != "en" ||
+        if (!prefs.autoCapitalize || language != "en" || fieldNoCorrect ||
             shift != Shift.OFF || captureActive()) return
         val before = currentInputConnection
             ?.getTextBeforeCursor(8, 0)?.toString() ?: return
-        if (Regex("[.!?]\\s$").containsMatchIn(before) ||
-            Regex("\n\\s*$").containsMatchIn(before)) {
+        val atSentenceStart = before.isEmpty() ||
+            Regex("[.!?]\\s$").containsMatchIn(before) ||
+            Regex("\\n\\s*$").containsMatchIn(before)
+        if (atSentenceStart) {
             shift = Shift.ONCE
             rebuildKeyboard()
         }
@@ -3954,8 +3959,8 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             }
         }
-        if (prefs.autoCapitalize && language == "en" && shift == Shift.OFF &&
-            text.length == 1 && text[0].isLowerCase()
+        if (prefs.autoCapitalize && language == "en" && !fieldNoCorrect &&
+            shift == Shift.OFF && text.length == 1 && text[0].isLowerCase()
         ) {
             val sentenceStart = before.isEmpty() ||
                 Regex("[.!?]\\s$").containsMatchIn(before) ||
