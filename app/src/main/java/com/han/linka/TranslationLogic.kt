@@ -69,8 +69,16 @@ object TranslationLogic {
 
     fun supportedLanguages(availableTags: Set<String>): List<TranslateLanguage> {
         val supported = LinkedHashMap<String, TranslateLanguage>()
-        TranslateLanguages.all.forEach { language ->
-            if (nllbTag(language.code, availableTags) != null) {
+        val representedTags = HashSet<String>()
+        // Prefer explicit region variants (zh-CN, zh-TW, pt-BR) over a
+        // generic entry when both resolve to the same tokenizer token.
+        val candidates = TranslateLanguages.all.sortedWith(
+            compareBy<TranslateLanguage> { if ('-' in it.code) 0 else 1 }
+                .thenBy { it.english.lowercase() }
+        )
+        candidates.forEach { language ->
+            val tag = nllbTag(language.code, availableTags)
+            if (tag != null && representedTags.add(tag)) {
                 supported[language.code] = language
             }
         }
