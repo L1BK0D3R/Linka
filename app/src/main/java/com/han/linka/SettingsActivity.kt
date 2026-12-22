@@ -1759,14 +1759,21 @@ class SettingsActivity : Activity() {
                     Thread {
                         val result = try {
                             val started = System.nanoTime()
-                            val translated = NllbOfflineTranslationEngine(
+                            NllbOfflineTranslationEngine(
                                 this@SettingsActivity
-                            ).use {
-                                it.translate("Hello, how are you?", "en", "my")
+                            ).use { engine ->
+                                val englishToMyanmar = engine.translate(
+                                    "Hello, how are you?", "en", "my"
+                                )
+                                val myanmarToEnglish = engine.translate(
+                                    "မင်္ဂလာပါ။ နေကောင်းလား။", "my", "en"
+                                )
+                                val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+                                "NLLB smoke test (" + elapsedMs +
+                                    " ms, including model load)\n\nEN → MY:\n" +
+                                    englishToMyanmar + "\n\nMY → EN:\n" +
+                                    myanmarToEnglish
                             }
-                            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-                            "NLLB result (" + elapsedMs + " ms, including model load):\n" +
-                                translated
                         } catch (e: Throwable) {
                             "NLLB test failed: " +
                                 (e.message ?: e.javaClass.simpleName)
