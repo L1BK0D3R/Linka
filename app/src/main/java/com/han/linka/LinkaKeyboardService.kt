@@ -173,10 +173,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastTapOutput = ""
     private var lastTapAt = 0L
     private var suggestionBar: LinearLayout? = null
-    // Main-row tool buttons + ⋯. While a typed token is active, pinned
-    // tools yield to suggestions; the Edit slot becomes the visibility
-    // toggle. Keep view refs so unchanged typing states only update
-    // visibility in place; state transitions rebuild the toolbar.
+    // Only the user-pinned tool buttons. The separate Hide/Unhide
+    // control and ⋯ button are fixed controls outside this list.
     private var toolbarToolViews: List<View> = emptyList()
     // The ONE toolbar container currently in root (v2.00). Floating
     // mode puts the drag handle at root index 0 and the toolbar at 1,
@@ -1956,30 +1954,38 @@ class LinkaKeyboardService : InputMethodService() {
         val screenDp = resources.displayMetrics.widthPixels /
             resources.displayMetrics.density
         // Exact fit: root padding (5+5) + row padding (6+6) = 22dp,
-        // each button also carries 1+1dp margins. The old formula
-        // ignored the padding, so with 8 pinned tools the row
-        // overflowed its inner width and the strip resized/clipped.
-        toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 24,
-            ((screenDp - 22) / (pinnedCount + 1)).toInt() - 2).coerceAtLeast(28)
-        val toolViews = mutableListOf<View>()
+        // each button also carries 1+1dp margins. While typing, the
+        // extra left-side visibility control gets its own button slot.
         val typing = isTypingToken()
+        val buttonSlots = pinnedCount + 1 + if (typing) 1 else 0
+        toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 24,
+            ((screenDp - 22) / buttonSlots.coerceAtLeast(1)).toInt() - 2)
+            .coerceAtLeast(28)
+        val toolViews = mutableListOf<View>()
+        if (typing) {
+            lateinit var visibilityToggle: View
+            visibilityToggle = toolbarButton(
+                if (toolbarUserUnhidden) Icon.CHEVRONS_LEFT else Icon.CHEVRONS_RIGHT,
+                if (toolbarUserUnhidden) "Hide pinned tools" else "Unhide pinned tools",
+                null, false,
+                onClick = {
+                    toolbarUserUnhidden = !toolbarUserUnhidden
+                    toolbarToolsHidden = !toolbarUserUnhidden
+                    animateToolbarToolsVisibility(toolbarToolsHidden)
+                    (visibilityToggle as? IconView)?.setIcon(
+                        if (toolbarUserUnhidden) Icon.CHEVRONS_RIGHT else Icon.CHEVRONS_LEFT,
+                        palette.keyText)
+                    visibilityToggle.contentDescription =
+                        if (toolbarUserUnhidden) "Unhide pinned tools" else "Hide pinned tools"
+                },
+                refreshAfterClick = false
+            )
+            visibilityToggle.tag = "toolbar_visibility"
+            row.addView(visibilityToggle)
+        }
         for (tool in toolbarCatalog().filter { it.id in mainRowIds }
             .sortedBy { mainRowIds.indexOf(it.id) }) {
-            val button = if (tool.id == "edit" && typing) {
-                toolbarButton(
-                    if (toolbarUserUnhidden) Icon.CHEVRON_UP else Icon.CHEVRON_DOWN,
-                    if (toolbarUserUnhidden) "Hide toolbar tools" else "Unhide toolbar tools",
-                    null, false,
-                    onClick = {
-                        // toolbarButton() performs the single canonical
-                        // refresh after this callback. Do not update the
-                        // row/suggestions here as well: that caused two
-                        // competing visibility passes on one tap.
-                        toolbarUserUnhidden = !toolbarUserUnhidden
-                        toolbarToolsHidden = !toolbarUserUnhidden
-                    }
-                )
-            } else toolbarButton(tool.icon, tool.label, tool.panel,
+            val button = toolbarButton(tool.icon, tool.label, tool.panel,
                 tool.isActive(panel), tool.action,
                 solidActive = tool.id == PcToggleLogic.TOOL_ID)
             button.tag = tool.id
@@ -2000,12 +2006,10 @@ class LinkaKeyboardService : InputMethodService() {
         row.addView(scroll)
         val more = moreButton()
         more.tag = "more"
-        toolViews.add(more)
         row.addView(more)
         toolbarToolViews = toolViews
-        // Keep the state in sync with the Edit-slot variant built above.
-        // updateSuggestions() can then detect transitions and rebuild the
-        // toolbar exactly once when typing starts or the token ends.
+        // Keep the state in sync with the separate left-side control
+        // built above; typing transitions rebuild only to add/remove it.
         toolbarTypingState = typing
         if (!typing) toolbarUserUnhidden = false
         toolbarToolsHidden = typing && !toolbarUserUnhidden
@@ -2291,7 +2295,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun toolbarButton(
         icon: Icon, desc: String, target: Panel?, active: Boolean,
-        onClick: (() -> Unit)? = null, solidActive: Boolean = false
+        onClick: (() -> Unit)? = null, solidActive: Boolean = false,
+        refreshAfterClick: Boolean = true
     ): View {
         // solidActive (PC on/off, v1.93): ON is a solid accent chip
         // so the switch state reads at a glance; OFF is plain.
@@ -2324,34 +2329,67 @@ class LinkaKeyboardService : InputMethodService() {
                 if (onClick != null) onClick()
                 else if (target == Panel.TRANSLATE) openTranslateComposer()
                 else if (target != null) togglePanel(target)
-                refreshToolbar()
+                if (refreshAfterClick) refreshToolbar()
+            }
+        }
+    }
+
+    /** Applies the initial pinned-tool state when the toolbar is built. */
+    private fun applyToolbarToolsVisibility() {
+        for (view in toolbarToolViews) {
+            view.visibility = if (toolbarToolsHidden) View.GONE else View.VISIBLE
+            view.alpha = 1f
+            view.translationX = 0f
+            view.scaleX = 1f
+        }
+    }
+
+    /**
+     * Animate pinned buttons in/out without rebuilding the row.
+     * A short stagger gives the row a smooth cascading motion while
+     * the suggestion strip and its fixed controls stay in place.
+     */
+    private fun animateToolbarToolsVisibility(hidden: Boolean) {
+        toolbarToolViews.forEachIndexed { index, view ->
+            view.animate().cancel()
+            if (hidden) {
+                if (view.visibility != View.VISIBLE) return@forEachIndexed
+                view.animate()
+                    .alpha(0f)
+                    .translationX(-dp(10).toFloat())
+                    .scaleX(0.88f)
+                    .setStartDelay(index * 18L)
+                    .setDuration(160)
+                    .withEndAction {
+                        view.visibility = View.GONE
+                        view.alpha = 1f
+                        view.translationX = 0f
+                        view.scaleX = 1f
+                    }
+                    .start()
+            } else {
+                if (view.visibility != View.VISIBLE) {
+                    view.visibility = View.VISIBLE
+                    view.alpha = 0f
+                    view.translationX = -dp(10).toFloat()
+                    view.scaleX = 0.88f
+                }
+                view.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .scaleX(1f)
+                    .setStartDelay(index * 18L)
+                    .setDuration(190)
+                    .start()
             }
         }
     }
 
     /**
-     * Shows/hides the main-row tool buttons (not the strip).
-     * While typing, Edit, PC and ⋯ stay visible (Han): with the
-     * cursor mid-word the text-editing panel and the PC on/off
-     * toggle must remain one tap away (a pinned PC button is not in
-     * ⋯ to fall back on), and ⋯ keeps overflow tools reachable.
-     * Suggestions shrink to the remaining strip width.
-     */
-    private fun applyToolbarToolsVisibility() {
-        for (view in toolbarToolViews) {
-            view.visibility = if (!toolbarToolsHidden ||
-                view.tag == "edit" ||
-                PcToggleLogic.staysVisibleWhileTyping(view.tag as? String)) {
-                View.VISIBLE
-            } else View.GONE
-        }
-    }
-
-    /**
-     * Gboard behaviour: while a token is being typed on the normal
-     * keyboard, toolbar buttons disappear and suggestions own the
-     * full strip; the moment the token ends (space, delete to
-     * empty, panel opened, login/PC field) the buttons come back.
+     * While a token is being typed, a separate left-side Hide/Unhide
+     * control appears. It hides/restores only the user-pinned buttons;
+     * Text Edit keeps its normal action and the ⋯ control stays fixed.
+     * When the token ends, the control disappears and pinned tools return.
      * Numbers count exactly like text (Han, v1.90): the old gate
      * used the letters-only currentWord(), so "123" / "၁၂၃" /
      * "abc123" never hid the tools. Decision logic (incl. every
@@ -2389,9 +2427,9 @@ class LinkaKeyboardService : InputMethodService() {
         // hide the tools the user pinned in Settings.
         val typing = isTypingToken()
         if (toolbarTypingState != typing) {
-            // The Edit view itself changes between Text Edit and
-            // Hide/Unhide, so visibility alone is not enough: rebuild
-            // once on both the start and end of a typed token.
+            // The separate left-side Hide/Unhide control is added or
+            // removed at the typing boundary; pinned tools then follow
+            // the default hidden/visible state for that new token.
             toolbarTypingState = typing
             if (!typing) toolbarUserUnhidden = false
             toolbarToolsHidden = typing && !toolbarUserUnhidden
@@ -2408,10 +2446,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (!typing) toolbarUserUnhidden = false
         toolbarToolsHidden = typing && !toolbarUserUnhidden
-        // Always apply, not only on state change: with 8 pinned
-        // tools a rebuild could leave fresh button views VISIBLE
-        // while the flag already said hidden, so they never hid.
-        applyToolbarToolsVisibility()
+        // Do not re-apply visibility on every suggestion update:
+        // that would cancel an in-flight hide/unhide animation.
     }
 
     /** Rebuilds just the toolbar row so active-panel highlighting updates. */
