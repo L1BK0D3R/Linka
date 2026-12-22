@@ -155,6 +155,7 @@ object NllbModelManager {
     }
 
     /** Remove the old SMaLL-100 private model directory after the model switch. */
+    @Synchronized
     fun removeLegacySmallModel(context: Context) {
         File(context.filesDir, "translation").deleteRecursively()
     }
