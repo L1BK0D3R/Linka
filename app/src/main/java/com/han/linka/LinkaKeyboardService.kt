@@ -8141,9 +8141,10 @@ class LinkaKeyboardService : InputMethodService() {
         })
         val actions = listOf(
             "rewrite" to "Rewrite",
+            "professional" to "Professional",
             "grammar" to "Fix grammar",
-            "translate" to "Translate",
             "shorten" to "Shorten",
+            "translate" to "Translate",
             "summarize" to "Summarize",
             "emoji" to "Emoji ✨"
         )
