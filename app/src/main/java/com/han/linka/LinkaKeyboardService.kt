@@ -6725,99 +6725,228 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildKeyboard())
             return container
         }
-        container.addView(panelHeader("Translate", Icon.GLOBE, Icon.GEAR, "Settings") {
-            openSettings()
+
+        container.addView(panelHeader("Translate", Icon.GLOBE, Icon.GEAR, "Translation settings") {
+            openSettings("Offline Translation")
         })
-        container.addView(buildTranslateLangBar())
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(TextView(this).apply {
-            text = translateInput.ifEmpty { "Tap here and type to translate…" }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(2), dp(8), dp(10))
+        }
+
+        // The model is downloaded once; all translation after that is on-device.
+        val modelReady = TranslationModelManager.isInstalled(this)
+        val modelNotice = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(
+                if (modelReady) palette.accentContainer else palette.keyBackground,
+                12, palette.outline)
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(2), dp(2), dp(2), dp(8)) }
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = if (modelReady) "●  OFFLINE MODEL READY"
+                    else "○  OFFLINE MODEL NOT INSTALLED"
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (modelReady) palette.onAccentContainer else palette.mutedText)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (!modelReady) {
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = "Download · 609 MB  ›"
+                    textSize = 12f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(palette.accent)
+                    setPadding(dp(6), dp(4), 0, dp(4))
+                    setOnClickListener {
+                        feedback()
+                        openSettings("Offline Translation")
+                    }
+                })
+            } else {
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = "No internet needed"
+                    textSize = 11f
+                    setTextColor(palette.onAccentContainer)
+                })
+            }
+        }
+        body.addView(modelNotice)
+
+        // Source and target language cards, with a dedicated swap control.
+        body.addView(buildTranslateLangBar())
+
+        // Input area. Tapping the text opens Linka's own keyboard in capture mode.
+        val inputCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(palette.keyBackground, 14, palette.outline)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(2), dp(5), dp(2), dp(4)) }
+            attachPressEffect(this)
+            setOnClickListener {
+                if (!translateBusy) {
+                    feedback()
+                    translateCapture = true
+                    showPanel(Panel.KEYBOARD)
+                    updateSuggestionsSoon()
+                }
+            }
+        }
+        inputCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = "TEXT TO TRANSLATE"
+                textSize = 10.5f
+                letterSpacing = 0.08f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.mutedText)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = "${translateInput.length} / 2,000"
+                textSize = 10.5f
+                setTextColor(palette.mutedText)
+            })
+        })
+        inputCard.addView(TextView(this).apply {
+            text = translateInput.ifEmpty { "Tap to type or use selected text…" }
             contentDescription = if (translateInput.isEmpty())
                 "Translation input. Tap to type." else "Translation input: $translateInput"
             textSize = 15f
-            setTextColor(
-                if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
-            attachPressEffect(this)
-            setOnClickListener {
-                feedback()
-                translateCapture = true
-                showPanel(Panel.KEYBOARD)
-                updateSuggestionsSoon()
-            }
+            setLineSpacing(0f, 1.15f)
+            setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
+            minHeight = dp(58)
+            gravity = Gravity.TOP
+            setPadding(0, dp(9), 0, dp(5))
+            maxLines = 4
+            ellipsize = TextUtils.TruncateAt.END
         })
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(iconActionButton(Icon.TEXT_FIELD,
-            "Use selected or typed text") {
-            val ic = currentInputConnection
-            val selected = ic?.getSelectedText(0)?.toString()
-            translateInput = (selected
-                ?: ic?.getTextBeforeCursor(1000, 0)?.toString() ?: "").trim()
-            showPanel(Panel.TRANSLATE)
-        })
-        buttons.addView(iconActionButton(Icon.TRANSLATE,
-            if (translateBusy) "Translating…" else "Translate",
-            primary = true) { runTranslate() }.apply {
-            isEnabled = !translateBusy
-            alpha = if (isEnabled) 1f else 0.55f
-        })
-        if (translateInput.isNotEmpty()) {
-            buttons.addView(iconActionButton(Icon.CLOSE, "Clear") {
-                translateInput = ""
+        body.addView(inputCard)
+
+        val inputActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(1), 0, dp(1), dp(4))
+        }
+        inputActions.addView(smallButton("Use selected text") {
+            if (!translateBusy) {
+                val ic = currentInputConnection
+                val selected = ic?.getSelectedText(0)?.toString()
+                val before = ic?.getTextBeforeCursor(2000, 0)?.toString() ?: ""
+                translateInput = (selected?.takeIf { it.isNotBlank() } ?: before).trim()
                 translateResult = null
                 translateStatus = ""
                 showPanel(Panel.TRANSLATE)
-            }.apply {
-                isEnabled = !translateBusy
-                alpha = if (isEnabled) 1f else 0.45f
+            }
+        })
+        if (translateInput.isNotEmpty()) {
+            inputActions.addView(smallButton("Clear") {
+                if (!translateBusy) {
+                    translateInput = ""
+                    translateResult = null
+                    translateStatus = ""
+                    showPanel(Panel.TRANSLATE)
+                }
             })
         }
-        body.addView(buttons)
+        body.addView(inputActions)
+
+        // One clear primary action; disabled while inference is running.
+        val translateButton = TextView(this).apply {
+            text = if (translateBusy) "Translating offline…" else "Translate"
+            textSize = 14.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setTextColor(palette.onAccent)
+            background = rounded(palette.accent, 14)
+            minHeight = dp(46)
+            isEnabled = !translateBusy
+            alpha = if (isEnabled) 1f else 0.65f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+            ).apply { setMargins(dp(2), dp(2), dp(2), dp(7)) }
+            attachPressEffect(this)
+            setOnClickListener { feedback(); runTranslate() }
+        }
+        body.addView(translateButton)
+
         if (translateStatus.isNotEmpty()) {
             body.addView(TextView(this).apply {
                 text = translateStatus
-                textSize = 13f
+                textSize = 12.5f
                 setTextColor(palette.mutedText)
-                setPadding(dp(10), dp(8), dp(10), dp(4))
+                setPadding(dp(4), dp(3), dp(4), dp(7))
             })
         }
+
         translateResult?.let { result ->
-            body.addView(TextView(this).apply {
+            val resultCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(palette.accentContainer, 14, palette.outline)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(2), dp(3), dp(2), dp(5)) }
+            }
+            resultCard.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = "TRANSLATION"
+                    textSize = 10.5f
+                    letterSpacing = 0.08f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(palette.onAccentContainer)
+                    layoutParams = LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = "● OFFLINE"
+                    textSize = 10f
+                    setTextColor(palette.onAccentContainer)
+                })
+            })
+            resultCard.addView(TextView(this).apply {
                 text = result
                 contentDescription = "Translation result: $result"
                 textSize = 16f
+                setLineSpacing(0f, 1.18f)
                 setTextColor(palette.keyText)
-                background = rounded(palette.accentContainer, 12, palette.outline)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+                setPadding(0, dp(9), 0, dp(10))
+                textIsSelectable = true
             })
-            val resultButtons = LinearLayout(this).apply {
+            val resultActions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.START
             }
-            resultButtons.addView(iconActionButton(Icon.INSERT,
-                "Insert translation", primary = true) {
+            resultActions.addView(smallButton("Insert") {
                 commit(result)
                 translateResult = null
+                translateStatus = ""
                 showPanel(Panel.KEYBOARD)
             })
-            resultButtons.addView(iconActionButton(Icon.COPY,
-                "Copy translation") {
+            resultActions.addView(smallButton("Copy") {
                 val cm = getSystemService(ClipboardManager::class.java)
                 cm?.setPrimaryClip(ClipData.newPlainText("translation", result))
                 Toast.makeText(this@LinkaKeyboardService,
-                    "Copied", Toast.LENGTH_SHORT).show()
+                    "Translation copied", Toast.LENGTH_SHORT).show()
             })
-            body.addView(resultButtons)
+            resultCard.addView(resultActions)
+            body.addView(resultCard)
         }
+
         container.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(body)
@@ -6825,49 +6954,72 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
-    /** [Source ▾] ⇄ [Target ▾] bar. */
+    /** Compact two-language selector with readable language names. */
     private fun buildTranslateLangBar(): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
-            setPadding(dp(6), dp(2), dp(6), dp(2))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66))
+            setPadding(dp(2), dp(2), dp(2), dp(2))
         }
-        fun pill(lang: TranslateLanguage, side: Int): TextView =
-            TextView(this).apply {
-                text = "${lang.native}  ▾"
-                textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                gravity = Gravity.CENTER
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(palette.onAccentContainer)
-                background = rounded(palette.accentContainer, 20)
-                setPadding(dp(10), 0, dp(10), 0)
-                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                contentDescription =
-                    if (side == 0) "Source language: ${lang.english}"
-                    else "Target language: ${lang.english}"
+        fun languageCard(lang: TranslateLanguage, side: Int): View =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(palette.accentContainer, 13)
+                setPadding(dp(10), dp(5), dp(7), dp(5))
+                layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f)
+                contentDescription = if (side == 0)
+                    "Choose source language: ${lang.english}"
+                else "Choose target language: ${lang.english}"
                 attachPressEffect(this)
-                setOnClickListener { feedback(); openLangPicker(side) }
+                setOnClickListener {
+                    if (!translateBusy) {
+                        feedback()
+                        openLangPicker(side)
+                    }
+                }
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = if (side == 0) "FROM" else "TO"
+                    textSize = 9.5f
+                    letterSpacing = 0.08f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(palette.onAccentContainer)
+                })
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = lang.native + "  ▾"
+                    textSize = 14f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(palette.onAccentContainer)
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, dp(2), 0, 0)
+                })
+                addView(TextView(this@LinkaKeyboardService).apply {
+                    text = lang.english
+                    textSize = 10f
+                    setTextColor(palette.onAccentContainer)
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                })
             }
-        row.addView(pill(translateSource(), 0).apply {
-            isEnabled = !translateBusy
-            alpha = if (isEnabled) 1f else 0.55f
-        })
-        row.addView(IconView(this, Icon.SWAP, palette.accent, 24f).apply {
-            contentDescription = "Swap languages"
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(44))
+
+        row.addView(languageCard(translateSource(), 0))
+        row.addView(IconView(this, Icon.SWAP, palette.accent, 23f).apply {
+            contentDescription = "Swap source and target languages"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(48))
             attachPressEffect(this)
             isEnabled = !translateBusy
-            alpha = if (isEnabled) 1f else 0.45f
-            setOnClickListener { feedback(); swapTranslateLanguages() }
+            alpha = if (isEnabled) 1f else 0.4f
+            setOnClickListener {
+                if (!translateBusy) {
+                    feedback()
+                    swapTranslateLanguages()
+                }
+            }
         })
-        row.addView(pill(translateTarget(), 1).apply {
-            isEnabled = !translateBusy
-            alpha = if (isEnabled) 1f else 0.55f
-        })
+        row.addView(languageCard(translateTarget(), 1))
         return row
     }
 
