@@ -10,15 +10,14 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.nio.LongBuffer
 import java.io.File
+import java.nio.LongBuffer
 
 /**
  * Experimental NLLB-200 distilled 600M INT8 mobile ONNX engine.
  *
- * This is deliberately independent from OfflineTranslationEngine (SMaLL-100).
- * The first benchmark build exposes only English <-> Burmese so that the
- * language-token convention can be validated before widening language support.
+ * This is deliberately independent from the removed SMaLL-100 engine.
+ * Language support is discovered from the language tokens in tokenizer.json.
  */
 class NllbOfflineTranslationEngine(
     context: android.content.Context
