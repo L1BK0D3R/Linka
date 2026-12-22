@@ -1967,13 +1967,14 @@ class LinkaKeyboardService : InputMethodService() {
                 toolbarButton(
                     if (toolbarUserUnhidden) Icon.CLOSE else Icon.MORE,
                     if (toolbarUserUnhidden) "Hide toolbar tools" else "Show toolbar tools",
-                    null, false
-                ) {
-                    toolbarUserUnhidden = !toolbarUserUnhidden
-                    toolbarToolsHidden = !toolbarUserUnhidden
-                    applyToolbarToolsVisibility()
-                    updateSuggestionsSoon()
-                }
+                    null, false,
+                    onClick = {
+                        toolbarUserUnhidden = !toolbarUserUnhidden
+                        toolbarToolsHidden = !toolbarUserUnhidden
+                        applyToolbarToolsVisibility()
+                        updateSuggestionsSoon()
+                    }
+                )
             } else toolbarButton(tool.icon, tool.label, tool.panel,
                 tool.isActive(panel), tool.action,
                 solidActive = tool.id == PcToggleLogic.TOOL_ID)
