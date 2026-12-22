@@ -255,9 +255,10 @@ class NllbOfflineTranslationEngine(
                 val keys = vocab.keys()
                 while (keys.hasNext()) {
                     val token = keys.next()
-                    if (token.endsWith("_Latn") || token.endsWith("_Mymr")) {
+                    val normalized = token.removePrefix("__").removeSuffix("__")
+                    if (normalized.endsWith("_Latn") || normalized.endsWith("_Mymr")) {
                         val id = vocab.optLong(token, -1L)
-                        if (id >= 0L) result[token] = id
+                        if (id >= 0L) result[normalized] = id
                     }
                 }
             }
@@ -268,9 +269,10 @@ class NllbOfflineTranslationEngine(
                     val item = addedTokens.optJSONObject(i) ?: continue
                     val token = item.optString("content")
                     val id = item.optLong("id", -1L)
+                    val normalized = token.removePrefix("__").removeSuffix("__")
                     if (id >= 0L &&
-                        (token.endsWith("_Latn") || token.endsWith("_Mymr"))) {
-                        result[token] = id
+                        (normalized.endsWith("_Latn") || normalized.endsWith("_Mymr"))) {
+                        result[normalized] = id
                     }
                 }
             }
