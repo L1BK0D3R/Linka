@@ -73,5 +73,12 @@ fun main() {
         "suggestion toggles persisted")
     check("Emoji suggestions" in settings &&
         "Next-word prediction" in settings, "suggestion toggles in settings")
+    check("Manage learned words" in settings &&
+        "showPersonalDictionaryDialog" in settings &&
+        "showAddPersonalWordDialog" in settings,
+        "personal dictionary can add and remove learned words")
+    check("RecentWords(this).learn(word)" in settings &&
+        "store.forget(selected)" in settings,
+        "personal dictionary uses the local learned-word store")
     println("SmartSuggestionTest: $n/$n PASS")
 }
