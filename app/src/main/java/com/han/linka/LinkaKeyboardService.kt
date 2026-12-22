@@ -7481,15 +7481,19 @@ class LinkaKeyboardService : InputMethodService() {
     // --------------------------------------------------------------------- AI
     private fun buildAiPanel(): View {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("AI Assistant", Icon.SPARKLE, Icon.GEAR,
+        content.addView(panelHeader("AI Assistant", Icon.SPARKLE, Icon.GEAR,
             "Settings") { openSettings() })
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
 
         val editor = currentInputConnection
         val selectedPreview = editor?.getSelectedText(0)?.toString()?.trim().orEmpty()
         val typedPreview = editor?.getTextBeforeCursor(180, 0)?.toString()
             ?.trim()?.takeLast(180).orEmpty()
         val previewText = selectedPreview.ifEmpty { typedPreview }
-        container.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = if (selectedPreview.isNotEmpty()) "SELECTED TEXT"
                 else "CURRENT TEXT"
             textSize = 10.5f
@@ -7498,10 +7502,10 @@ class LinkaKeyboardService : InputMethodService() {
             setTextColor(palette.mutedText)
             setPadding(dp(9), dp(7), dp(9), dp(2))
         })
-        container.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = previewText.ifEmpty { "Select text or type a message to get started." }
             textSize = 13f
-            maxLines = 2
+            maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(if (previewText.isEmpty()) palette.mutedText else palette.keyText)
             background = rounded(palette.keyBackground, 12, palette.outline)
@@ -7510,7 +7514,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(5), 0, dp(5), dp(5)) }
         })
-        container.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "QUICK ACTIONS"
             textSize = 10.5f
             letterSpacing = 0.08f
@@ -7558,13 +7562,13 @@ class LinkaKeyboardService : InputMethodService() {
                     setOnClickListener { feedback(); runAi(action) }
                 })
             }
-            container.addView(actionRow)
+            content.addView(actionRow)
         }
 
         // Rewrite tone: one horizontally scrollable row of text-labelled
         // chips (Han: keep text on tone buttons, not icons), so the many
         // tones never crowd the panel. Selected chip is accent-filled.
-        container.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "Tone · ${AiClient.toneById(prefs.aiTone).label}"
             textSize = 11f
             setTextColor(palette.mutedText)
@@ -7604,7 +7608,7 @@ class LinkaKeyboardService : InputMethodService() {
                 if (selected) selectedChip = this
             })
         }
-        container.addView(HorizontalScrollView(this).apply {
+        content.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(dp(4), 0, dp(4), 0)
             addView(toneRow)
@@ -7669,8 +7673,17 @@ class LinkaKeyboardService : InputMethodService() {
         }
         aiResult?.let { result ->
             body.addView(TextView(this).apply {
+                text = "AI RESULT"
+                textSize = 10.5f
+                letterSpacing = 0.08f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.mutedText)
+                setPadding(dp(8), dp(5), dp(8), dp(2))
+            })
+            body.addView(TextView(this).apply {
                 text = result
                 textSize = 15f
+                setLineSpacing(dp(2).toFloat(), 1f)
                 setTextColor(palette.keyText)
                 background = rounded(palette.keyBackground, 12, palette.outline)
                 setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -7695,11 +7708,19 @@ class LinkaKeyboardService : InputMethodService() {
             })
             body.addView(buttons)
         }
+        content.addView(body)
+        content.addView(Space(this).apply {
+            layoutParams = LinearLayout.LayoutParams(1, dp(6))
+        })
         container.addView(ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
-            addView(body)
+            isFillViewport = true
+            isSmoothScrollingEnabled = true
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(content)
         })
         return container
     }
