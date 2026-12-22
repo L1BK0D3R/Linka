@@ -185,6 +185,9 @@ class LinkaKeyboardService : InputMethodService() {
     private var toolbarView: View? = null
     private val toolbarTag = "linka_toolbar"
     private var toolbarToolsHidden = false
+    // Tracks whether the current toolbar was built for a typed token;
+    // the Edit slot must be rebuilt when this changes.
+    private var toolbarTypingState: Boolean? = null
     // Only while a typed token is active, the former Edit slot controls pinned-tool visibility.
     private var toolbarUserUnhidden = false
     /** Main-row tool button width; shrinks when many tools (up to 8) are pinned. */
@@ -1959,9 +1962,9 @@ class LinkaKeyboardService : InputMethodService() {
         toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 24,
             ((screenDp - 22) / (pinnedCount + 1)).toInt() - 2).coerceAtLeast(28)
         val toolViews = mutableListOf<View>()
+        val typing = isTypingToken()
         for (tool in toolbarCatalog().filter { it.id in mainRowIds }
             .sortedBy { mainRowIds.indexOf(it.id) }) {
-            val typing = isTypingToken()
             val button = if (tool.id == "edit" && typing) {
                 toolbarButton(
                     if (toolbarUserUnhidden) Icon.CLOSE else Icon.MORE,
@@ -2000,10 +2003,10 @@ class LinkaKeyboardService : InputMethodService() {
         toolViews.add(more)
         row.addView(more)
         toolbarToolViews = toolViews
-        // Recompute from the live typed-token state on every build: a
-        // rebuild mid-word (shift, language, panel return) must not
-        // resurrect hidden tools while suggestions own the strip.
-        val typing = isTypingToken()
+        // Keep the state in sync with the Edit-slot variant built above.
+        // updateSuggestions() can then detect transitions and rebuild the
+        // toolbar exactly once when typing starts or the token ends.
+        toolbarTypingState = typing
         if (!typing) toolbarUserUnhidden = false
         toolbarToolsHidden = typing && !toolbarUserUnhidden
         applyToolbarToolsVisibility()
@@ -2385,6 +2388,17 @@ class LinkaKeyboardService : InputMethodService() {
         // A Paste photo chip by itself must not replace Text Edit or
         // hide the tools the user pinned in Settings.
         val typing = isTypingToken()
+        if (toolbarTypingState != typing) {
+            // The Edit view itself changes between Text Edit and
+            // Hide/Unhide, so visibility alone is not enough: rebuild
+            // once on both the start and end of a typed token.
+            toolbarTypingState = typing
+            if (!typing) toolbarUserUnhidden = false
+            toolbarToolsHidden = typing && !toolbarUserUnhidden
+            if (typing && toolbarExpanded) toolbarExpanded = false
+            refreshToolbar()
+            return
+        }
         if (typing && toolbarExpanded) {
             // Overflow rows would keep tools on screen mid-word.
             toolbarExpanded = false
