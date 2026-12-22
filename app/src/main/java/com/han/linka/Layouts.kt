@@ -238,7 +238,7 @@ object Layouts {
         listOf(KeyDef("+"), KeyDef("1"), KeyDef("2"), KeyDef("3"), KeyDef("%")),
         listOf(KeyDef("−"), KeyDef("4"), KeyDef("5"), KeyDef("6"), KeyDef("space", KeyType.SPACE)),
         listOf(KeyDef("*"), KeyDef("7"), KeyDef("8"), KeyDef("9"), KeyDef("⌫", KeyType.BACKSPACE)),
-        listOf(KeyDef("/"), KeyDef(""), KeyDef(""), KeyDef(""), KeyDef("")),
+        listOf(KeyDef("/"), KeyDef("√"), KeyDef("("), KeyDef(")"), KeyDef("^")),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
             KeyDef(",", weight = 0.8f),
