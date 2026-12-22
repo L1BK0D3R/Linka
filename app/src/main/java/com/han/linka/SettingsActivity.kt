@@ -1791,9 +1791,7 @@ class SettingsActivity : Activity() {
             addView(body("Hold a key and slide for its alternate. " +
                 "Flick Space to switch language; hold Space and drag " +
                 "in any direction for the 2D cursor."))
-            addView(secondaryButton(
-                "Manage learned words • ${RecentWords(this@SettingsActivity).all().size}"
-            ) {
+            addView(secondaryButton("Manage learned words") {
                 showPersonalDictionaryDialog()
             }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Clear learned words & predictions") {
@@ -1805,6 +1803,7 @@ class SettingsActivity : Activity() {
                         RecentWords(this@SettingsActivity).clear()
                         BigramStore(this@SettingsActivity).clear()
                         toast("Learned typing data cleared")
+                        buildUi()
                     }
                     .show()
             }.apply { layoutParams = matchWrap(top = 8) })
