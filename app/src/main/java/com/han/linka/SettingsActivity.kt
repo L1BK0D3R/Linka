@@ -1459,16 +1459,16 @@ class SettingsActivity : Activity() {
                     }
                     setOnDragListener { target, event ->
                         when (event.action) {
-                            View.DRAG_STARTED -> event.localState is String
-                            View.DRAG_ENTERED -> {
+                            android.view.DragEvent.ACTION_DRAG_STARTED -> event.localState is String
+                            android.view.DragEvent.ACTION_DRAG_ENTERED -> {
                                 target.alpha = 0.65f
                                 true
                             }
-                            View.DRAG_EXITED -> {
+                            android.view.DragEvent.ACTION_DRAG_EXITED -> {
                                 target.alpha = 1f
                                 true
                             }
-                            View.DROP -> {
+                            android.view.DragEvent.ACTION_DROP -> {
                                 target.alpha = 1f
                                 val draggedId = event.localState as? String
                                 val from = chosen.indexOf(draggedId)
@@ -1481,7 +1481,7 @@ class SettingsActivity : Activity() {
                                 }
                                 true
                             }
-                            View.DRAG_ENDED -> {
+                            android.view.DragEvent.ACTION_DRAG_ENDED -> {
                                 target.alpha = 1f
                                 true
                             }
