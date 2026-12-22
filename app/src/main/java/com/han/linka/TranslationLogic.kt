@@ -11,8 +11,9 @@ object TranslationLogic {
         "km" to "khm", "kn" to "kan", "ks" to "kas", "ku" to "kmr",
         "lo" to "lao", "ml" to "mal", "mn" to "khk", "ne" to "npi",
         "no" to "nob", "or" to "ory", "pa" to "pan", "ps" to "pbt",
-        "sd" to "snd", "si" to "sin", "sw" to "swh", "ti" to "tir",
-        "tl" to "tgl", "ug" to "uig", "uz" to "uzn", "yi" to "ydd"
+        "rn" to "run", "sd" to "snd", "si" to "sin", "sq" to "als",
+        "sw" to "swh", "ti" to "tir", "tl" to "tgl", "ug" to "uig",
+        "uz" to "uzn", "yi" to "ydd"
     )
 
     /**
