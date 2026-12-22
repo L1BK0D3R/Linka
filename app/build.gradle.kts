@@ -50,8 +50,8 @@ android {
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
         versionName = "2.03"
-        // ONNX Runtime ships large native libs; keep the two ABIs that
-        // cover Han's phone and emulators so the APK stays reasonable.
+        // ONNX Runtime and DJL tokenizer native binaries: keep the two ABIs
+        // that cover Han's phone and emulators.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -101,8 +101,9 @@ dependencies {
     // ONNX Runtime runs the offline Myanmar voice model (downloaded
     // separately, see OfflineVoice.kt / MBoard MIT credit in README).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
-    // Hugging Face tokenizer.json support for the SMaLL-100 offline translator.
-    implementation("ai.djl.huggingface:tokenizers:0.30.0")
+    // Keep DJL Java tokenizer and its Android JNI binary on the same release.
+    implementation("ai.djl.huggingface:tokenizers:0.33.0")
+    implementation("ai.djl.android:tokenizer-native:0.33.0")
     // Inline autofill chip styles (UiVersions) so password managers
     // like Bitwarden render their suggestions in the keyboard strip.
     implementation("androidx.autofill:autofill:1.1.0")
