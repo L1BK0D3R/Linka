@@ -250,7 +250,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (language != "en") {
             splitPrevLanguage = language
             language = "en"
-            symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
+            symbolsLayer = false; numpadLayer = false; numericLayer = false; moreSymbolsLayer = false
             shift = Shift.OFF
         }
     }
@@ -265,6 +265,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
     private val gifPreviewCache = LinkedHashMap<String, ByteArray>()
     private var numpadLayer = false
+    private var numericLayer = false
     private var moreSymbolsLayer = false
     private var numpadMyanmar = false
     private var quickPasteText: String? = null
@@ -2482,6 +2483,7 @@ class LinkaKeyboardService : InputMethodService() {
         pcMode() -> Layouts.computer(
             shift != Shift.OFF, capsLock, prefs.pcFunctionRow)
         numpadLayer -> Layouts.numpad(numpadMyanmar)
+        numericLayer -> Layouts.numeric()
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols()
         language == "my" -> Layouts.myanmar(shift != Shift.OFF, numberRow = false) // Myanmar: no number row (English keeps prefs.numberRow)
@@ -2794,7 +2796,7 @@ class LinkaKeyboardService : InputMethodService() {
                     showInputMethodPicker()
                 }
                 KeyType.SYMBOLS -> {
-                    numpadLayer = true; symbolsLayer = false; moreSymbolsLayer = false
+                    numericLayer = true; numpadLayer = false; symbolsLayer = false; moreSymbolsLayer = false
                     hideOverlay(); rebuildKeyboard()
                 }
                 KeyType.ENTER -> commit("\n")
@@ -3330,6 +3332,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             KeyType.NUMPAD -> {
                 numpadLayer = true
+                numericLayer = false
                 symbolsLayer = false
                 rebuildKeyboard()
             }
@@ -3441,18 +3444,28 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.SYMBOLS -> {
                 symbolsLayer = true
                 moreSymbolsLayer = false
+                numericLayer = false
+                numpadLayer = false
+                rebuildKeyboard()
+            }
+            KeyType.NUMERIC -> {
+                numericLayer = true
+                symbolsLayer = false
+                moreSymbolsLayer = false
                 numpadLayer = false
                 rebuildKeyboard()
             }
             KeyType.MORE_SYMBOLS -> {
                 moreSymbolsLayer = true
                 symbolsLayer = false
+                numericLayer = false
                 numpadLayer = false
                 rebuildKeyboard()
             }
             KeyType.LETTERS -> {
                 symbolsLayer = false
                 moreSymbolsLayer = false
+                numericLayer = false
                 numpadLayer = false
                 rebuildKeyboard()
             }
