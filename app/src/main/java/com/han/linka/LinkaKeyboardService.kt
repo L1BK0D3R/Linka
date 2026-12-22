@@ -6899,7 +6899,13 @@ class LinkaKeyboardService : InputMethodService() {
                 setLineSpacing(0f, 1.15f)
                 setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
                 setPadding(dp(10), dp(9), dp(10), dp(9))
-                setTextIsSelectable(true)
+                // This is a display-only composer preview, not an editable
+                // selectable TextView. Selection mode was stealing taps
+                // intended for the Paste/Translate action buttons.
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isClickable = false
+                isLongClickable = false
             }
             translateCapturePreview = preview
             editor.addView(ScrollView(this).apply {
