@@ -7378,9 +7378,9 @@ class LinkaKeyboardService : InputMethodService() {
         } else prefs.translateSource
         val targetCode = prefs.translateTarget
         val source = if (onlineMode) TranslateLanguages.byCode(sourceCode).promptName
-            else TranslationLanguages.byCode(TranslationLogic.modelCode(sourceCode) ?: "").promptName
+            else TranslateLanguages.byCode(TranslationLogic.modelCode(sourceCode) ?: "").promptName
         val target = if (onlineMode) TranslateLanguages.byCode(targetCode).promptName
-            else TranslationLanguages.byCode(TranslationLogic.modelCode(targetCode) ?: "").promptName
+            else TranslateLanguages.byCode(TranslationLogic.modelCode(targetCode) ?: "").promptName
 
         if (!onlineMode &&
             (!TranslationLogic.supports(sourceCode) || !TranslationLogic.supports(targetCode))) {
