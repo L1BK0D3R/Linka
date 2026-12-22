@@ -5,7 +5,8 @@ fun main() {
         "eng_Latn", "mya_Mymr", "fra_Latn", "deu_Latn",
         "zho_Hans", "zho_Hant", "por_Latn", "arb_Arab",
         "tgl_Latn", "nob_Latn", "nno_Latn", "swh_Latn", "pes_Arab",
-        "pbt_Arab", "kmr_Latn", "ace_Latn", "yue_Hant", "als_Latn"
+        "pbt_Arab", "kmr_Latn", "ace_Latn", "yue_Hant", "als_Latn",
+        "xyz_Latn"
     )
     check(TranslationLogic.nllbTag("en", tags) == "eng_Latn")
     check(TranslationLogic.nllbTag("my", tags) == "mya_Mymr")
@@ -24,11 +25,14 @@ fun main() {
     check(TranslationLogic.nllbTag("ace", tags) == "ace_Latn")
     check(TranslationLogic.nllbTag("yue", tags) == "yue_Hant")
     check(TranslationLogic.nllbTag("sq", tags) == "als_Latn")
+    check(TranslationLogic.nllbTag("xyz", tags) == "xyz_Latn")
     check(TranslationLogic.nllbTag("xx", tags) == null)
     check(TranslationLogic.supportedLanguages(tags).any { it.code == "fr" })
     check(TranslationLogic.supportedLanguages(tags).any { it.code == "zh-CN" })
     check(TranslationLogic.supportedLanguages(tags).any { it.code == "ace" })
     check(TranslationLogic.supportedLanguages(tags).any { it.code == "yue" })
+    check(TranslationLogic.supportedLanguages(tags).any { it.code == "xyz" })
+    check(TranslateLanguages.byCode("xyz").code == "xyz")
     check(TranslationLogic.resolveSource("auto", "Hello there") == "en")
     check(TranslationLogic.resolveSource("auto", "မင်္ဂလာပါ") == "my")
     check(TranslationLogic.resolveSource("fr", "Bonjour") == "fr")
