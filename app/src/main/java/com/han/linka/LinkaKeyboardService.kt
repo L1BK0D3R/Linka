@@ -6922,7 +6922,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setLineSpacing(0f, 1.18f)
                 setTextColor(palette.keyText)
                 setPadding(0, dp(9), 0, dp(10))
-                textIsSelectable = true
+                setTextIsSelectable(true)
             })
             val resultActions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
