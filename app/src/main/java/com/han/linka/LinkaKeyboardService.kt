@@ -365,7 +365,7 @@ class LinkaKeyboardService : InputMethodService() {
         super.onCreate()
         prefs = Prefs(this)
         // User selected NLLB as the only offline translator; remove the legacy SMaLL-100 files.
-        NllbModelManager.removeLegacySmallModel(this)
+        Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
         clipboardStore = ClipboardStore(this)
         recentWords = RecentWords(this)
         savedStore = SavedTextStore(this)
