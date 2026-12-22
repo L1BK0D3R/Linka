@@ -644,7 +644,7 @@ class SettingsActivity : Activity() {
             })
             val groupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(card, 20, divider)
+                background = rounded(card, 20)
                 clipToOutline = true
                 layoutParams = matchWrap()
             }
@@ -670,7 +670,7 @@ class SettingsActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), dp(12), dp(8), dp(11))
-        background = rounded(card, 18, divider)
+        background = rounded(card, 18)
         isClickable = true
         isFocusable = true
         contentDescription = "$label. $summary"
