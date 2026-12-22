@@ -88,5 +88,10 @@ fun main() {
     check("RecentWords(this).learn(word)" in settings &&
         "store.forget(selected)" in settings,
         "personal dictionary uses the local learned-word store")
+    check("BigramStore(this@SettingsActivity).clear()" in settings &&
+        "Clear learned typing data" in settings,
+        "privacy controls clear both learned words and next-word predictions")
+    check("allMap().size" in settings,
+        "privacy page shows local prediction data count")
     println("SmartSuggestionTest: $n/$n PASS")
 }
