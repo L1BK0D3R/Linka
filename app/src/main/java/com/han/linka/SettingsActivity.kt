@@ -1436,6 +1436,58 @@ class SettingsActivity : Activity() {
                         else "Available in More"))
                 })
                 if (pinned) {
+                    // Long-press a pinned row, then drag it onto another
+                    // pinned row to change the toolbar order.
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = "⠿"
+                        textSize = 22f
+                        gravity = Gravity.CENTER
+                        setTextColor(muted)
+                        contentDescription = "Drag to reorder"
+                        layoutParams = LinearLayout.LayoutParams(dp(34), dp(42))
+                    })
+                    isLongClickable = true
+                    setOnLongClickListener { source ->
+                        val clip = android.content.ClipData.newPlainText("toolbar_tool", id)
+                        val shadow = View.DragShadowBuilder(source)
+                        if (Build.VERSION.SDK_INT >= 24) {
+                            source.startDragAndDrop(clip, shadow, id, 0)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            source.startDrag(clip, shadow, id, 0)
+                        }
+                    }
+                    setOnDragListener { target, event ->
+                        when (event.action) {
+                            View.DRAG_STARTED -> event.localState is String
+                            View.DRAG_ENTERED -> {
+                                target.alpha = 0.65f
+                                true
+                            }
+                            View.DRAG_EXITED -> {
+                                target.alpha = 1f
+                                true
+                            }
+                            View.DROP -> {
+                                target.alpha = 1f
+                                val draggedId = event.localState as? String
+                                val from = chosen.indexOf(draggedId)
+                                if (from >= 0 && position >= 0 && from != position) {
+                                    val reordered = chosen.toMutableList()
+                                    val moved = reordered.removeAt(from)
+                                    reordered.add(position.coerceIn(0, reordered.size), moved)
+                                    prefs.toolbarTools = reordered
+                                    buildUi()
+                                }
+                                true
+                            }
+                            View.DRAG_ENDED -> {
+                                target.alpha = 1f
+                                true
+                            }
+                            else -> true
+                        }
+                    }
                     fun moveButton(symbol: String, enabled: Boolean, move: () -> Unit) {
                         addView(TextView(this@SettingsActivity).apply {
                             text = symbol
