@@ -6379,8 +6379,22 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(dp(6), dp(4), dp(6), dp(2)) }
             contentDescription = if (generatedPassword.isEmpty())
                 "No password generated yet" else "Generated password"
-            isClickable = false
-            isFocusable = false
+            isClickable = true
+            isFocusable = true
+            attachPressEffect(this)
+            setOnClickListener {
+                feedback()
+                generatedPassword = generatePassword()
+                showPanel(Panel.PASSWORD)
+            }
+        })
+        body.addView(TextView(this).apply {
+            text = if (generatedPassword.isEmpty()) "Tap the password area to generate"
+                else "Tap password to generate another"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(palette.mutedText)
+            setPadding(dp(8), dp(3), dp(8), dp(5))
         })
         body.addView(TextView(this).apply {
             text = passwordStrength()
@@ -6468,11 +6482,6 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(2))
         }
-        buttons.addView(iconActionButton(Icon.REFRESH, "Generate password",
-            primary = true) {
-            generatedPassword = generatePassword()
-            showPanel(Panel.PASSWORD)
-        })
         buttons.addView(iconActionButton(Icon.INSERT, "Insert password",
             primary = true) {
             if (generatedPassword.isNotEmpty()) {
@@ -6665,10 +6674,6 @@ class LinkaKeyboardService : InputMethodService() {
                 Toast.makeText(this@LinkaKeyboardService,
                     "Copied $duckAddress", Toast.LENGTH_SHORT).show()
             }
-        })
-        buttons.addView(iconActionButton(Icon.REFRESH, "Generate another") {
-            generateDuckAddress()
-            showPanel(Panel.DUCK)
         })
         if (prefs.duckEmailToken.isBlank()) {
             buttons.addView(iconActionButton(Icon.GEAR, "Open Settings") {
@@ -7476,8 +7481,43 @@ class LinkaKeyboardService : InputMethodService() {
     // --------------------------------------------------------------------- AI
     private fun buildAiPanel(): View {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("AI · ${prefs.geminiModel}", Icon.SPARKLE, Icon.GEAR,
+        container.addView(panelHeader("AI Assistant", Icon.SPARKLE, Icon.GEAR,
             "Settings") { openSettings() })
+
+        val editor = currentInputConnection
+        val selectedPreview = editor?.getSelectedText(0)?.toString()?.trim().orEmpty()
+        val typedPreview = editor?.getTextBeforeCursor(180, 0)?.toString()
+            ?.trim()?.takeLast(180).orEmpty()
+        val previewText = selectedPreview.ifEmpty { typedPreview }
+        container.addView(TextView(this).apply {
+            text = if (selectedPreview.isNotEmpty()) "SELECTED TEXT"
+                else "CURRENT TEXT"
+            textSize = 10.5f
+            letterSpacing = 0.08f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.mutedText)
+            setPadding(dp(9), dp(7), dp(9), dp(2))
+        })
+        container.addView(TextView(this).apply {
+            text = previewText.ifEmpty { "Select text or type a message to get started." }
+            textSize = 13f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(if (previewText.isEmpty()) palette.mutedText else palette.keyText)
+            background = rounded(palette.keyBackground, 12, palette.outline)
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(5), 0, dp(5), dp(5)) }
+        })
+        container.addView(TextView(this).apply {
+            text = "QUICK ACTIONS"
+            textSize = 10.5f
+            letterSpacing = 0.08f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.mutedText)
+            setPadding(dp(9), dp(4), dp(9), dp(2))
+        })
 
         // Text-labelled AI actions (Han: text version on the top row
         // too, not icons). Two compact rows of three. No "Formal"
@@ -7588,8 +7628,13 @@ class LinkaKeyboardService : InputMethodService() {
         body.addView(TextView(this).apply {
             text = statusText
             textSize = PanelMetrics.AI_STATUS_SP
-            setTextColor(palette.mutedText)
-            setPadding(dp(8), dp(6), dp(8), dp(3))
+            setTextColor(if (aiBusy) palette.onAccentContainer else palette.mutedText)
+            background = if (aiBusy) rounded(palette.accentContainer, 10)
+                else rounded(palette.keyBackground, 10, palette.outline)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(5), dp(3), dp(5), dp(5)) }
         })
         if (aiEmojis.isNotEmpty()) {
             val emojiRow = LinearLayout(this).apply {
