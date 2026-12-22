@@ -67,12 +67,10 @@ class SettingsActivity : Activity() {
     private var downloadSpacerView: View? = null
     private var downloadLabelView: TextView? = null
     private var updatePromptShowing = false
-    // Auto-check throttled to once per 6 hours (onCreate / onResume
-    // after being backgrounded a while). Within one session the dialog is
-    // shown once per build so Later is respected until the next entry;
-    // a manual check always shows it.
+    // Avoid a duplicate check on the initial onResume after onCreate.
+    // Every later foreground entry triggers a fresh automatic check.
     private var sessionPromptedCode = 0L
-    private var pausedAt = 0L
+    private var hasCompletedInitialResume = false
     // Polished update dialog (v1.51) live views, updated during download.
     private var updateDialog: AlertDialog? = null
     private var dialogStatusView: TextView? = null
@@ -124,23 +122,11 @@ class SettingsActivity : Activity() {
         maybeAutoCheckUpdate()
     }
 
-    /** Check automatically on every cold app launch. When returning from
-     *  background, avoid repeated checks by keeping a 6-hour cooldown.
-     *  Manual checks always bypass this. Failures stay silent in the
-     *  App update card only. */
-    private fun maybeAutoCheckUpdate(fromResume: Boolean = false) {
-        if (fromResume) {
-            val away = System.currentTimeMillis() - pausedAt
-            if (pausedAt == 0L || away < 15_000L) return
-            if (System.currentTimeMillis() - prefs.lastUpdateCheck <
-                6L * 60 * 60 * 1000) return
-        }
+    /** Check on every app entry. The initial check starts in onCreate;
+     *  later foreground returns are checked from onResume. Manual checks
+     *  remain independent, and automatic failures stay silent. */
+    private fun maybeAutoCheckUpdate() {
         checkForUpdate(manual = false)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        pausedAt = System.currentTimeMillis()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -168,7 +154,12 @@ class SettingsActivity : Activity() {
         // Setup/permission status may have changed in system settings.
         if (::prefs.isInitialized) {
             buildUi()
-            maybeAutoCheckUpdate(fromResume = true)
+            if (hasCompletedInitialResume) {
+                maybeAutoCheckUpdate()
+            } else {
+                // onCreate already started the cold-launch check.
+                hasCompletedInitialResume = true
+            }
         }
     }
 
