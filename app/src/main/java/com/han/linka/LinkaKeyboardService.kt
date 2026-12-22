@@ -4386,10 +4386,16 @@ class LinkaKeyboardService : InputMethodService() {
             (detection.script == LanguageDetection.Script.LATIN ||
                 detection.script == LanguageDetection.Script.MYANMAR)) {
             val contextNext = if (prefs.nextWordPrediction) {
-                val prev = SmartSuggestionLogic.previousWord(beforeText, prefix)
-                if (prev == null) emptyList()
-                else bigrams.nextFor(prev) +
-                    Dictionary.nextWord(prev, emptyList())
+                if (detection.script == LanguageDetection.Script.MYANMAR &&
+                    SmartSuggestionLogic.hasSentenceBoundaryBefore(
+                        beforeText, prefix)) {
+                    MyDictionary.starters
+                } else {
+                    val prev = SmartSuggestionLogic.previousWord(beforeText, prefix)
+                    if (prev == null) emptyList()
+                    else bigrams.nextFor(prev) +
+                        Dictionary.nextWord(prev, emptyList())
+                }
             } else emptyList()
             SmartSuggestionLogic.rank(
                 suggestions, prefix, recentWords.all(), contextNext)
