@@ -1795,9 +1795,8 @@ class LinkaKeyboardService : InputMethodService() {
         if (prefs.floatingMode) return preferred
         val autofillHeight = if (autofillRow?.parent === root &&
             autofillRow?.visibility == View.VISIBLE) 48 else 0
-        // The toolbar is hidden during capture, so only the root
-        // vertical padding and any preserved autofill row consume space.
-        val available = dockedSafeHeightDp() - 10 - autofillHeight - 112
+        // The toolbar is hidden during capture; reserve the language row and editor.
+        val available = dockedSafeHeightDp() - 10 - autofillHeight - 178
         val minimum = currentRows().size * 24
         return minOf(preferred, available.coerceAtLeast(minimum))
     }
@@ -1808,10 +1807,9 @@ class LinkaKeyboardService : InputMethodService() {
         // full keyboard (Gboard grows the IME the same way).
         panel == Panel.EMOJI && emojiSearchMode ->
             panelHeightDp() + 46 + 40 + 156
-        // Translate capture editor is exactly 112dp; the keyboard uses
-        // the remaining safe height on compact docked displays.
+        // Translate composer reserves a compact language row and editor above the keyboard.
         panel == Panel.TRANSLATE && translateCapture ->
-            translateCaptureKeyboardHeightDp() + 112
+            translateCaptureKeyboardHeightDp() + 178
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
@@ -2171,6 +2169,7 @@ class LinkaKeyboardService : InputMethodService() {
                 // height back to the keyboard/panel.
                 toolbarExpanded = false
                 if (tool.action != null) tool.action.invoke()
+                else if (tool.panel == Panel.TRANSLATE) openTranslateComposer()
                 else if (tool.panel != null) togglePanel(tool.panel)
                 refreshToolbar()
             })
@@ -2308,6 +2307,7 @@ class LinkaKeyboardService : InputMethodService() {
                 feedback()
                 toolbarExpanded = false
                 if (onClick != null) onClick()
+                else if (target == Panel.TRANSLATE) openTranslateComposer()
                 else if (target != null) togglePanel(target)
                 refreshToolbar()
             }
@@ -6862,6 +6862,7 @@ class LinkaKeyboardService : InputMethodService() {
         translateCapturePreview = null
         translateCaptureCount = null
         if (translateCapture) {
+            container.addView(buildTranslateLangBar())
             val editor = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
@@ -6916,20 +6917,22 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
             }
-            actions.addView(smallButton("Done") {
+            actions.addView(smallButton("Translate") {
                 translateCapture = false
                 translateCapturePreview = null
                 translateCaptureCount = null
                 refreshToolbar()
-                showPanel(Panel.TRANSLATE)
-                updateSuggestionsSoon()
+                runTranslate()
             })
             actions.addView(smallButton("Cancel") {
                 translateCapture = false
                 translateCapturePreview = null
                 translateCaptureCount = null
+                translateInput = ""
+                translateResult = null
+                translateStatus = ""
                 refreshToolbar()
-                showPanel(Panel.TRANSLATE)
+                showPanel(Panel.KEYBOARD)
                 updateSuggestionsSoon()
             })
             editor.addView(actions)
@@ -7568,6 +7571,21 @@ class LinkaKeyboardService : InputMethodService() {
             })
         }
         return row
+    }
+
+    /** Opens a focused Gboard-style composer; selected host text is prefilled. */
+    private fun openTranslateComposer() {
+        if (translateBusy) return
+        val selected = currentInputConnection?.getSelectedText(0)?.toString()
+        translateInput = selected?.takeIf { it.isNotBlank() }?.take(2_000) ?: ""
+        translateResult = null
+        translateStatus = ""
+        translateCapture = true
+        translateCapturePreview = null
+        translateCaptureCount = null
+        refreshToolbar()
+        showPanel(Panel.TRANSLATE)
+        updateSuggestionsSoon()
     }
 
     private fun runTranslate() {
