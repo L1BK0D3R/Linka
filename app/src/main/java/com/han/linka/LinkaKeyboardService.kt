@@ -536,6 +536,7 @@ class LinkaKeyboardService : InputMethodService() {
             // row must stay above. Wrapper bg +
             // navigationBarColor keep the v1.97 surface.
             setOnApplyWindowInsetsListener { v, insets ->
+                val previousNavInsetPx = navInsetPx
                 val bottom = if (Build.VERSION.SDK_INT >= 30)
                     insets.getInsetsIgnoringVisibility(
                         WindowInsets.Type.navigationBars()).bottom
@@ -553,6 +554,14 @@ class LinkaKeyboardService : InputMethodService() {
                 v.setPadding(0, 0, 0,
                     if (prefs.floatingMode) 0 else dockedNavPaddingPx(v))
                 logGeometry("insets")
+                if (!prefs.floatingMode && translateCapture &&
+                    panel == Panel.TRANSLATE && previousNavInsetPx != navInsetPx) {
+                    v.post {
+                        if (translateCapture && panel == Panel.TRANSLATE) {
+                            showPanel(Panel.TRANSLATE)
+                        }
+                    }
+                }
                 insets
             }
             // Insets can arrive before first layout (no bounds yet)
@@ -1074,8 +1083,14 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (prefs.floatingMode) { transientFrame = null; refresh() }
-        else wrapper?.post {
+        if (prefs.floatingMode) {
+            transientFrame = null
+            refresh()
+        } else if (translateCapture && panel == Panel.TRANSLATE) {
+            // Recompute the split layout against the new orientation/
+            // display bounds while preserving the typed translation text.
+            refresh()
+        } else wrapper?.post {
             reapplyDockedNavPadding(); logGeometry("configChange")
         }
         logGeometry("configChange")
@@ -1136,6 +1151,9 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchMode = false; emojiSearchCapture = false
         langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
+        translateCapture = false
+        translateCapturePreview = null
+        translateCaptureCount = null
         toolbarExpanded = false
         symbolsLayer = false
         numpadLayer = false
@@ -1755,8 +1773,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     /**
      * The capture editor is a compact, fixed-height section. Reserve
-     * the toolbar/root/autofill space first, then give the remaining
-     * safe height to the keyboard rows without changing normal layout.
+     * the root padding and any visible autofill row, then give the
+     * remaining safe height to keyboard rows without changing normal layout.
      */
     private fun translateCaptureKeyboardHeightDp(): Int {
         val preferred = panelHeightDp()
