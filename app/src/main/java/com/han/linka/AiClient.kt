@@ -191,6 +191,11 @@ object AiClient {
             "Keep the same language as the original unless the style above says " +
             "otherwise, and preserve the meaning, names, and numbers. " +
             "Reply with only the rewritten text, no explanation:\n\n$text"
+        "professional" -> "Rewrite the following text in a clear, polished, " +
+            "professional tone suitable for workplace messages and emails. " +
+            "Keep it natural, concise, and respectful. Preserve the original " +
+            "meaning, names, and numbers. Reply with only the rewritten text, " +
+            "no explanation:\n\n$text"
         "grammar" -> "Fix spelling and grammar in the following text. " +
             "Reply with only the corrected text, no explanation:\n\n$text"
         // No "formal" action: Formal is a Rewrite tone chip, so a
