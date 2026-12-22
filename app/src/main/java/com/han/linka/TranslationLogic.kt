@@ -67,8 +67,32 @@ object TranslationLogic {
             ?: candidates.sorted().first()
     }
 
-    fun supportedLanguages(availableTags: Set<String>): List<TranslateLanguage> =
-        TranslateLanguages.all.filter { nllbTag(it.code, availableTags) != null }
+    fun supportedLanguages(availableTags: Set<String>): List<TranslateLanguage> {
+        val supported = LinkedHashMap<String, TranslateLanguage>()
+        TranslateLanguages.all.forEach { language ->
+            if (nllbTag(language.code, availableTags) != null) {
+                supported[language.code] = language
+            }
+        }
+        val representedPrefixes = supported.values.mapNotNull { language ->
+            nllbTag(language.code, availableTags)?.substringBefore('_')
+        }.toSet()
+        // Include every remaining language token from the model as a selectable
+        // ISO-639-3 entry. Android may not have a localized name for rare languages.
+        availableTags.map { it.substringBefore('_') }.distinct().sorted()
+            .filter { it !in representedPrefixes }
+            .forEach { code ->
+                val locale = Locale.forLanguageTag(code)
+                val english = locale.getDisplayLanguage(Locale.ENGLISH)
+                    .takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+                    ?: "NLLB language ($code)"
+                val native = locale.getDisplayLanguage(locale)
+                    .takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+                    ?: english
+                supported[code] = TranslateLanguage(code, english, native)
+            }
+        return supported.values.sortedBy { it.english.lowercase() }
+    }
 
     /** Current lightweight auto-detection distinguishes Burmese from English only. */
     fun detectSource(text: String): String =
