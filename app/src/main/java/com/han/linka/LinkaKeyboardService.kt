@@ -2485,7 +2485,7 @@ class LinkaKeyboardService : InputMethodService() {
         numpadLayer -> Layouts.numpad(numpadMyanmar)
         numericLayer -> Layouts.numeric()
         moreSymbolsLayer -> Layouts.moreSymbols()
-        symbolsLayer -> Layouts.symbols()
+        symbolsLayer -> Layouts.symbols(if (language == "my") "မြန်မာ" else "English")
         language == "my" -> Layouts.myanmar(shift != Shift.OFF, numberRow = false) // Myanmar: no number row (English keeps prefs.numberRow)
         else -> Layouts.english(shift != Shift.OFF, prefs.numberRow)
     }
