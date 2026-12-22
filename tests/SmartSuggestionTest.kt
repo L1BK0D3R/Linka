@@ -46,7 +46,7 @@ fun main() {
     check(!SmartSuggestionLogic.hasSentenceBoundaryBefore(
         "hello h", "h"), "ordinary space is not a sentence boundary")
     check(SmartSuggestionLogic.hasSentenceBoundaryBefore(
-        "hello\\nမ", "မ"), "newline starts a sentence")
+        "hello\nမ", "မ"), "newline starts a sentence")
     // Emoji: exact known words only, both languages.
     check(SmartSuggestionLogic.emojiFor("hello") == "👋", "emoji hello")
     check(SmartSuggestionLogic.emojiFor("Hello") == "👋", "emoji case")
