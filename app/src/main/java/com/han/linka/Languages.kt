@@ -38,6 +38,7 @@ object TranslateLanguages {
             TranslateLanguage("zh-CN", "Chinese (Simplified)", "简体中文"),
             TranslateLanguage("zh-TW", "Chinese (Traditional)", "繁體中文"),
             TranslateLanguage("pt-BR", "Portuguese (Brazil)", "Português (Brasil)"),
+            TranslateLanguage("fil", "Filipino", "Filipino"),
             TranslateLanguage("my", "Burmese", "မြန်မာ")
         ).forEach { byCode[it.code] = it }
 
