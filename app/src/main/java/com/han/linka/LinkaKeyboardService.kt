@@ -8041,7 +8041,7 @@ class LinkaKeyboardService : InputMethodService() {
             setTextColor(aiMuted)
         })
         header.addView(heading)
-        header.addView(aiIconButton(Icon.GEAR, "AI Settings") { openSettings() })
+        header.addView(aiIconButton(Icon.GEAR, "AI Settings") { openSettings("AI (Gemini)") })
         header.addView(aiIconButton(Icon.CLOSE, "Back to keyboard") {
             aiToneExpanded = false
             showPanel(Panel.KEYBOARD)
