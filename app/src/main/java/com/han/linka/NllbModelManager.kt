@@ -7,11 +7,8 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Separate experimental NLLB-200 INT8 model store.
- *
- * This manager never reads, overwrites, or deletes the existing SMaLL-100
- * model directory. Each downloaded artifact is SHA-256 verified before it
- * is atomically moved into the NLLB-specific private directory.
+ * NLLB-200 INT8 offline model store.
+ * Model files are SHA-256 verified before atomic installation.
  */
 object NllbModelManager {
     private const val BASE =
@@ -53,7 +50,7 @@ object NllbModelManager {
             File(dir(context), it.name).length() != it.bytes
         }
         return if (missing.isEmpty()) {
-            "Downloaded • model files present"
+            "Downloaded • NLLB files present"
         } else if (missing.size == assets.size) {
             "Not downloaded • about 658 MB"
         } else {
@@ -155,5 +152,10 @@ object NllbModelManager {
 
     fun delete(context: Context) {
         dir(context).deleteRecursively()
+    }
+
+    /** Remove the old SMaLL-100 private model directory after the model switch. */
+    fun removeLegacySmallModel(context: Context) {
+        File(context.filesDir, "translation").deleteRecursively()
     }
 }
