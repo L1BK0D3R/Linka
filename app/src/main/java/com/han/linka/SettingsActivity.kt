@@ -439,7 +439,7 @@ class SettingsActivity : Activity() {
             "Typing & Suggestions" to listOf("Typing"),
             "Keyboard Layout" to listOf("Customize keyboard"),
             "Tools" to listOf(
-                "Voice", "AI (Gemini)", "Duck email", "GIF & Stickers",
+                "Voice", "Offline Translation", "AI (Gemini)", "Duck email", "GIF & Stickers",
                 "Saved & Shortcuts"),
             "Floating Keyboard" to listOf("Floating keyboard"),
             "Advanced" to listOf("Permissions", "Backup"),
