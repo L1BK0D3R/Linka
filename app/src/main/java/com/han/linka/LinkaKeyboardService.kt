@@ -1796,12 +1796,12 @@ class LinkaKeyboardService : InputMethodService() {
         // full keyboard (Gboard grows the IME the same way).
         panel == Panel.EMOJI && emojiSearchMode ->
             panelHeightDp() + 46 + 40 + 156
-        // Translate composer reserves a compact language row and editor above the keyboard.
-        panel == Panel.TRANSLATE && translateCapture ->
-            translateCaptureKeyboardHeightDp() + 340
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
+        // One Translate composer above the keyboard.
+        panel == Panel.TRANSLATE && translateCapture ->
+            translateCaptureKeyboardHeightDp() + 340
         panel == Panel.EMOJI -> emojiPanelHeightDp()
         else -> panelHeightDp()
     }
@@ -6863,7 +6863,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         header.addView(iconButton(Icon.GEAR, "Translation settings") {
-            openSettings("Offline Translation")
+            openTranslateSettings()
         })
         header.addView(iconButton(Icon.CLOSE, "Back to keyboard") {
             translateCapture = false
@@ -6965,7 +6965,7 @@ class LinkaKeyboardService : InputMethodService() {
             setTextColor(palette.mutedText)
             setPadding(dp(5), 0, dp(5), dp(3))
             if (!onlineMode && !modelReady) {
-                setOnClickListener { openSettings("Offline Translation") }
+                setOnClickListener { openTranslateSettings() }
             }
         })
 
@@ -7366,16 +7366,32 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun offlineLanguageCodes(): Set<String> {
-        if (!NllbModelManager.isInstalled(this)) return setOf("en", "my")
+    private fun openTranslateSettings() {
+        translateCapture = false
+        translateCapturePreview = null
+        translateCaptureCount = null
+        refreshToolbar()
+        showPanel(Panel.KEYBOARD)
+        openSettings("Offline Translation")
+    }
+
+    private fun offlineLanguages(): List<TranslateLanguage> {
+        if (!NllbModelManager.isInstalled(this)) {
+            return listOf(TranslateLanguages.byCode("en"), TranslateLanguages.byCode("my"))
+        }
         return try {
             TranslationLogic.supportedLanguages(
                 NllbOfflineTranslationEngine.supportedLanguageTags(this)
-            ).map { it.code }.toSet().ifEmpty { setOf("en", "my") }
+            ).ifEmpty {
+                listOf(TranslateLanguages.byCode("en"), TranslateLanguages.byCode("my"))
+            }
         } catch (_: Exception) {
-            setOf("en", "my")
+            listOf(TranslateLanguages.byCode("en"), TranslateLanguages.byCode("my"))
         }
     }
+
+    private fun offlineLanguageCodes(): Set<String> =
+        offlineLanguages().map { it.code }.toSet()
 
     /**
      * Ordered picker items for the current query. Searching: flat
@@ -7386,28 +7402,33 @@ class LinkaKeyboardService : InputMethodService() {
     private fun langPickerItems(): List<TranslateLanguage> {
         val side = langPickerSide ?: return emptyList()
         val offline = prefs.translateMode != "online"
-        val offlineCodes = if (offline) offlineLanguageCodes() else emptySet()
-        val allowed: (TranslateLanguage) -> Boolean = {
-            !offline || it.code in offlineCodes
-        }
+        // When NLLB is installed, this list includes every language token
+        // discovered in tokenizer.json, including NLLB-only ISO-639-3 codes.
+        val languages = if (offline) offlineLanguages() else TranslateLanguages.all
         if (langQuery.isNotBlank()) {
+            val query = langQuery.trim().lowercase()
             val pinned = prefs.translatePinned.toSet()
-            val matches = TranslateLanguages.filter(langQuery).filter(allowed)
-            return matches.sortedByDescending { it.code in pinned }
+            return languages.filter {
+                it.english.lowercase().contains(query) ||
+                    it.native.lowercase().contains(query) ||
+                    it.code.lowercase() == query ||
+                    it.code.lowercase().startsWith(query)
+            }.sortedWith(
+                compareByDescending<TranslateLanguage> { it.code in pinned }
+                    .thenBy { it.english.lowercase() }
+            )
         }
         val out = LinkedHashMap<String, TranslateLanguage>()
         if (side == 0) out[TranslateLanguage.AUTO_CODE] = TranslateLanguage.AUTO
         prefs.translatePinned.forEach { code ->
-            val lang = TranslateLanguages.byCode(code)
-            if (allowed(lang)) out[code] = lang
+            languages.firstOrNull { it.code == code }?.let { out[code] = it }
         }
         prefs.translateRecent.forEach { code ->
             if (code !in out) {
-                val lang = TranslateLanguages.byCode(code)
-                if (allowed(lang)) out[code] = lang
+                languages.firstOrNull { it.code == code }?.let { out[code] = it }
             }
         }
-        TranslateLanguages.all.filter(allowed).forEach {
+        languages.forEach {
             if (it.code !in out) out[it.code] = it
         }
         return out.values.toList()
