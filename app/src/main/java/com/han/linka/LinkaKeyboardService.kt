@@ -186,6 +186,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var toolbarView: View? = null
     private val toolbarTag = "linka_toolbar"
     private var toolbarToolsHidden = false
+    // While suggestions are visible, the former Edit slot controls toolbar visibility.
+    private var toolbarUserUnhidden = false
     /** Main-row tool button width; shrinks when many tools (up to 8) are pinned. */
     private var toolbarButtonDp = 44
     private var lastSuggestionSignature: String = ""
@@ -1960,7 +1962,19 @@ class LinkaKeyboardService : InputMethodService() {
         val toolViews = mutableListOf<View>()
         for (tool in toolbarCatalog().filter { it.id in mainRowIds }
             .sortedBy { mainRowIds.indexOf(it.id) }) {
-            val button = toolbarButton(tool.icon, tool.label, tool.panel,
+            val typing = isTypingToken() || pastePhotoChipActive()
+            val button = if (tool.id == "edit" && typing) {
+                toolbarButton(
+                    if (toolbarUserUnhidden) Icon.CLOSE else Icon.MORE,
+                    if (toolbarUserUnhidden) "Hide toolbar tools" else "Show toolbar tools",
+                    null, false
+                ) {
+                    toolbarUserUnhidden = !toolbarUserUnhidden
+                    toolbarToolsHidden = !toolbarUserUnhidden
+                    applyToolbarToolsVisibility()
+                    updateSuggestionsSoon()
+                }
+            } else toolbarButton(tool.icon, tool.label, tool.panel,
                 tool.isActive(panel), tool.action,
                 solidActive = tool.id == PcToggleLogic.TOOL_ID)
             button.tag = tool.id
@@ -2319,6 +2333,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun applyToolbarToolsVisibility() {
         for (view in toolbarToolViews) {
             view.visibility = if (!toolbarToolsHidden ||
+                view.tag == "edit" ||
                 PcToggleLogic.staysVisibleWhileTyping(view.tag as? String)) {
                 View.VISIBLE
             } else View.GONE
@@ -2373,7 +2388,8 @@ class LinkaKeyboardService : InputMethodService() {
             refreshToolbar()
             return
         }
-        toolbarToolsHidden = typing
+        if (!typing) toolbarUserUnhidden = false
+        toolbarToolsHidden = typing && !toolbarUserUnhidden
         // Always apply, not only on state change: with 8 pinned
         // tools a rebuild could leave fresh button views VISIBLE
         // while the flag already said hidden, so they never hid.
@@ -8501,6 +8517,15 @@ class LinkaKeyboardService : InputMethodService() {
             speechRecognizer?.stopListening()
             return
         }
+        if (language == "my" && !VoiceModel.isInstalled(this)) {
+            VoiceDiag.record(this,
+                "Myanmar voice blocked: model missing (" + VoiceModel.state(this) + ")")
+            Toast.makeText(this,
+                "Download the Myanmar voice model in Settings → Voice first.",
+                Toast.LENGTH_LONG).show()
+            openSettings(page = "Voice")
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -8509,7 +8534,7 @@ class LinkaKeyboardService : InputMethodService() {
             openSettings(requestMic = true)
             return
         }
-        if (language == "my" && VoiceModel.isInstalled(this)) {
+        if (language == "my") {
             startOfflineVoice()
             return
         }
