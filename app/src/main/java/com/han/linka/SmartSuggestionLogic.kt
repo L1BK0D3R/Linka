@@ -48,6 +48,19 @@ object SmartSuggestionLogic {
         return out.toList()
     }
 
+    /** True when the text immediately before [prefix] starts a new sentence. */
+    fun hasSentenceBoundaryBefore(
+        beforeText: String, prefix: String
+    ): Boolean {
+        val head = if (prefix.isNotEmpty() && beforeText.endsWith(prefix)) {
+            beforeText.dropLast(prefix.length)
+        } else beforeText
+        val trimmed = head.trimEnd()
+        val last = trimmed.lastOrNull()
+        return last == '။' || last == '၊' || last == '.' ||
+            last == '!' || last == '?' || head.endsWith("\n")
+    }
+
     /** Word before the current [prefix] in [beforeText], or null. */
     fun previousWord(beforeText: String, prefix: String): String? {
         val head = if (prefix.isNotEmpty() && beforeText.endsWith(prefix)) {
