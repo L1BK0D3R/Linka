@@ -1796,9 +1796,17 @@ class SettingsActivity : Activity() {
             ) {
                 showPersonalDictionaryDialog()
             }.apply { layoutParams = matchWrap(top = 8) })
-            addView(secondaryButton("Clear learned words") {
-                RecentWords(this@SettingsActivity).clear()
-                toast("Learned words cleared")
+            addView(secondaryButton("Clear learned words & predictions") {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Clear typing data?")
+                    .setMessage("This removes learned words and on-device next-word predictions. Your saved text and shortcuts will stay.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        RecentWords(this@SettingsActivity).clear()
+                        BigramStore(this@SettingsActivity).clear()
+                        toast("Learned typing data cleared")
+                    }
+                    .show()
             }.apply { layoutParams = matchWrap(top = 8) })
         })
     }
@@ -2441,6 +2449,23 @@ class SettingsActivity : Activity() {
                 setLineSpacing(0f, 1.25f)
                 setTextColor(muted)
             })
+            addView(body(
+                "On-device learning data: ${RecentWords(this@SettingsActivity).all().size} words and " +
+                    "${BigramStore(this@SettingsActivity).allMap().size} context groups."
+            ).apply { layoutParams = matchWrap(top = 12) })
+            addView(secondaryButton("Clear learned typing data") {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Clear typing data?")
+                    .setMessage("This removes learned words and next-word predictions stored on this device. Saved text, shortcuts and clipboard history are not affected.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        RecentWords(this@SettingsActivity).clear()
+                        BigramStore(this@SettingsActivity).clear()
+                        toast("Learned typing data cleared")
+                        buildUi()
+                    }
+                    .show()
+            }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Open autofill settings") {
                 try {
                     startActivity(
@@ -2452,7 +2477,7 @@ class SettingsActivity : Activity() {
                         startActivity(Intent(Settings.ACTION_SETTINGS))
                     } catch (e2: Exception) { /* nothing else */ }
                 }
-            })
+            }.apply { layoutParams = matchWrap(top = 8) })
         })
     }
 
