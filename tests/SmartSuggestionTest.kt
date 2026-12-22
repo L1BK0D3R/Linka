@@ -88,6 +88,9 @@ fun main() {
     check("RecentWords(this).learn(word)" in settings &&
         "store.forget(selected)" in settings,
         "personal dictionary uses the local learned-word store")
+    check("if (words.isNotEmpty())" in settings &&
+        "Do not attach an empty ListView" in settings,
+        "empty personal dictionary displays its message instead of a blank list")
     check("BigramStore(this@SettingsActivity).clear()" in settings &&
         "Clear learned typing data" in settings,
         "privacy controls clear both learned words and next-word predictions")
