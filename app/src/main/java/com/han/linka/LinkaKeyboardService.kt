@@ -364,6 +364,18 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        // Normalize saved language choices for the NLLB English ↔ Burmese offline integration.
+        if (prefs.translateMode != "online") {
+            if (prefs.translateSource !in setOf("auto", "en", "my")) {
+                prefs.translateSource = "auto"
+            }
+            if (prefs.translateTarget !in setOf("en", "my")) {
+                prefs.translateTarget = "my"
+            }
+            if (prefs.translateSource == prefs.translateTarget) {
+                prefs.translateSource = "auto"
+            }
+        }
         // User selected NLLB as the only offline translator; remove the legacy SMaLL-100 files.
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
         clipboardStore = ClipboardStore(this)
