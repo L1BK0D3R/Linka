@@ -4090,14 +4090,15 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
-        if (gifSearchCapture || emojiSearchCapture || translateCapture) {
+        // Translation has its own visible editor and Done/Cancel actions
+        // above the keyboard. Do not show the legacy one-line toolbar editor.
+        if (translateCapture) return
+
+        if (gifSearchCapture || emojiSearchCapture) {
             bar.addView(TextView(this).apply {
-                text = when {
-                    gifSearchCapture -> "GIF: " + gifQuery.ifEmpty { "type to search…" }
-                    emojiSearchCapture -> "Emoji: " + emojiQuery.ifEmpty { "type a name…" }
-                    else -> "Editing · ${translateInput.length}/2,000 · " +
-                        translateInput.ifEmpty { "type your text…" }
-                }
+                text = if (gifSearchCapture)
+                    "GIF: " + gifQuery.ifEmpty { "type to search…" }
+                else "Emoji: " + emojiQuery.ifEmpty { "type a name…" }
                 textSize = 13f; setTextColor(palette.keyText)
                 gravity = Gravity.CENTER_VERTICAL
                 isSingleLine = true
@@ -4105,36 +4106,21 @@ class LinkaKeyboardService : InputMethodService() {
                 setPadding(dp(8), 0, dp(4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, dp(toolbarStripHeightDp()), 1f)
             })
-            bar.addView(iconChip(
-                if (translateCapture) Icon.CHECK else Icon.SEARCH,
-                if (translateCapture) "Done" else "Search") {
-                when {
-                    gifSearchCapture -> submitGifSearch()
-                    emojiSearchCapture -> {
-                        emojiSearchCapture = false
-                        showPanel(Panel.EMOJI)
-                    }
-                    else -> {
-                        translateCapture = false
-                        showPanel(Panel.TRANSLATE)
-                    }
+            bar.addView(iconChip(Icon.SEARCH, "Search") {
+                if (gifSearchCapture) submitGifSearch()
+                else {
+                    emojiSearchCapture = false
+                    showPanel(Panel.EMOJI)
                 }
             })
             bar.addView(iconChip(Icon.CLOSE, "Cancel") {
-                when {
-                    gifSearchCapture -> {
-                        gifSearchCapture = false
-                        emojiCategory = -4
-                        showPanel(Panel.EMOJI)
-                    }
-                    emojiSearchCapture -> {
-                        emojiSearchCapture = false
-                        showPanel(Panel.EMOJI)
-                    }
-                    else -> {
-                        translateCapture = false
-                        showPanel(Panel.TRANSLATE)
-                    }
+                if (gifSearchCapture) {
+                    gifSearchCapture = false
+                    emojiCategory = -4
+                    showPanel(Panel.EMOJI)
+                } else {
+                    emojiSearchCapture = false
+                    showPanel(Panel.EMOJI)
                 }
             })
             return
