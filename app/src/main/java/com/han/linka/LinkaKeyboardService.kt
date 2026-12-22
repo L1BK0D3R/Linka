@@ -7481,7 +7481,7 @@ class LinkaKeyboardService : InputMethodService() {
     // --------------------------------------------------------------------- AI
     private fun buildAiPanel(): View {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(panelHeader("AI Assistant", Icon.SPARKLE, Icon.GEAR,
+        container.addView(panelHeader("AI Assistant", Icon.SPARKLE, Icon.GEAR,
             "Settings") { openSettings() })
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
