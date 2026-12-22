@@ -1785,7 +1785,7 @@ class LinkaKeyboardService : InputMethodService() {
         val autofillHeight = if (autofillRow?.parent === root &&
             autofillRow?.visibility == View.VISIBLE) 48 else 0
         // Reserve the unified Translate composer above the keyboard.
-        val available = dockedSafeHeightDp() - 10 - autofillHeight - 330
+        val available = dockedSafeHeightDp() - 10 - autofillHeight - 340
         val minimum = currentRows().size * 24
         return minOf(preferred, available.coerceAtLeast(minimum))
     }
@@ -1798,7 +1798,7 @@ class LinkaKeyboardService : InputMethodService() {
             panelHeightDp() + 46 + 40 + 156
         // Translate composer reserves a compact language row and editor above the keyboard.
         panel == Panel.TRANSLATE && translateCapture ->
-            translateCaptureKeyboardHeightDp() + 330
+            translateCaptureKeyboardHeightDp() + 340
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
