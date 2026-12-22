@@ -122,8 +122,16 @@ object TranslateLanguages {
 
     fun byCode(code: String): TranslateLanguage =
         if (code == TranslateLanguage.AUTO_CODE) TranslateLanguage.AUTO
-        else all.firstOrNull { it.code == code }
-            ?: all.first { it.code == "en" }
+        else all.firstOrNull { it.code == code } ?: run {
+            val locale = Locale.forLanguageTag(code)
+            val english = locale.getDisplayLanguage(Locale.ENGLISH)
+                .takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+                ?: "NLLB language ($code)"
+            val native = locale.getDisplayLanguage(locale)
+                .takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+                ?: english
+            TranslateLanguage(code, english, native)
+        }
 
     /** Case-insensitive match on English name, native name, or code. */
     fun filter(query: String): List<TranslateLanguage> {
