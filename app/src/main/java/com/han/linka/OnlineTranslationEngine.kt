@@ -44,6 +44,7 @@ object OnlineTranslationEngine {
 
     private fun apiCode(code: String): String? {
         val normalized = when (code.lowercase()) {
+            "my" -> "my-MM"
             "zh", "zh-cn", "zh-hans", "zh-sg" -> "zh-CN"
             "zh-tw", "zh-hant", "zh-hk" -> "zh-TW"
             "pt" -> "pt-PT"
