@@ -1969,10 +1969,12 @@ class LinkaKeyboardService : InputMethodService() {
                     if (toolbarUserUnhidden) "Hide toolbar tools" else "Show toolbar tools",
                     null, false,
                     onClick = {
+                        // toolbarButton() performs the single canonical
+                        // refresh after this callback. Do not update the
+                        // row/suggestions here as well: that caused two
+                        // competing visibility passes on one tap.
                         toolbarUserUnhidden = !toolbarUserUnhidden
                         toolbarToolsHidden = !toolbarUserUnhidden
-                        applyToolbarToolsVisibility()
-                        updateSuggestionsSoon()
                     }
                 )
             } else toolbarButton(tool.icon, tool.label, tool.panel,
