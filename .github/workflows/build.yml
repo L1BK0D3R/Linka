@@ -57,11 +57,48 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Linka.apk
 
+      - name: Create update manifest
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          run_number = int(os.environ["GITHUB_RUN_NUMBER"])
+          tag = f"v1.1.{run_number}"
+          repo = os.environ["GITHUB_REPOSITORY"]
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          message = event.get("head_commit", {}).get("message", "")
+          notes = next((line.strip() for line in message.splitlines() if line.strip()), "")
+          if not notes:
+              notes = "Bug fixes and improvements."
+
+          manifest = {
+              "tag": tag,
+              "name": f"Linka {tag}",
+              "notes": notes,
+              "version_code": run_number + 100,
+              "asset_name": "Linka.apk",
+              "asset_size": Path("Linka.apk").stat().st_size,
+              "asset_url": f"https://github.com/{repo}/releases/download/{tag}/Linka.apk"
+          }
+          Path("update.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          print(json.dumps(manifest, indent=2))
+          PY
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: linka-debug-apk
-          path: Linka.apk
+          path: |
+            Linka.apk
+            update.json
           if-no-files-found: error
 
       - name: Publish release
@@ -70,7 +107,9 @@ jobs:
         with:
           tag_name: v1.1.${{ github.run_number }}
           name: Linka v1.1.${{ github.run_number }}
-          files: Linka.apk
+          files: |
+            Linka.apk
+            update.json
           fail_on_unmatched_files: true
 
       - name: Clean up keystore
