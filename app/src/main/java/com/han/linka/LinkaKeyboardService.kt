@@ -175,8 +175,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var suggestionBar: LinearLayout? = null
     // Main-row tool buttons + ⋯. While a typed token is active, pinned
     // tools yield to suggestions; the Edit slot becomes the visibility
-    // toggle. Views are kept so updateSuggestions() can toggle them
-    // without rebuilding the toolbar or disturbing autofill surfaces.
+    // toggle. Keep view refs so unchanged typing states only update
+    // visibility in place; state transitions rebuild the toolbar.
     private var toolbarToolViews: List<View> = emptyList()
     // The ONE toolbar container currently in root (v2.00). Floating
     // mode puts the drag handle at root index 0 and the toolbar at 1,
@@ -1967,8 +1967,8 @@ class LinkaKeyboardService : InputMethodService() {
             .sortedBy { mainRowIds.indexOf(it.id) }) {
             val button = if (tool.id == "edit" && typing) {
                 toolbarButton(
-                    if (toolbarUserUnhidden) Icon.CLOSE else Icon.MORE,
-                    if (toolbarUserUnhidden) "Hide toolbar tools" else "Show toolbar tools",
+                    if (toolbarUserUnhidden) Icon.CHEVRON_UP else Icon.CHEVRON_DOWN,
+                    if (toolbarUserUnhidden) "Hide toolbar tools" else "Unhide toolbar tools",
                     null, false,
                     onClick = {
                         // toolbarButton() performs the single canonical
