@@ -1791,11 +1791,79 @@ class SettingsActivity : Activity() {
             addView(body("Hold a key and slide for its alternate. " +
                 "Flick Space to switch language; hold Space and drag " +
                 "in any direction for the 2D cursor."))
+            addView(secondaryButton(
+                "Manage learned words • ${RecentWords(this@SettingsActivity).all().size}"
+            ) {
+                showPersonalDictionaryDialog()
+            }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Clear learned words") {
                 RecentWords(this@SettingsActivity).clear()
                 toast("Learned words cleared")
             }.apply { layoutParams = matchWrap(top = 8) })
         })
+    }
+
+    /** Manage words learned automatically or added manually. */
+    private fun showPersonalDictionaryDialog() {
+        val store = RecentWords(this)
+        val words = store.all()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Learned words & personal dictionary")
+            .setMessage(
+                if (words.isEmpty()) "No learned words yet. Add words you use often."
+                else "Tap a word to remove it. Long-press suggestions on the keyboard to forget them quickly."
+            )
+            .setItems(words.toTypedArray()) { _, which ->
+                val selected = words.getOrNull(which) ?: return@setItems
+                AlertDialog.Builder(this)
+                    .setMessage("Remove \"$selected\" from your learned words?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove") { _, _ ->
+                        store.forget(selected)
+                        toast("Removed \"$selected\"")
+                        showPersonalDictionaryDialog()
+                    }
+                    .show()
+            }
+            .setNeutralButton("Add word", null)
+            .setPositiveButton("Done", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showAddPersonalWordDialog()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showAddPersonalWordDialog() {
+        val edit = EditText(this).apply {
+            hint = "Enter one word"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Add personal word")
+            .setView(edit)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val word = edit.text.toString().trim()
+                if (word.length !in 2..40 || word.any { it.isWhitespace() }) {
+                    toast("Enter one word (2–40 characters)")
+                    return@setOnClickListener
+                }
+                RecentWords(this).learn(word)
+                dialog.dismiss()
+                toast("Added \"$word\"")
+                showPersonalDictionaryDialog()
+            }
+        }
+        dialog.show()
     }
 
 
