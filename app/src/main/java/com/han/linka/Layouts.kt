@@ -214,21 +214,19 @@ object Layouts {
     }
 
     // -------------------------------------------------------------- Symbols
-    fun symbols(): List<List<KeyDef>> = listOf(
+    fun symbols(spaceLabel: String = "English"): List<List<KeyDef>> = listOf(
         row("1234567890"),
-        rowOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
-        listOf(KeyDef("?123", KeyType.NUMERIC, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
+        rowOf("@", "#", "$", "_", "&", "−", "+", "(", ")", "/"),
+        listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.15f)) +
             rowOf("*", "\"", "'", ":", ";", "!", "?") +
-            listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.0f),
-                KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.SYMBOLS_BACKSPACE_WEIGHT)),
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.15f)),
         listOf(
-            KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
-            KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
+            KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
             KeyDef(",", weight = 0.8f),
-            KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
-            KeyDef("space", KeyType.SPACE, weight = 3.2f),
-            KeyDef(".", weight = 0.9f),
-            KeyDef("⏎", KeyType.ENTER, weight = 1.4f)
+            KeyDef("1234", KeyType.NUMERIC, weight = 1.0f),
+            KeyDef(spaceLabel, KeyType.SPACE, weight = 3.2f),
+            KeyDef(".", weight = 0.8f),
+            KeyDef("↵", KeyType.ENTER, weight = 1.0f)
         )
     )
 
@@ -239,15 +237,15 @@ object Layouts {
     fun numeric(): List<List<KeyDef>> = listOf(
         listOf(KeyDef("+"), KeyDef("1"), KeyDef("2"), KeyDef("3"), KeyDef("%")),
         listOf(KeyDef("−"), KeyDef("4"), KeyDef("5"), KeyDef("6"), KeyDef("space", KeyType.SPACE)),
-        listOf(KeyDef("×"), KeyDef("7"), KeyDef("8"), KeyDef("9"), KeyDef("⌫", KeyType.BACKSPACE)),
-        listOf(KeyDef("÷"), KeyDef("("), KeyDef(")"), KeyDef(":"), KeyDef(";")),
+        listOf(KeyDef("*"), KeyDef("7"), KeyDef("8"), KeyDef("9"), KeyDef("⌫", KeyType.BACKSPACE)),
+        listOf(KeyDef("/"), KeyDef(""), KeyDef(""), KeyDef(""), KeyDef("")),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
-            KeyDef(",", weight = 0.72f),
+            KeyDef(",", weight = 0.8f),
             KeyDef("!?#", KeyType.SYMBOLS, weight = 1.0f),
-            KeyDef("0", weight = 1.65f),
+            KeyDef("0", weight = 1.7f),
             KeyDef("=", weight = 0.9f),
-            KeyDef(".", weight = 0.72f),
+            KeyDef(".", weight = 0.8f),
             KeyDef("↵", KeyType.ENTER, weight = 1.0f)
         )
     )
@@ -256,7 +254,7 @@ object Layouts {
     fun moreSymbols(): List<List<KeyDef>> = listOf(
         rowOf("~", "`", "±", "•", "√", "π", "÷", "×", "§", "∆"),
         rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "—"),
-        listOf(KeyDef("?123", KeyType.NUMERIC, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
+        listOf(KeyDef("1234", KeyType.NUMERIC, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
             rowOf("%", "©", "®", "™", "✓", "\\", "|", "<", ">") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.SYMBOLS_BACKSPACE_WEIGHT)),
         listOf(
@@ -292,7 +290,7 @@ object Layouts {
 
     /** Gboard bottom row: ?123 😀 , 🌐 [space] . ⏎ (Myanmar: ၊ / ။). */
     private fun bottomRow(myLabel: Boolean): List<KeyDef> = listOf(
-        KeyDef(if (myLabel) "?၁၂၃" else "?123", KeyType.NUMERIC, weight = 1.4f),
+        KeyDef(if (myLabel) "?၁၂၃" else "?123", KeyType.SYMBOLS, weight = 1.4f),
         KeyDef("😀", KeyType.EMOJI, weight = 0.9f),
         KeyDef(if (myLabel) "၊" else ",", weight = 0.8f, secondary = if (myLabel) "။" else null, hold = if (myLabel) listOf("။") else listOf(";", ":", "'")),
         KeyDef("🌐", KeyType.SWITCH_LANG, weight = 1.0f),
