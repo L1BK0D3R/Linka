@@ -14,7 +14,7 @@ import java.io.File
 import java.nio.LongBuffer
 
 /**
- * Experimental NLLB-200 distilled 600M INT8 mobile ONNX engine.
+ * NLLB-200 distilled 600M INT8 mobile ONNX translation engine.
  *
  * This is deliberately independent from the removed SMaLL-100 engine.
  * Language support is discovered from the language tokens in tokenizer.json.
