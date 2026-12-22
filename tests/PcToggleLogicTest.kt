@@ -100,15 +100,15 @@ fun main() {
     check("remember unknown is null",
         PcToggleLogic.rememberReturn("fr") == null)
 
-    // 8. While typing, PC stays visible like Edit + ⋯; other tools hide.
-    check("pc stays while typing",
-        PcToggleLogic.staysVisibleWhileTyping(PcToggleLogic.TOOL_ID))
-    check("edit stays while typing",
+    // 8. While a typed token is active, only the replacement Edit
+    //    slot (Hide/Unhide) and ⋯ stay visible. Every pinned tool,
+    //    including PC, is controlled by the toggle.
+    check("edit slot stays as Hide/Unhide",
         PcToggleLogic.staysVisibleWhileTyping("edit"))
-    check("more stays while typing",
+    check("more stays available",
         PcToggleLogic.staysVisibleWhileTyping("more"))
-    for (id in listOf("clipboard", "ai", "voice", "settings", null)) {
-        check("${id ?: "null"} hides while typing",
+    for (id in listOf("clipboard", "ai", "voice", "settings", "pc", null)) {
+        check("${id ?: "null"} is controlled by Hide/Unhide",
             !PcToggleLogic.staysVisibleWhileTyping(id))
     }
 
