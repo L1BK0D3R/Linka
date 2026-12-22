@@ -424,6 +424,7 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 translateCapture -> {
                     translateCapture = false
+                    refreshToolbar()
                     showPanel(Panel.TRANSLATE)
                 }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
@@ -1705,15 +1706,79 @@ class LinkaKeyboardService : InputMethodService() {
             else saved.coerceIn(emojiPanelMinDp(), emojiPanelMaxDp())
     }
 
+    /**
+     * Safe vertical space available to a docked IME, in dp. Use the
+     * maximum display bounds rather than the app's visible frame: the
+     * latter changes as the IME opens and would feed back into sizing.
+     */
+    private fun dockedSafeHeightDp(): Int {
+        val density = resources.displayMetrics.density
+        var screenHeightPx = resources.displayMetrics.heightPixels
+        var statusTopPx = 0
+        var bottomInsetPx = navInsetPx
+        val insets = window?.window?.decorView?.rootWindowInsets
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val wm = getSystemService(WindowManager::class.java)
+                if (wm != null) {
+                    screenHeightPx = maxOf(
+                        screenHeightPx, wm.maximumWindowMetrics.bounds.height())
+                }
+                if (insets != null) {
+                    statusTopPx = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.statusBars()).top
+                    val nav = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.navigationBars()).bottom
+                    val gestures = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.mandatorySystemGestures()).bottom
+                    val tappable = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.tappableElement()).bottom
+                    bottomInsetPx = maxOf(bottomInsetPx, nav, gestures, tappable)
+                }
+            } catch (e: Exception) {
+                // Display metrics and the last applied inset remain safe fallbacks.
+            }
+        } else if (insets != null) {
+            @Suppress("DEPRECATION")
+            statusTopPx = insets.systemWindowInsetTop
+            @Suppress("DEPRECATION")
+            bottomInsetPx = maxOf(bottomInsetPx, insets.systemWindowInsetBottom)
+        }
+        if (bottomInsetPx <= 0) {
+            val id = resources.getIdentifier(
+                "navigation_bar_height", "dimen", "android")
+            if (id != 0) bottomInsetPx = resources.getDimensionPixelSize(id)
+        }
+        return ((screenHeightPx - statusTopPx - bottomInsetPx) / density)
+            .toInt().coerceAtLeast(0)
+    }
+
+    /**
+     * The capture editor is a compact, fixed-height section. Reserve
+     * the toolbar/root/autofill space first, then give the remaining
+     * safe height to the keyboard rows without changing normal layout.
+     */
+    private fun translateCaptureKeyboardHeightDp(): Int {
+        val preferred = panelHeightDp()
+        if (prefs.floatingMode) return preferred
+        val autofillHeight = if (autofillRow?.parent === root &&
+            autofillRow?.visibility == View.VISIBLE) 48 else 0
+        val available = dockedSafeHeightDp() -
+            toolbarStripHeightDp() - 10 - autofillHeight - 112
+        val minimum = currentRows().size * 24
+        return minOf(preferred, available.coerceAtLeast(minimum))
+    }
+
     /** Height of the content frame for the currently shown panel. */
     private fun contentHeightDp(): Int = when {
         // Emoji search split: field + chips + ~3 result rows above a
         // full keyboard (Gboard grows the IME the same way).
         panel == Panel.EMOJI && emojiSearchMode ->
             panelHeightDp() + 46 + 40 + 156
-        // Translate typing split: keep the live editor above a full keyboard.
+        // Translate capture editor is exactly 112dp; the keyboard uses
+        // the remaining safe height on compact docked displays.
         panel == Panel.TRANSLATE && translateCapture ->
-            panelHeightDp() + 46 + 112
+            translateCaptureKeyboardHeightDp() + 112
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
@@ -1816,6 +1881,14 @@ class LinkaKeyboardService : InputMethodService() {
         maxOf(48, prefs.toolbarIconSizeDp + 24)
 
     private fun buildToolbar(): View {
+        // The live Translate editor has its own Done/Cancel controls.
+        // Hide the normal toolbar while composing so the editor and
+        // keyboard can fit inside the docked safe display area.
+        if (translateCapture) return View(this).apply {
+            tag = toolbarTag
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0)
+        }
         val container = LinearLayout(this).apply {
             tag = toolbarTag
             orientation = LinearLayout.VERTICAL
@@ -2426,7 +2499,8 @@ class LinkaKeyboardService : InputMethodService() {
                 resources.displayMetrics.density).toInt(),
             prefs.customizerMetrics, prefs.floatingMode)
         if (sidePad > 0) container.setPadding(dp(sidePad), 0, dp(sidePad), 0)
-        val rowHeight = (heightDp / rows.size).coerceAtLeast(38)
+        val minimumRowHeight = if (panel == Panel.TRANSLATE && translateCapture) 24 else 38
+        val rowHeight = (heightDp / rows.size).coerceAtLeast(minimumRowHeight)
         var bottomRowView: LinearLayout? = null
         var bottomRowKeys: List<KeyDef> = emptyList()
         for (rowKeys in rows) {
@@ -6746,16 +6820,20 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
 
-        container.addView(panelHeader("Translate", Icon.GLOBE, Icon.GEAR, "Translation settings") {
-            openSettings("Offline Translation")
-        })
+        if (!translateCapture) {
+            container.addView(panelHeader("Translate", Icon.GLOBE, Icon.GEAR, "Translation settings") {
+                openSettings("Offline Translation")
+            })
+        }
 
         translateCapturePreview = null
         translateCaptureCount = null
         if (translateCapture) {
             val editor = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(5), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(112))
+                setPadding(dp(10), dp(3), dp(10), dp(3))
             }
             val editorHeader = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -6776,6 +6854,8 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(palette.mutedText)
             }
             translateCaptureCount = count
+            editorHeader.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(14))
             editorHeader.addView(count)
             editor.addView(editorHeader)
 
@@ -6792,19 +6872,22 @@ class LinkaKeyboardService : InputMethodService() {
                 isVerticalScrollBarEnabled = true
                 background = rounded(palette.keyBackground, 12, palette.outline)
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(88)
-                ).apply { setMargins(0, dp(5), 0, dp(5)) }
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+                ).apply { setMargins(0, dp(4), 0, dp(4)) }
                 addView(preview)
             })
 
             val actions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
             }
             actions.addView(smallButton("Done") {
                 translateCapture = false
                 translateCapturePreview = null
                 translateCaptureCount = null
+                refreshToolbar()
                 showPanel(Panel.TRANSLATE)
                 updateSuggestionsSoon()
             })
@@ -6812,12 +6895,14 @@ class LinkaKeyboardService : InputMethodService() {
                 translateCapture = false
                 translateCapturePreview = null
                 translateCaptureCount = null
+                refreshToolbar()
                 showPanel(Panel.TRANSLATE)
                 updateSuggestionsSoon()
             })
             editor.addView(actions)
             container.addView(editor)
-            container.addView(buildKeyboard())
+            container.addView(buildKeyboard(
+                heightDp = translateCaptureKeyboardHeightDp()))
             return container
         }
 
@@ -6939,6 +7024,7 @@ class LinkaKeyboardService : InputMethodService() {
                 if (!translateBusy) {
                     feedback()
                     translateCapture = true
+                    refreshToolbar()
                     showPanel(Panel.TRANSLATE)
                     updateSuggestionsSoon()
                 }
