@@ -39,6 +39,13 @@ object TranslateLanguages {
             TranslateLanguage("zh-TW", "Chinese (Traditional)", "繁體中文"),
             TranslateLanguage("pt-BR", "Portuguese (Brazil)", "Português (Brasil)"),
             TranslateLanguage("fil", "Filipino", "Filipino"),
+            TranslateLanguage("ace", "Acehnese", "Bahsa Acèh"),
+            TranslateLanguage("ban", "Balinese", "Basa Bali"),
+            TranslateLanguage("bjn", "Banjarese", "Bahasa Banjar"),
+            TranslateLanguage("ceb", "Cebuano", "Cebuano"),
+            TranslateLanguage("min", "Minangkabau", "Baso Minangkabau"),
+            TranslateLanguage("war", "Waray", "Winaray"),
+            TranslateLanguage("yue", "Cantonese", "粵語"),
             TranslateLanguage("my", "Burmese", "မြန်မာ")
         ).forEach { byCode[it.code] = it }
 
