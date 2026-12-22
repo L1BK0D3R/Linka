@@ -1814,34 +1814,68 @@ class SettingsActivity : Activity() {
     private fun showPersonalDictionaryDialog() {
         val store = RecentWords(this)
         val words = store.all()
-        val builder = AlertDialog.Builder(this)
-            .setTitle("Learned words (${words.size})")
-            .setMessage(
-                if (words.isEmpty()) {
-                    "No learned words yet. Add words you use often."
-                } else {
-                    "Tap a word to remove it. Long-press suggestions on the keyboard to forget them quickly."
-                }
-            )
-
-        // Do not attach an empty ListView: Android hides the message when
-        // setItems() is used, which made a new/empty dictionary look blank.
-        if (words.isNotEmpty()) {
-            builder.setItems(words.toTypedArray()) { _, which ->
-                val selected = words.getOrNull(which) ?: return@setItems
-                AlertDialog.Builder(this)
-                    .setTitle("Remove learned word?")
-                    .setMessage("Remove \"$selected\" from your learned words?")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Remove") { _, _ ->
-                        store.forget(selected)
-                        toast("Removed \"$selected\"")
-                        showPersonalDictionaryDialog()
-                    }
-                    .show()
-            }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
         }
-        val dialog = builder
+
+        if (words.isEmpty()) {
+            content.addView(TextView(this).apply {
+                text = "No learned words yet. Add words you use often."
+                textSize = 14f
+                setTextColor(muted)
+                setPadding(0, dp(12), 0, dp(12))
+            })
+        } else {
+            content.addView(TextView(this).apply {
+                text = "Tap a word to remove it. Long-press suggestions on the keyboard to forget them quickly."
+                textSize = 13f
+                setTextColor(muted)
+                setPadding(0, dp(4), 0, dp(10))
+            })
+            val list = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            words.forEach { word ->
+                list.addView(TextView(this).apply {
+                    text = word
+                    textSize = 16f
+                    setTextColor(fg)
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(48)
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    background = ripple(null, 8)
+                    isClickable = true
+                    setOnClickListener {
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle("Remove learned word?")
+                            .setMessage("Remove \"$word\" from your learned words?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Remove") { _, _ ->
+                                store.forget(word)
+                                toast("Removed \"$word\"")
+                                showPersonalDictionaryDialog()
+                            }
+                            .show()
+                    }
+                })
+                list.addView(View(this).apply {
+                    setBackgroundColor(divider)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+                })
+            }
+            content.addView(ScrollView(this).apply {
+                isFillViewport = true
+                addView(list)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(320))
+            })
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Learned words (${words.size})")
+            .setView(content)
             .setNeutralButton("Add word", null)
             .setPositiveButton("Done", null)
             .create()
@@ -1883,16 +1917,11 @@ class SettingsActivity : Activity() {
                 }
                 dialog.dismiss()
                 toast("Added \"$word\"")
-                // Wait until the add dialog has fully closed before
-                // opening the refreshed list. Opening another AlertDialog
-                // inside the current dialog's click callback can leave the
-                // new list window behind the dismissing window on some devices.
                 edit.postDelayed({ showPersonalDictionaryDialog() }, 200)
             }
         }
         dialog.show()
     }
-
 
     private var voiceDownloading = false
 
