@@ -104,7 +104,7 @@ object TranslateLanguages {
             TranslateLanguage("my", "Burmese", "မြန်မာ")
         ).forEach { byCode[it.code] = it }
 
-        val legacy = mapOf("iw" to "he", "in" to "id", "ji" to "yi")
+        val legacy = mapOf("iw" to "he", "in" to "id", "ji" to "yi", "tl" to "fil")
         for (raw in Locale.getISOLanguages()) {
             val code = legacy[raw] ?: raw
             if (code in byCode) continue
