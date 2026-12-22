@@ -7709,9 +7709,6 @@ class LinkaKeyboardService : InputMethodService() {
             body.addView(buttons)
         }
         content.addView(body)
-        content.addView(Space(this).apply {
-            layoutParams = LinearLayout.LayoutParams(1, dp(6))
-        })
         container.addView(ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
