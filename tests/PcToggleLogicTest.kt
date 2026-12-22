@@ -140,6 +140,12 @@ fun main() {
         service.split("Icon.MONITOR").size - 1 == 1)
     check("typing visibility uses staysVisibleWhileTyping",
         service.contains("PcToggleLogic.staysVisibleWhileTyping"))
+    check("Edit slot rebuilds when typed-token state changes",
+        service.contains("if (toolbarTypingState != typing)") &&
+            service.contains("toolbarTypingState = typing") &&
+            service.contains("refreshToolbar()"))
+    check("photo chip alone does not activate Hide/Unhide",
+        !service.contains("val typing = isTypingToken() || pastePhotoChipActive()"))
     // Catalog size: 13 tools now; unpinned + 4 mode buttons keeps
     // the ⋯ grid total identical to v1.90 (17 - pinned).
     // 13 catalog entries + the ToolbarTool data-class declaration.
