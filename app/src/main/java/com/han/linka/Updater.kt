@@ -26,15 +26,18 @@ import java.security.MessageDigest
  */
 object Updater {
     private const val REPO = "L1BK0D3R/Linka"
-    private const val LATEST_URL =
-        "https://api.github.com/repos/$REPO/releases/latest"
+    // Static GitHub Release asset — no GitHub REST API or API rate limit.
+    private const val MANIFEST_URL =
+        "https://github.com/$REPO/releases/latest/download/update.json"
+    private const val RELEASE_DOWNLOAD_PREFIX =
+        "https://github.com/$REPO/releases/download/"
     private const val MAX_APK_BYTES = 256L * 1024 * 1024
 
     data class Release(
         val tag: String,
         val name: String,
         val notes: String,
-        val assetApiUrl: String,
+        val assetUrl: String,
         val assetName: String,
         val assetSize: Long,
         /** versionCode implied by the tag, or -1 when unknown. */
@@ -63,127 +66,66 @@ object Updater {
 
     /** Blocking network call — run on a background thread. */
     fun checkLatest(context: Context): Release {
-        val conn = open(LATEST_URL, "application/vnd.github+json")
+        val conn = open(MANIFEST_URL, "application/json")
         val code = conn.responseCode
-        if (code == 403 || code == 429) {
-            conn.disconnect()
-            throw UpdateException(
-                "GitHub rate limit reached. Please wait a while and " +
-                    "try Check for update again.")
-        }
         if (code == 404) {
             conn.disconnect()
-            throw UpdateException(
-                "No public release found yet. Please try again later.")
+            throw UpdateException("No update manifest found yet. Please try again later.")
         }
         if (code !in 200..299) {
             conn.disconnect()
-            throw UpdateException("GitHub returned HTTP $code")
+            throw UpdateException("Update manifest unavailable (HTTP $code). Please try again.")
         }
         val json = conn.inputStream.bufferedReader().use { it.readText() }
         conn.disconnect()
+
         val root = JSONObject(json)
-        val tag = root.optString("tag_name")
-        val assets = root.optJSONArray("assets")
-            ?: throw UpdateException("Latest release has no assets")
-        var asset: JSONObject? = null
-        for (i in 0 until assets.length()) {
-            val a = assets.optJSONObject(i) ?: continue
-            if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
-                asset = a
-                break
-            }
+        val tag = root.optString("tag").trim()
+        if (!Regex("""^v1\.1\.\d+$""").matches(tag)) {
+            throw UpdateException("Update manifest has an invalid version tag")
         }
-        val apk = asset ?: throw UpdateException("Latest release has no APK asset")
+        val assetName = root.optString("asset_name", "Linka.apk")
+        if (assetName != "Linka.apk") {
+            throw UpdateException("Update manifest has an invalid APK name")
+        }
+        val assetUrl = root.optString("asset_url").trim()
+        val expectedPrefix = "$RELEASE_DOWNLOAD_PREFIX$tag/"
+        if (!assetUrl.startsWith(expectedPrefix) || assetUrl.substringAfterLast('/') != assetName) {
+            throw UpdateException("Update manifest has an invalid APK URL")
+        }
+
         val (installedName, installedCode) = installedVersion(context)
-        val candidate = candidateCode(tag)
-        val newer = when {
-            candidate > 0 -> candidate > installedCode
-            else -> compareSemver(tag.removePrefix("v"), installedName) > 0
+        val tagCode = candidateCode(tag)
+        val candidate = root.optLong("version_code", tagCode)
+        if (candidate <= 100 || candidate != tagCode) {
+            throw UpdateException("Update manifest has an invalid version code")
         }
-        // The CI workflow publishes releases with no body, so "What's
-        // new" was empty. Fall back to the tagged commit's message,
-        // then to a generic line — notes are never blank.
-        var notes = cleanNotes(
-            if (root.isNull("body")) "" else root.optString("body"))
-        if (notes.isBlank()) {
-            notes = cleanNotes(commitMessageForTag(
-                tag, root.optString("target_commitish")))
-        }
-        if (notes.isBlank()) {
-            val label = if (candidate > 100) "build ${candidate - 100}"
-                else tag.removePrefix("v")
-            notes = "Bug fixes and improvements in $label."
-        }
+        val newer = candidate > installedCode
+        val label = "build " + (candidate - 100)
+        val notes = cleanNotes(root.optString("notes"))
+            .ifBlank { "Bug fixes and improvements in $label." }
+
         return Release(
             tag = tag,
             name = root.optString("name", tag),
             notes = notes,
-            assetApiUrl = apk.optString("url"),
-            assetName = apk.optString("name", "Linka.apk"),
-            assetSize = apk.optLong("size"),
+            assetUrl = assetUrl,
+            assetName = assetName,
+            assetSize = root.optLong("asset_size"),
             candidateCode = candidate,
             newerThanInstalled = newer
         )
     }
 
-    /** Normalise release notes / commit message for the dialog:
-     *  drop JSON "null", strip a conventional-commit prefix and the
-     *  version tag, keep the human-readable summary. */
+    /** Normalise release notes for the update dialog. */
     private fun cleanNotes(raw: String): String {
         var text = raw.trim()
         if (text.equals("null", ignoreCase = true)) return ""
-        // First paragraph only for commit messages (subject + body
-        // details are too long for the dialog); release bodies keep
-        // their lines for the dialog's own trimming.
         text = text.replace(
             Regex("""^(feat|fix|chore|refactor|perf|docs|style|test)(\([^)]*\))?!?:\s*"""),
             "")
         text = text.replace(Regex("""^v\d+\.\d+(\.\d+)?\s+"""), "")
         return text.trim().replaceFirstChar { it.uppercase() }
-    }
-
-    /** Commit message the release tag points at, or "" on any
-     *  failure (notes then fall back to a generic line). */
-    private fun commitMessageForTag(
-        tag: String, targetCommitish: String
-    ): String {
-        return try {
-            var sha = targetCommitish.trim()
-                .takeIf { it.matches(Regex("[0-9a-fA-F]{40}")) } ?: ""
-            if (sha.isBlank() && tag.isNotBlank()) {
-                val encoded = tag.replace("/", "%2F")
-                val ref = getJson(
-                    "https://api.github.com/repos/$REPO/git/ref/tags/$encoded") ?: return ""
-                val obj = ref.optJSONObject("object") ?: return ""
-                sha = obj.optString("sha")
-                if (obj.optString("type") == "tag" && sha.isNotBlank()) {
-                    // Annotated tag: dereference to the commit.
-                    val tagObj = getJson(
-                        "https://api.github.com/repos/$REPO/git/tags/$sha") ?: return ""
-                    sha = tagObj.optJSONObject("object")
-                        ?.optString("sha") ?: return ""
-                }
-            }
-            if (sha.isBlank()) return ""
-            val commit = getJson(
-                "https://api.github.com/repos/$REPO/commits/$sha")
-                ?: return ""
-            commit.optJSONObject("commit")?.optString("message") ?: ""
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun getJson(url: String): JSONObject? {
-        val conn = open(url, "application/vnd.github+json")
-        return try {
-            if (conn.responseCode !in 200..299) null
-            else JSONObject(
-                conn.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            conn.disconnect()
-        }
     }
 
     /** v1.1.<run> -> run + 100 (matches build.gradle.kts versionCode). */
@@ -227,15 +169,12 @@ object Updater {
             .takeIf { it.endsWith(".apk", ignoreCase = true) }
             ?: "Linka.apk"
         val out = File(dir, safeName)
-        val conn = open(release.assetApiUrl, "application/octet-stream")
+        val conn = open(release.assetUrl, "application/octet-stream")
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
                 throw UpdateException(
-                    if (code == 403 || code == 429)
-                        "Download failed: GitHub rate limit reached. " +
-                            "Please wait a while and try again."
-                    else "Download failed: GitHub returned HTTP $code")
+                    "Download failed: GitHub returned HTTP $code. Please try again.")
             }
             val total = if (release.assetSize > 0) release.assetSize
                 else conn.contentLengthLong
@@ -371,8 +310,8 @@ object Updater {
             readTimeout = 60_000
             instanceFollowRedirects = true
             setRequestProperty("Accept", accept)
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", "Linka-Keyboard-Updater")
+            setRequestProperty("Cache-Control", "no-cache")
         }
     }
 }
