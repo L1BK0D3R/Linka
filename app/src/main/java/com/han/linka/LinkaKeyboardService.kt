@@ -8132,7 +8132,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(aiText)
                 background = rounded(aiSurfaceRaised,
                     PanelMetrics.AI_ACTION_RADIUS_DP, aiBorder)
-                minWidth = dp(PanelMetrics.AI_ACTION_MIN_W_DP)
+                minimumWidth = dp(PanelMetrics.AI_ACTION_MIN_W_DP)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(PanelMetrics.AI_ACTION_H_DP))
                     .apply { setMargins(dp(3), 0, dp(3), 0) }

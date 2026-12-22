@@ -93,7 +93,7 @@ fun main() {
         !panel.contains("actions.chunked(3)"))
     check("all six AI actions retained",
         listOf("rewrite", "grammar", "translate", "shorten", "summarize", "emoji")
-            .all { panel.contains("\\"$it\\" to") })
+            .all { panel.contains("\"$it\" to") })
     check("context preview remains non-selectable",
         panel.contains("setTextIsSelectable(false)") &&
         panel.contains("SELECTED TEXT"))
