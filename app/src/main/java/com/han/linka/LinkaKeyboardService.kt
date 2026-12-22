@@ -6917,6 +6917,15 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
             }
+            actions.addView(smallButton("Paste") {
+                val clip = getSystemService(ClipboardManager::class.java)
+                    ?.primaryClip?.takeIf { it.itemCount > 0 }
+                val pasted = clip?.getItemAt(0)?.coerceToText(this@LinkaKeyboardService)
+                    ?.toString().orEmpty()
+                if (pasted.isNotBlank()) appendTranslateInput(pasted)
+                else Toast.makeText(this@LinkaKeyboardService,
+                    "Clipboard is empty.", Toast.LENGTH_SHORT).show()
+            })
             actions.addView(smallButton("Translate") {
                 translateCapture = false
                 translateCapturePreview = null
@@ -7118,13 +7127,17 @@ class LinkaKeyboardService : InputMethodService() {
         }
         inputActions.addView(smallButton("Use selected text") {
             if (!translateBusy) {
-                val ic = currentInputConnection
-                val selected = ic?.getSelectedText(0)?.toString()
-                val before = ic?.getTextBeforeCursor(2000, 0)?.toString() ?: ""
-                translateInput = (selected?.takeIf { it.isNotBlank() } ?: before).trim()
-                translateResult = null
-                translateStatus = ""
-                showPanel(Panel.TRANSLATE)
+                val selected = currentInputConnection
+                    ?.getSelectedText(0)?.toString()?.trim().orEmpty()
+                if (selected.isEmpty()) {
+                    Toast.makeText(this@LinkaKeyboardService,
+                        "Select text in the app first.", Toast.LENGTH_SHORT).show()
+                } else {
+                    translateInput = selected.take(2_000)
+                    translateResult = null
+                    translateStatus = ""
+                    showPanel(Panel.TRANSLATE)
+                }
             }
         })
         if (translateInput.isNotEmpty()) {
