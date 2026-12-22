@@ -364,6 +364,8 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        // User selected NLLB as the only offline translator; remove the legacy SMaLL-100 files.
+        NllbModelManager.removeLegacySmallModel(this)
         clipboardStore = ClipboardStore(this)
         recentWords = RecentWords(this)
         savedStore = SavedTextStore(this)
@@ -6931,7 +6933,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
 
         // The model is downloaded once; all translation after that is on-device.
-        val modelReady = TranslationModelManager.isInstalled(this)
+        val modelReady = NllbModelManager.isInstalled(this)
         val onlineMode = prefs.translateMode == "online"
         val modelNotice = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -6957,7 +6959,7 @@ class LinkaKeyboardService : InputMethodService() {
             })
             if (!onlineMode && !modelReady) {
                 addView(TextView(this@LinkaKeyboardService).apply {
-                    text = "Download · 609 MB  ›"
+                    text = "Download · 658 MB  ›"
                     textSize = 12f
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(palette.accent)
@@ -7005,13 +7007,25 @@ class LinkaKeyboardService : InputMethodService() {
                     if (!translateBusy && prefs.translateMode != mode) {
                         feedback()
                         prefs.translateMode = mode
+                        if (mode == "offline") {
+                            if (prefs.translateSource != TranslateLanguage.AUTO_CODE &&
+                                !TranslationLogic.supports(prefs.translateSource)) {
+                                prefs.translateSource = TranslateLanguage.AUTO_CODE
+                            }
+                            if (!TranslationLogic.supports(prefs.translateTarget)) {
+                                prefs.translateTarget = "my"
+                            }
+                            if (prefs.translateSource == prefs.translateTarget) {
+                                prefs.translateSource = TranslateLanguage.AUTO_CODE
+                            }
+                        }
                         translateResult = null
                         translateStatus = ""
                         showPanel(Panel.TRANSLATE)
                     }
                 }
             }
-        modeRow.addView(modeOption("Offline · On-device", "offline"))
+        modeRow.addView(modeOption("Offline · NLLB", "offline"))
         modeRow.addView(modeOption("Online · Gemini", "online"))
         body.addView(modeRow)
         if (onlineMode) {
@@ -7417,20 +7431,30 @@ class LinkaKeyboardService : InputMethodService() {
      */
     private fun langPickerItems(): List<TranslateLanguage> {
         val side = langPickerSide ?: return emptyList()
+        val offline = prefs.translateMode != "online"
+        val allowed: (TranslateLanguage) -> Boolean = {
+            !offline || it.code == "en" || it.code == "my"
+        }
         if (langQuery.isNotBlank()) {
             val pinned = prefs.translatePinned.toSet()
-            val matches = TranslateLanguages.filter(langQuery)
+            val matches = TranslateLanguages.filter(langQuery).filter(allowed)
             return matches.sortedByDescending { it.code in pinned }
         }
         val out = LinkedHashMap<String, TranslateLanguage>()
         if (side == 0) out[TranslateLanguage.AUTO_CODE] = TranslateLanguage.AUTO
         prefs.translatePinned.forEach { code ->
-            out[code] = TranslateLanguages.byCode(code)
+            val lang = TranslateLanguages.byCode(code)
+            if (allowed(lang)) out[code] = lang
         }
         prefs.translateRecent.forEach { code ->
-            if (code !in out) out[code] = TranslateLanguages.byCode(code)
+            if (code !in out) {
+                val lang = TranslateLanguages.byCode(code)
+                if (allowed(lang)) out[code] = lang
+            }
         }
-        TranslateLanguages.all.forEach { if (it.code !in out) out[it.code] = it }
+        TranslateLanguages.all.filter(allowed).forEach {
+            if (it.code !in out) out[it.code] = it
+        }
         return out.values.toList()
     }
 
@@ -7551,18 +7575,17 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.TRANSLATE)
             return
         }
-        if (!onlineMode && !TranslationModelManager.isInstalled(this)) {
+        if (!onlineMode && !NllbModelManager.isInstalled(this)) {
             translateResult = null
             translateStatus =
-                "Offline model is not installed. Open Settings → Offline Translation " +
-                "and download the model (about 609 MB) once, or switch to Online · Gemini."
+                "NLLB-200 is not installed. Open Settings → Offline Translation " +
+                "and download the model (about 658 MB), or switch to Online · Gemini."
             showPanel(Panel.TRANSLATE)
             return
         }
 
-        // Auto-detect is resolved before building the Gemini prompt. Online
-        // Gemini supports the full language picker; SMaLL-100 keeps its own
-        // explicit 100-language validation for offline inference.
+        // NLLB offline is currently exposed for English ↔ Burmese.
+        // Gemini online retains the full language picker.
         val sourceCode = if (prefs.translateSource == TranslateLanguage.AUTO_CODE) {
             TranslationLogic.detectSource(text)
         } else prefs.translateSource
@@ -7595,7 +7618,7 @@ class LinkaKeyboardService : InputMethodService() {
                         is AiClient.Result.Error -> "ERROR:" + response.message
                     }
                 } else {
-                    OfflineTranslationEngine(this).use { engine ->
+                    NllbOfflineTranslationEngine(this).use { engine ->
                         engine.translate(text, TranslationLogic.modelCode(sourceCode)!!,
                             TranslationLogic.modelCode(targetCode)!!)
                     }
@@ -7615,7 +7638,7 @@ class LinkaKeyboardService : InputMethodService() {
                     translateResult = result
                     translateStatus = if (onlineMode)
                         "Google Gemini · Online"
-                    else "SMaLL-100 · On this device"
+                    else "NLLB-200 · On this device"
                 }
                 if (panel == Panel.TRANSLATE && langPickerSide == null) {
                     showPanel(Panel.TRANSLATE)
