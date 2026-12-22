@@ -3281,8 +3281,10 @@ class LinkaKeyboardService : InputMethodService() {
                     return
                 }
                 if (translateCapture) {
-                    translateCapture = false
-                    runTranslate()
+                    // Enter inserts a line break while composing; translation is
+                    // started only from the explicit Translate action.
+                    translateInput += "\n"
+                    updateSuggestionsSoon()
                     return
                 }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
@@ -4065,9 +4067,10 @@ class LinkaKeyboardService : InputMethodService() {
                 text = when {
                     gifSearchCapture -> "GIF: " + gifQuery.ifEmpty { "type to search…" }
                     emojiSearchCapture -> "Emoji: " + emojiQuery.ifEmpty { "type a name…" }
-                    else -> translateInput.ifEmpty { "Type to translate…" }
+                    else -> "Editing · ${translateInput.length}/2,000 · " +
+                        translateInput.ifEmpty { "type your text…" }
                 }
-                textSize = 14f; setTextColor(palette.keyText)
+                textSize = 13f; setTextColor(palette.keyText)
                 gravity = Gravity.CENTER_VERTICAL
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.START
@@ -4075,15 +4078,18 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(0, dp(toolbarStripHeightDp()), 1f)
             })
             bar.addView(iconChip(
-                if (translateCapture) Icon.TRANSLATE else Icon.SEARCH,
-                if (translateCapture) "Translate" else "Search") {
+                if (translateCapture) Icon.CHECK else Icon.SEARCH,
+                if (translateCapture) "Done" else "Search") {
                 when {
                     gifSearchCapture -> submitGifSearch()
                     emojiSearchCapture -> {
                         emojiSearchCapture = false
                         showPanel(Panel.EMOJI)
                     }
-                    else -> { translateCapture = false; runTranslate() }
+                    else -> {
+                        translateCapture = false
+                        showPanel(Panel.TRANSLATE)
+                    }
                 }
             })
             bar.addView(iconChip(Icon.CLOSE, "Cancel") {
@@ -6737,6 +6743,7 @@ class LinkaKeyboardService : InputMethodService() {
 
         // The model is downloaded once; all translation after that is on-device.
         val modelReady = TranslationModelManager.isInstalled(this)
+        val onlineMode = prefs.translateMode == "online"
         val modelNotice = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -6748,15 +6755,18 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(2), dp(2), dp(2), dp(8)) }
             addView(TextView(this@LinkaKeyboardService).apply {
-                text = if (modelReady) "●  OFFLINE MODEL READY"
-                    else "○  OFFLINE MODEL NOT INSTALLED"
+                text = when {
+                    onlineMode -> "●  ONLINE TRANSLATION SELECTED"
+                    modelReady -> "●  OFFLINE MODEL READY"
+                    else -> "○  OFFLINE MODEL NOT INSTALLED"
+                }
                 textSize = 11.5f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(if (modelReady) palette.onAccentContainer else palette.mutedText)
                 layoutParams = LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
-            if (!modelReady) {
+            if (!onlineMode && !modelReady) {
                 addView(TextView(this@LinkaKeyboardService).apply {
                     text = "Download · 609 MB  ›"
                     textSize = 12f
@@ -6770,13 +6780,59 @@ class LinkaKeyboardService : InputMethodService() {
                 })
             } else {
                 addView(TextView(this@LinkaKeyboardService).apply {
-                    text = "No internet needed"
+                    text = if (onlineMode) "Internet required" else "No internet needed"
                     textSize = 11f
                     setTextColor(palette.onAccentContainer)
                 })
             }
         }
         body.addView(modelNotice)
+
+        // Provider selector. The choice is remembered between sessions.
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(1), dp(2), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { setMargins(dp(2), 0, dp(2), dp(2)) }
+        }
+        fun modeOption(label: String, mode: String): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                setTextColor(if (prefs.translateMode == mode)
+                    palette.onAccentContainer else palette.mutedText)
+                background = rounded(
+                    if (prefs.translateMode == mode) palette.accentContainer
+                    else palette.keyBackground, 11, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    marginEnd = dp(4)
+                }
+                attachPressEffect(this)
+                setOnClickListener {
+                    if (!translateBusy && prefs.translateMode != mode) {
+                        feedback()
+                        prefs.translateMode = mode
+                        translateResult = null
+                        translateStatus = ""
+                        showPanel(Panel.TRANSLATE)
+                    }
+                }
+            }
+        modeRow.addView(modeOption("Offline · On-device", "offline"))
+        modeRow.addView(modeOption("Online · Internet", "online"))
+        body.addView(modeRow)
+        if (onlineMode) {
+            body.addView(TextView(this).apply {
+                text = "Online mode sends your text to MyMemory. Free anonymous usage is limited."
+                textSize = 10.5f
+                setTextColor(palette.mutedText)
+                setPadding(dp(5), 0, dp(5), dp(5))
+            })
+        }
 
         // Source and target language cards, with a dedicated swap control.
         body.addView(buildTranslateLangBar())
@@ -6862,7 +6918,9 @@ class LinkaKeyboardService : InputMethodService() {
 
         // One clear primary action; disabled while inference is running.
         val translateButton = TextView(this).apply {
-            text = if (translateBusy) "Translating offline…" else "Translate"
+            text = if (translateBusy) {
+                if (prefs.translateMode == "online") "Translating online…" else "Translating offline…"
+            } else "Translate"
             textSize = 14.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
@@ -6910,7 +6968,7 @@ class LinkaKeyboardService : InputMethodService() {
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 addView(TextView(this@LinkaKeyboardService).apply {
-                    text = "● OFFLINE"
+                    text = if (prefs.translateMode == "online") "● ONLINE" else "● OFFLINE"
                     textSize = 10f
                     setTextColor(palette.onAccentContainer)
                 })
@@ -7291,32 +7349,40 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.TRANSLATE)
             return
         }
-        if (!TranslationModelManager.isInstalled(this)) {
+
+        val onlineMode = prefs.translateMode == "online"
+        if (!onlineMode && !TranslationModelManager.isInstalled(this)) {
             translateResult = null
             translateStatus =
                 "Offline model is not installed. Open Settings → Offline Translation " +
-                "and download the model (about 609 MB) once."
+                "and download the model (about 609 MB) once, or switch to Online."
             showPanel(Panel.TRANSLATE)
             return
         }
 
+        // MyMemory requires an explicit source language. The existing
+        // lightweight detector resolves Auto to Burmese or English.
         val source = TranslationLogic.resolveSource(prefs.translateSource, text)
         val target = TranslationLogic.modelCode(prefs.translateTarget)
         if (source.isBlank() || target == null) {
             translateResult = null
-            translateStatus = "This language is not supported by the offline model."
+            translateStatus = "This language is not supported by the selected translator."
             showPanel(Panel.TRANSLATE)
             return
         }
 
         translateBusy = true
-        translateStatus = "Translating offline…"
+        translateStatus = if (onlineMode) "Connecting to online translator…" else "Translating offline…"
         translateResult = null
         showPanel(Panel.TRANSLATE)
         Thread {
             val result = try {
-                OfflineTranslationEngine(this).use { engine ->
-                    engine.translate(text, source, target)
+                if (onlineMode) {
+                    OnlineTranslationEngine.translate(text, source, target)
+                } else {
+                    OfflineTranslationEngine(this).use { engine ->
+                        engine.translate(text, source, target)
+                    }
                 }
             } catch (e: Throwable) {
                 "ERROR:" + (e.message ?: e.javaClass.simpleName)
@@ -7331,7 +7397,9 @@ class LinkaKeyboardService : InputMethodService() {
                     translateStatus = "No translation was returned. Try a shorter sentence."
                 } else {
                     translateResult = result
-                    translateStatus = "Offline translation"
+                    translateStatus = if (onlineMode)
+                        "Online translation · MyMemory"
+                    else "Offline translation · On this device"
                 }
                 if (panel == Panel.TRANSLATE && langPickerSide == null) {
                     showPanel(Panel.TRANSLATE)
