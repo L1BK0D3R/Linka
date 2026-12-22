@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import java.io.File
 
 /**
  * Experimental NLLB-200 distilled 600M INT8 mobile ONNX engine.
@@ -32,7 +33,7 @@ class NllbOfflineTranslationEngine(
     private val tokenizer = HuggingFaceTokenizer.newInstance(
         NllbModelManager.tokenizerFile(context).inputStream(), null
     )
-    private val languageIds: Map<String, Long> = readLanguageIds(
+    private val languageIds: Map<String, Long> = loadLanguageIds(
         NllbModelManager.tokenizerFile(context)
     )
     private val decoderInputs = decoder.inputNames.toSet()
@@ -69,13 +70,9 @@ class NllbOfflineTranslationEngine(
             "Enter text up to 2,000 characters."
         }
         val sourceTokenName = nllbLanguageCode(sourceCode)
-            ?: throw IllegalArgumentException(
-                "The experimental NLLB benchmark currently supports English and Burmese only."
-            )
+            ?: throw IllegalArgumentException("This source language is not supported by the installed NLLB model.")
         val targetTokenName = nllbLanguageCode(targetCode)
-            ?: throw IllegalArgumentException(
-                "The experimental NLLB benchmark currently supports English and Burmese only."
-            )
+            ?: throw IllegalArgumentException("This target language is not supported by the installed NLLB model.")
         require(sourceTokenName != targetTokenName) {
             "Choose two different languages."
         }
@@ -165,10 +162,10 @@ class NllbOfflineTranslationEngine(
         }
     }
 
-    private fun nllbLanguageCode(code: String): String? = when (code.lowercase()) {
-        "en", "eng", "eng_latn" -> "eng_Latn"
-        "my", "mya", "mya_mymr" -> "mya_Mymr"
-        else -> null
+    private fun nllbLanguageCode(code: String): String? {
+        val direct = code.removePrefix("__").removeSuffix("__")
+        return direct.takeIf { it in languageIds }
+            ?: TranslationLogic.nllbTag(code, languageIds.keys)
     }
 
     private fun emptyPast(): Map<String, OnnxTensor> {
@@ -247,7 +244,28 @@ class NllbOfflineTranslationEngine(
         private const val MAX_INPUT_TOKENS = 1024
         private const val MAX_OUTPUT_TOKENS = 200
 
-        private fun readLanguageIds(file: java.io.File): Map<String, Long> {
+        private val LANGUAGE_TAG = Regex("^[a-z]{3}_[A-Z][a-z]{3}$")
+
+        @Volatile private var cachedTokenizerPath = ""
+        @Volatile private var cachedTokenizerLength = -1L
+        @Volatile private var cachedTokenizerModified = -1L
+        @Volatile private var cachedLanguageIds: Map<String, Long>? = null
+
+        /** Exposes only language tags actually present in the installed tokenizer. */
+        fun supportedLanguageTags(context: android.content.Context): Set<String> =
+            loadLanguageIds(NllbModelManager.tokenizerFile(context)).keys
+
+        @Synchronized
+        private fun loadLanguageIds(file: File): Map<String, Long> {
+            val path = file.absolutePath
+            val length = file.length()
+            val modified = file.lastModified()
+            cachedLanguageIds?.let {
+                if (cachedTokenizerPath == path &&
+                    cachedTokenizerLength == length &&
+                    cachedTokenizerModified == modified) return it
+            }
+
             val root = JSONObject(file.readText())
             val result = HashMap<String, Long>()
             val vocab = root.optJSONObject("model")?.optJSONObject("vocab")
@@ -256,7 +274,7 @@ class NllbOfflineTranslationEngine(
                 while (keys.hasNext()) {
                     val token = keys.next()
                     val normalized = token.removePrefix("__").removeSuffix("__")
-                    if (normalized.endsWith("_Latn") || normalized.endsWith("_Mymr")) {
+                    if (LANGUAGE_TAG.matches(normalized)) {
                         val id = vocab.optLong(token, -1L)
                         if (id >= 0L) result[normalized] = id
                     }
@@ -270,13 +288,20 @@ class NllbOfflineTranslationEngine(
                     val token = item.optString("content")
                     val id = item.optLong("id", -1L)
                     val normalized = token.removePrefix("__").removeSuffix("__")
-                    if (id >= 0L &&
-                        (normalized.endsWith("_Latn") || normalized.endsWith("_Mymr"))) {
+                    if (id >= 0L && LANGUAGE_TAG.matches(normalized)) {
                         result[normalized] = id
                     }
                 }
             }
-            return result
+
+            check(result.containsKey("eng_Latn") && result.containsKey("mya_Mymr")) {
+                "NLLB tokenizer is missing required English or Burmese language tokens."
+            }
+            cachedTokenizerPath = path
+            cachedTokenizerLength = length
+            cachedTokenizerModified = modified
+            cachedLanguageIds = result.toMap()
+            return cachedLanguageIds!!
         }
     }
 }
