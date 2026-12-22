@@ -1973,10 +1973,10 @@ class LinkaKeyboardService : InputMethodService() {
                     toolbarToolsHidden = !toolbarUserUnhidden
                     animateToolbarToolsVisibility(toolbarToolsHidden)
                     (visibilityToggle as? IconView)?.setIcon(
-                        if (toolbarUserUnhidden) Icon.CHEVRONS_RIGHT else Icon.CHEVRONS_LEFT,
+                        if (toolbarUserUnhidden) Icon.CHEVRONS_LEFT else Icon.CHEVRONS_RIGHT,
                         palette.keyText)
                     visibilityToggle.contentDescription =
-                        if (toolbarUserUnhidden) "Unhide pinned tools" else "Hide pinned tools"
+                        if (toolbarUserUnhidden) "Hide pinned tools" else "Unhide pinned tools"
                 },
                 refreshAfterClick = false
             )
