@@ -21,6 +21,21 @@ private fun check(name: String, cond: Boolean) {
 
 fun main() {
     val m = PanelMetrics
+    val colors = LinkaDarkColors
+
+    // Shared dark palette must stay aligned with the redesigned AI panel.
+    check("dark background matches AI palette", colors.BACKGROUND == 0xFF0E1117.toInt())
+    check("dark card surface matches AI palette", colors.SURFACE == 0xFF161B24.toInt())
+    check("dark raised surface matches AI palette", colors.SURFACE_RAISED == 0xFF1D242F.toInt())
+    check("dark border matches AI palette", colors.BORDER == 0xFF2F3948.toInt())
+    check("dark text and muted text match AI palette",
+        colors.TEXT == 0xFFEEF2F8.toInt() && colors.MUTED == 0xFF919DAF.toInt())
+    check("dark periwinkle accent matches AI palette",
+        colors.ACCENT == 0xFF91ABFF.toInt())
+    check("dark accent container and text match AI palette",
+        colors.ACCENT_SURFACE == 0xFF263553.toInt() &&
+            colors.ACCENT_TEXT == 0xFFDCE6FF.toInt() &&
+            colors.ON_ACCENT == 0xFF0D121D.toInt())
 
     // Old sizes (v1.86) for comparison.
     val oldHeader = 46

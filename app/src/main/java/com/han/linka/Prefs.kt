@@ -379,7 +379,7 @@ class Prefs(context: Context) {
          * Settings → GIF overrides it.
          */
         const val BUILT_IN_GIPHY_KEY: String = "QohR9GkuLFxIkfyuFoMCVdzAMenozG4o"
-        const val DEFAULT_ACCENT: Int = 0xFF2563EB.toInt() // muted blue
+        const val DEFAULT_ACCENT: Int = 0xFF91ABFF.toInt() // muted blue
         /** All customizable toolbar tools, in catalog order. */
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
             "clipboard", "edit", "ai", "voice", "saved", "translate",
@@ -391,7 +391,7 @@ class Prefs(context: Context) {
             listOf("clipboard", "edit", "ai", "voice")
         const val MAX_TOOLBAR_TOOLS = 8
         val ACCENTS: List<Pair<String, Int>> = listOf(
-            "Blue" to 0xFF2563EB.toInt(),
+            "Blue" to 0xFF91ABFF.toInt(),
             "Teal" to 0xFF0F766E.toInt(),
             "Purple" to 0xFF7C3AED.toInt(),
             "Orange" to 0xFFEA580C.toInt(),
@@ -436,31 +436,42 @@ data class Palette(
             builtin(prefs, context)
 
         private fun builtin(prefs: Prefs, context: Context): Palette {
-            // AMOLED: pure-black background, charcoal keys, accent kept
-            // (idea from GboardSamsung's AMOLED theme).
+            // The same Linka charcoal + periwinkle palette is shared
+            // by the keyboard, toolbar and every panel. AMOLED keeps
+            // its pure-black base while using the same raised surfaces.
             if (prefs.themeMode == "amoled") return Palette(
                 background = Color.BLACK,
-                keyBackground = 0xFF141414.toInt(),
-                specialKeyBackground = 0xFF0A0A0A.toInt(),
-                keyText = 0xFFF1F3F5.toInt(),
-                mutedText = 0xFF9BA1AB.toInt(),
+                keyBackground = LinkaDarkColors.SURFACE,
+                specialKeyBackground = LinkaDarkColors.SURFACE_RAISED,
+                keyText = LinkaDarkColors.TEXT,
+                mutedText = LinkaDarkColors.MUTED,
                 accent = prefs.accent,
-                accentContainer = blend(prefs.accent, Color.BLACK, 0.32f),
-                onAccentContainer = 0xFFF1F3F5.toInt(),
-                outline = 0xFF262626.toInt(),
-                dark = true
+                accentContainer = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LinkaDarkColors.ACCENT_SURFACE
+                    else blend(prefs.accent, Color.BLACK, 0.32f),
+                onAccentContainer = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LinkaDarkColors.ACCENT_TEXT else LinkaDarkColors.TEXT,
+                outline = LinkaDarkColors.BORDER,
+                dark = true,
+                onAccent = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LinkaDarkColors.ON_ACCENT else Color.WHITE
             )
             return if (prefs.isDark(context)) Palette(
-                background = 0xFF202124.toInt(),
-                keyBackground = 0xFF3C4043.toInt(),
-                specialKeyBackground = 0xFF303238.toInt(),
-                keyText = 0xFFF1F3F5.toInt(),
-                mutedText = 0xFF9BA1AB.toInt(),
+                background = LinkaDarkColors.BACKGROUND,
+                keyBackground = LinkaDarkColors.SURFACE,
+                specialKeyBackground = LinkaDarkColors.SURFACE_RAISED,
+                keyText = LinkaDarkColors.TEXT,
+                mutedText = LinkaDarkColors.MUTED,
                 accent = prefs.accent,
-                accentContainer = blend(prefs.accent, 0xFF1B1C1F.toInt(), 0.32f),
-                onAccentContainer = 0xFFF1F3F5.toInt(),
-                outline = 0xFF3A3D44.toInt(),
-                dark = true
+                accentContainer = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LinkaDarkColors.ACCENT_SURFACE
+                    else blend(prefs.accent, LinkaDarkColors.BACKGROUND, 0.32f),
+                onAccentContainer = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LinkaDarkColors.ACCENT_TEXT else LinkaDarkColors.TEXT,
+                outline = LinkaDarkColors.BORDER,
+                dark = true,
+                onAccent = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LinkaDarkColors.ON_ACCENT else Color.WHITE
             ) else Palette(
                 background = 0xFFDDE2E9.toInt(),
                 keyBackground = 0xFFFFFFFF.toInt(),

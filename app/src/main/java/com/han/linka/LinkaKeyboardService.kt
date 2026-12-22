@@ -7957,17 +7957,22 @@ class LinkaKeyboardService : InputMethodService() {
 
     // --------------------------------------------------------------------- AI
     private fun buildAiPanel(): View {
-        // AI uses its own dark surface so the assistant stays consistent
-        // even when the user's keyboard theme is light.
-        val aiBg = Color.rgb(14, 17, 23)
-        val aiSurface = Color.rgb(22, 27, 36)
-        val aiSurfaceRaised = Color.rgb(29, 36, 47)
-        val aiBorder = Color.rgb(47, 57, 72)
-        val aiText = Color.rgb(238, 242, 248)
-        val aiMuted = Color.rgb(145, 157, 175)
-        val aiAccent = Color.rgb(145, 171, 255)
-        val aiAccentSurface = Color.rgb(38, 53, 83)
-        val aiAccentText = Color.rgb(220, 230, 255)
+        // In dark themes the AI panel consumes the same shared palette
+        // as every other toolbar surface. In light mode it keeps its
+        // intentionally dark standalone appearance.
+        val aiBg = if (palette.dark) palette.background else LinkaDarkColors.BACKGROUND
+        val aiSurface = if (palette.dark) palette.keyBackground else LinkaDarkColors.SURFACE
+        val aiSurfaceRaised = if (palette.dark) palette.specialKeyBackground
+            else LinkaDarkColors.SURFACE_RAISED
+        val aiBorder = if (palette.dark) palette.outline else LinkaDarkColors.BORDER
+        val aiText = if (palette.dark) palette.keyText else LinkaDarkColors.TEXT
+        val aiMuted = if (palette.dark) palette.mutedText else LinkaDarkColors.MUTED
+        val aiAccent = if (palette.dark) palette.accent else LinkaDarkColors.ACCENT
+        val aiAccentSurface = if (palette.dark) palette.accentContainer
+            else LinkaDarkColors.ACCENT_SURFACE
+        val aiAccentText = if (palette.dark) palette.onAccentContainer
+            else LinkaDarkColors.ACCENT_TEXT
+        val aiOnAccent = if (palette.dark) palette.onAccent else LinkaDarkColors.ON_ACCENT
 
         fun aiIconButton(icon: Icon, description: String, onClick: () -> Unit): View =
             IconView(this, icon, aiText, 20f).apply {
@@ -7986,7 +7991,7 @@ class LinkaKeyboardService : InputMethodService() {
             textSize = 13f
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(if (primary) Color.rgb(13, 18, 29) else aiText)
+            setTextColor(if (primary) aiOnAccent else aiText)
             background = rounded(if (primary) aiAccent else aiSurfaceRaised, 13,
                 if (primary) aiAccent else aiBorder)
             minHeight = dp(42)
@@ -8213,7 +8218,7 @@ class LinkaKeyboardService : InputMethodService() {
                     gravity = Gravity.CENTER
                     setPadding(dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0,
                         dp(PanelMetrics.AI_TONE_CHIP_PAD_H_DP), 0)
-                    setTextColor(if (selected) Color.rgb(13, 18, 29) else aiText)
+                    setTextColor(if (selected) aiOnAccent else aiText)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     background = rounded(if (selected) aiAccent else aiSurfaceRaised,
                         PanelMetrics.AI_TONE_CHIP_RADIUS_DP,
