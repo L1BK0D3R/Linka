@@ -54,6 +54,7 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     // In-app update state (kept across buildUi() rebuilds on resume).
     private var translationDownloading = false
+    private var nllbDownloading = false
     private var updateStatus: String? = null
     private var updateRelease: Updater.Release? = null
     private var updateBusy = false
@@ -270,7 +271,7 @@ class SettingsActivity : Activity() {
                 if (TranslationModelManager.isInstalled(this)) "Ready • English ↔ မြန်မာ"
                 else "Download model • about 609 MB",
                 "offline translate translation english myanmar burmese model download") {
-                listOf(offlineTranslationCard())
+                listOf(offlineTranslationCard(), nllbExperimentalCard())
             },
             Page("AI (Gemini)", Icon.SPARKLE,
                 if (prefs.geminiApiKey.isBlank()) "Add your free API key"
@@ -1768,6 +1769,174 @@ class SettingsActivity : Activity() {
                         .setPositiveButton("Delete") { _, _ ->
                             TranslationModelManager.delete(this@SettingsActivity)
                             toast("Offline translation model deleted")
+                            buildUi()
+                        }
+                        .show()
+                }.apply { layoutParams = matchWrap(top = 8) })
+            }
+        })
+    }
+
+    /**
+     * Isolated NLLB-200 experiment. It never changes or deletes SMaLL-100.
+     * The paired smoke test runs the two engines sequentially to avoid
+     * holding both large ONNX models in memory at the same time.
+     */
+    private fun nllbExperimentalCard(): View = cardView {
+        val installed = NllbModelManager.isInstalled(this@SettingsActivity)
+        val smallInstalled = TranslationModelManager.isInstalled(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(rowLabel("Experimental NLLB-200 INT8"))
+            addView(body(
+                "Optional 658 MB model for non-commercial quality testing. " +
+                    "SMaLL-100 remains unchanged and stays as the active offline model. " +
+                    "NLLB currently tests English ↔ Burmese only. " +
+                    "License: CC-BY-NC-4.0; not for commercial distribution."
+            ).apply { layoutParams = matchWrap(top = 6) })
+            addView(body(
+                "Attribution: Meta AI / NLLB Team, Xenova, and boat1603. " +
+                    "Model files are SHA-256 checked before installation."
+            ).apply { layoutParams = matchWrap(top = 4) })
+            val status = body(NllbModelManager.state(this@SettingsActivity))
+                .apply { layoutParams = matchWrap(top = 10) }
+            addView(status)
+
+            if (!installed) {
+                addView(primaryButton(
+                    if (nllbDownloading) "Downloading NLLB-200…" else
+                        "Download experimental NLLB-200 (about 658 MB)"
+                ) {
+                    if (nllbDownloading) return@primaryButton
+                    nllbDownloading = true
+                    status.text = "Preparing NLLB download…"
+                    Thread {
+                        try {
+                            NllbModelManager.download(this@SettingsActivity) { file, pct ->
+                                runOnUiThread {
+                                    status.text = "Verifying / downloading " + file +
+                                        " • " + pct + "%"
+                                }
+                            }
+                            runOnUiThread {
+                                nllbDownloading = false
+                                toast("Experimental NLLB-200 is installed")
+                                buildUi()
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                nllbDownloading = false
+                                status.text = "NLLB download failed: " +
+                                    (e.message ?: "Check your connection and retry.")
+                            }
+                        }
+                    }.start()
+                }.apply { layoutParams = matchWrap(top = 10) })
+            } else {
+                addView(secondaryButton("Test NLLB · English → Myanmar") {
+                    status.text = "Loading NLLB and translating a test sentence…"
+                    Thread {
+                        val result = try {
+                            val started = System.nanoTime()
+                            val translated = NllbOfflineTranslationEngine(
+                                this@SettingsActivity
+                            ).use {
+                                it.translate("Hello, how are you?", "en", "my")
+                            }
+                            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+                            "NLLB result (" + elapsedMs + " ms, including model load):\n" +
+                                translated
+                        } catch (e: Throwable) {
+                            "NLLB test failed: " +
+                                (e.message ?: e.javaClass.simpleName)
+                        }
+                        runOnUiThread { status.text = result }
+                    }.start()
+                }.apply { layoutParams = matchWrap(top = 10) })
+
+                addView(secondaryButton("Compare SMaLL-100 vs NLLB · 2-sentence smoke test") {
+                    if (!smallInstalled) {
+                        status.text = "Download the existing SMaLL-100 model first. " +
+                            "It will remain untouched."
+                        return@secondaryButton
+                    }
+                    status.text = "Running paired test. Models load one at a time…"
+                    Thread {
+                        val samples = listOf(
+                            Triple(
+                                "Please clean the room before 2 PM.",
+                                "en", "my"
+                            ),
+                            Triple(
+                                "အခန်းကို သန့်ရှင်းရေးလုပ်ပြီးရင် supervisor ကို အသိပေးပါ။",
+                                "my", "en"
+                            )
+                        )
+                        val smallResults = ArrayList<String>()
+                        val nllbResults = ArrayList<String>()
+                        var smallLoadMs = 0L
+                        var nllbLoadMs = 0L
+                        val smallTimes = ArrayList<Long>()
+                        val nllbTimes = ArrayList<Long>()
+                        val report = try {
+                            val smallLoadStarted = System.nanoTime()
+                            OfflineTranslationEngine(this@SettingsActivity).use { engine ->
+                                smallLoadMs = (System.nanoTime() - smallLoadStarted) /
+                                    1_000_000L
+                                for ((input, source, target) in samples) {
+                                    val started = System.nanoTime()
+                                    smallResults.add(engine.translate(input, source, target))
+                                    smallTimes.add((System.nanoTime() - started) / 1_000_000L)
+                                }
+                            }
+
+                            val nllbLoadStarted = System.nanoTime()
+                            NllbOfflineTranslationEngine(this@SettingsActivity).use { engine ->
+                                nllbLoadMs = (System.nanoTime() - nllbLoadStarted) /
+                                    1_000_000L
+                                for ((input, source, target) in samples) {
+                                    val started = System.nanoTime()
+                                    nllbResults.add(engine.translate(input, source, target))
+                                    nllbTimes.add((System.nanoTime() - started) / 1_000_000L)
+                                }
+                            }
+
+                            buildString {
+                                append("SMOKE TEST ONLY · 2 samples\n")
+                                append("SMaLL-100 load: ").append(smallLoadMs).append(" ms\n")
+                                append("NLLB load: ").append(nllbLoadMs).append(" ms\n\n")
+                                for (i in samples.indices) {
+                                    append(if (i == 0) "EN → MY" else "MY → EN")
+                                    append("\nInput: ").append(samples[i].first)
+                                    append("\nSMaLL-100 (").append(smallTimes[i])
+                                        .append(" ms): ").append(smallResults[i])
+                                    append("\nNLLB (").append(nllbTimes[i])
+                                        .append(" ms): ").append(nllbResults[i])
+                                    append("\n\n")
+                                }
+                                append("Review meaning and naturalness manually. ")
+                                append("Two samples are not a final quality score.")
+                            }
+                        } catch (e: Throwable) {
+                            "Comparison failed: " +
+                                (e.message ?: e.javaClass.simpleName)
+                        }
+                        runOnUiThread { status.text = report }
+                    }.start()
+                }.apply { layoutParams = matchWrap(top = 8) })
+
+                addView(secondaryButton("Delete experimental NLLB model") {
+                    AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("Delete experimental NLLB model?")
+                        .setMessage(
+                            "This removes only the separate NLLB download (about 658 MB). " +
+                                "Your existing SMaLL-100 model will not be affected."
+                        )
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            NllbModelManager.delete(this@SettingsActivity)
+                            toast("Experimental NLLB model deleted")
                             buildUi()
                         }
                         .show()
