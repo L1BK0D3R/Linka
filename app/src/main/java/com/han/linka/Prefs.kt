@@ -318,6 +318,11 @@ class Prefs(context: Context) {
         get() = sp.getString("translate_target", "my") ?: "my"
         set(v) = sp.edit().putString("translate_target", v).apply()
 
+    /** Preferred translation provider: offline (on-device) or online. */
+    var translateMode: String
+        get() = sp.getString("translate_mode", "offline") ?: "offline"
+        set(v) = sp.edit().putString("translate_mode", v).apply()
+
     /** Pinned translate languages (codes, pin order) — shown first. */
     var translatePinned: List<String>
         get() = stringList("translate_pinned")
