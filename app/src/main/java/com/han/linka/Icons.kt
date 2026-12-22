@@ -19,7 +19,8 @@ enum class Icon {
     CHEVRON_LEFT, CHEVRON_RIGHT, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT,
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
-    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL, FLOATING
+    TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL, FLOATING,
+    DRAG_HANDLE
 }
 
 class IconView(
@@ -626,6 +627,13 @@ class IconView(
                 circle(c, 5f, 12f, 1.55f, filled = true)
                 circle(c, 12f, 12f, 1.55f, filled = true)
                 circle(c, 19f, 12f, 1.55f, filled = true)
+            }
+            Icon.DRAG_HANDLE -> {
+                for (x in listOf(8f, 16f)) {
+                    for (y in listOf(6f, 12f, 18f)) {
+                        circle(c, x, y, 1.35f, filled = true)
+                    }
+                }
             }
         }
     }
