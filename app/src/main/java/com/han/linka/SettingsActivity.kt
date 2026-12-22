@@ -480,31 +480,41 @@ class SettingsActivity : Activity() {
                 buildUi()
             }.apply { layoutParams = matchWrap(top = 12) })
         }
-        // Identity header: app icon, name, installed version.
+        // Clean Pixel-style identity header with a restrained accent surface.
         content.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(10), dp(4), dp(8))
+            setPadding(dp(2), dp(14), dp(2), dp(12))
             layoutParams = matchWrap()
-            addView(ImageView(this@SettingsActivity).apply {
-                setImageResource(applicationInfo.icon)
-                contentDescription = "Linka app icon"
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            addView(FrameLayout(this@SettingsActivity).apply {
+                background = rounded(secondaryContainer, 18)
+                layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+                addView(ImageView(this@SettingsActivity).apply {
+                    setImageResource(applicationInfo.icon)
+                    contentDescription = "Linka app icon"
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = FrameLayout.LayoutParams(dp(42), dp(42)).apply {
+                        gravity = Gravity.CENTER
+                    }
+                })
             })
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14), 0, 0, 0)
                 addView(TextView(this@SettingsActivity).apply {
                     text = "Linka"
-                    textSize = 20f
-                    typeface = Typeface.create(
-                        "sans-serif-medium", Typeface.NORMAL)
+                    textSize = 25f
+                    letterSpacing = -0.025f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(fg)
                 })
                 addView(TextView(this@SettingsActivity).apply {
-                    text = Updater.installedDisplay(this@SettingsActivity)
-                    textSize = 13.5f
+                    text = "Your keyboard, your way  ·  " +
+                        Updater.installedDisplay(this@SettingsActivity)
+                    textSize = 12.5f
                     setTextColor(muted)
+                    setPadding(0, dp(2), 0, 0)
                 })
             })
         })
@@ -634,7 +644,7 @@ class SettingsActivity : Activity() {
             })
             val groupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = cardBackground()
+                background = rounded(card, 20, divider)
                 clipToOutline = true
                 layoutParams = matchWrap()
             }
@@ -653,24 +663,31 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** Compact dashboard shortcut for the most-used settings pages. */
+    /** Compact dashboard shortcut with a quiet tonal icon container. */
     private fun quickAccessTile(
         label: String, icon: Icon, summary: String
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12), dp(10), dp(8), dp(10))
-        background = cardBackground()
+        setPadding(dp(12), dp(12), dp(8), dp(11))
+        background = rounded(card, 18, divider)
         isClickable = true
         isFocusable = true
         contentDescription = "$label. $summary"
+        foreground = ripple(null, 18)
         setOnClickListener {
             if (label == "Customize keyboard") customizerDraft = null
             currentPage = label
             buildUi()
         }
-        addView(IconView(this@SettingsActivity, icon, primary, 21f).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+        addView(FrameLayout(this@SettingsActivity).apply {
+            background = rounded(secondaryContainer, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            addView(IconView(this@SettingsActivity, icon, primary, 20f).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22)).apply {
+                    gravity = Gravity.CENTER
+                }
+            })
         })
         addView(TextView(this@SettingsActivity).apply {
             text = label
@@ -679,7 +696,7 @@ class SettingsActivity : Activity() {
             setTextColor(fg)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(7), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         })
         addView(TextView(this@SettingsActivity).apply {
             text = summary
