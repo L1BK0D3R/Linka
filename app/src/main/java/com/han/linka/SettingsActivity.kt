@@ -98,6 +98,8 @@ class SettingsActivity : Activity() {
     // Sub-page navigation: null = home list, else the open section label.
     // Kept across buildUi() rebuilds (resume, theme change, saves).
     private var currentPage: String? = null
+    // Model/API setup pages opened from the first-run checklist return to it.
+    private var returnToWizard = false
     // Scroll position per page ("" = home list), so opening a section
     // and coming back lands where you left the list, not at the top.
     private val scrollPositions = mutableMapOf<String, Int>()
@@ -386,7 +388,7 @@ class SettingsActivity : Activity() {
                 background = ripple(null, 999)
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
                 setOnClickListener {
-                    if (currentPage != null) { currentPage = null; buildUi() }
+                    if (currentPage != null) navigateBack()
                     else finish()
                 }
             })
@@ -751,9 +753,15 @@ class SettingsActivity : Activity() {
         })
     }
 
+    private fun navigateBack() {
+        currentPage = if (returnToWizard) "Getting started" else null
+        returnToWizard = false
+        buildUi()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (currentPage != null) { currentPage = null; buildUi() }
+        if (currentPage != null) navigateBack()
         else super.onBackPressed()
     }
 
@@ -820,6 +828,7 @@ class SettingsActivity : Activity() {
                 if (voiceReady) "Ready" else "Optional download",
                 if (voiceReady) "Ready" else "Set up voice"
             ) {
+                returnToWizard = true
                 currentPage = "Voice"
                 buildUi()
             })
@@ -830,6 +839,7 @@ class SettingsActivity : Activity() {
                 if (translationReady) "Ready" else "Optional • large download",
                 if (translationReady) "Ready" else "Set up translation"
             ) {
+                returnToWizard = true
                 currentPage = "Offline Translation"
                 buildUi()
             })
@@ -849,6 +859,7 @@ class SettingsActivity : Activity() {
                 if (prefs.geminiApiKey.isNotBlank()) "Configured" else "Optional",
                 if (prefs.geminiApiKey.isNotBlank()) "Configured" else "Set up AI"
             ) {
+                returnToWizard = true
                 currentPage = "AI (Gemini)"
                 buildUi()
             })
