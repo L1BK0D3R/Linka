@@ -53,6 +53,7 @@ class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
     // In-app update state (kept across buildUi() rebuilds on resume).
+    private var translationDownloading = false
     private var updateStatus: String? = null
     private var updateRelease: Updater.Release? = null
     private var updateBusy = false
@@ -265,6 +266,12 @@ class SettingsActivity : Activity() {
                 if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
                 else "Voice input • model not downloaded",
                 "voice offline myanmar speech model download mic dictate english") { listOf(voiceCard()) },
+            Page("Offline Translation", Icon.GLOBE,
+                if (TranslationModelManager.isInstalled(this)) "Ready • English ↔ မြန်မာ"
+                else "Download model • about 609 MB",
+                "offline translate translation english myanmar burmese model download") {
+                listOf(offlineTranslationCard())
+            },
             Page("AI (Gemini)", Icon.SPARKLE,
                 if (prefs.geminiApiKey.isBlank()) "Add your free API key"
                 else prefs.geminiModel,
@@ -1686,6 +1693,85 @@ class SettingsActivity : Activity() {
                     toast("Voice model deleted")
                     buildUi()
                 }.apply { layoutParams = matchWrap(top = 10) })
+            }
+        })
+    }
+
+    /**
+     * Offline translation model manager. The approximately 609 MB model
+     * is downloaded once into private storage; translation never uses
+     * the network after installation.
+     */
+    private fun offlineTranslationCard(): View = cardView {
+        val installed = TranslationModelManager.isInstalled(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(rowLabel("Offline English ↔ Myanmar translation"))
+            addView(body(
+                "Download the SMaLL-100 multilingual model once (about 609 MB). " +
+                    "After installation, translation runs on this device without " +
+                    "Internet or a Gemini API key. The model also supports other " +
+                    "languages listed by SMaLL-100."
+            ).apply { layoutParams = matchWrap(top = 6) })
+            val status = body(TranslationModelManager.state(this@SettingsActivity))
+                .apply { layoutParams = matchWrap(top = 10) }
+            addView(status)
+
+            if (!installed) {
+                addView(primaryButton(
+                    if (translationDownloading) "Downloading model…" else "Download offline model (about 609 MB)"
+                ) {
+                    if (translationDownloading) return@primaryButton
+                    translationDownloading = true
+                    status.text = "Preparing download…"
+                    Thread {
+                        try {
+                            TranslationModelManager.download(this@SettingsActivity) { file, pct ->
+                                runOnUiThread {
+                                    status.text = "Downloading " + file + " • " + pct + "%"
+                                }
+                            }
+                            runOnUiThread {
+                                translationDownloading = false
+                                toast("Offline translation model is ready")
+                                buildUi()
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                translationDownloading = false
+                                status.text = "Download failed: " +
+                                    (e.message ?: "Check your connection and retry.")
+                            }
+                        }
+                    }.start()
+                }.apply { layoutParams = matchWrap(top = 10) })
+            } else {
+                addView(secondaryButton("Test offline translation") {
+                    status.text = "Loading model and translating test sentence…"
+                    Thread {
+                        val result = try {
+                            OfflineTranslationEngine(this@SettingsActivity).use {
+                                it.translate("Hello, how are you?", "en", "my")
+                            }
+                        } catch (e: Throwable) {
+                            "Test failed: " + (e.message ?: e.javaClass.simpleName)
+                        }
+                        runOnUiThread { status.text = "Test result: " + result }
+                    }.start()
+                }.apply { layoutParams = matchWrap(top = 10) })
+                addView(secondaryButton("Delete offline model") {
+                    AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("Delete offline translation model?")
+                        .setMessage("This removes about 609 MB of downloaded files. You can download it again later.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            TranslationModelManager.delete(this@SettingsActivity)
+                            toast("Offline translation model deleted")
+                            buildUi()
+                        }
+                        .show()
+                }.apply { layoutParams = matchWrap(top = 8) })
             }
         })
     }

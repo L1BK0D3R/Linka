@@ -101,6 +101,8 @@ dependencies {
     // ONNX Runtime runs the offline Myanmar voice model (downloaded
     // separately, see OfflineVoice.kt / MBoard MIT credit in README).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
+    // Hugging Face tokenizer.json support for the SMaLL-100 offline translator.
+    implementation("ai.djl.huggingface:tokenizers:0.30.0")
     // Inline autofill chip styles (UiVersions) so password managers
     // like Bitwarden render their suggestions in the keyboard strip.
     implementation("androidx.autofill:autofill:1.1.0")

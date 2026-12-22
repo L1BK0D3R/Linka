@@ -7133,37 +7133,53 @@ class LinkaKeyboardService : InputMethodService() {
     private fun runTranslate() {
         if (translateBusy) return
         val text = translateInput.trim()
-        if (text.isEmpty()) {
-            translateStatus = "Type some text first."
+        if (!TranslationLogic.isValidInput(text)) {
+            translateStatus = if (text.isBlank()) "Type some text first."
+                else "Text is too long. Keep it under 2,000 characters."
             showPanel(Panel.TRANSLATE)
             return
         }
-        if (prefs.geminiApiKey.isBlank()) {
-            translateStatus = "No API key yet — tap Settings above and paste your Gemini key."
+        if (!TranslationModelManager.isInstalled(this)) {
+            translateResult = null
+            translateStatus =
+                "Offline model is not installed. Open Settings → Offline Translation " +
+                "and download the model (about 609 MB) once."
             showPanel(Panel.TRANSLATE)
             return
         }
+
+        val source = TranslationLogic.resolveSource(prefs.translateSource, text)
+        val target = TranslationLogic.modelCode(prefs.translateTarget)
+        if (source.isBlank() || target == null) {
+            translateResult = null
+            translateStatus = "This language is not supported by the offline model."
+            showPanel(Panel.TRANSLATE)
+            return
+        }
+
         translateBusy = true
-        translateStatus = "Translating…"
+        translateStatus = "Translating offline…"
         translateResult = null
         showPanel(Panel.TRANSLATE)
-        val prompt = AiClient.translatePrompt(
-            text, translateSource().promptName, translateTarget().promptName)
-        val apiKey = prefs.geminiApiKey
-        val model = prefs.geminiModel
         Thread {
-            val result = AiClient.generate(apiKey, model, prompt)
+            val result = try {
+                OfflineTranslationEngine(this).use { engine ->
+                    engine.translate(text, source, target)
+                }
+            } catch (e: Throwable) {
+                "ERROR:" + (e.message ?: e.javaClass.simpleName)
+            }
             handler.post {
                 translateBusy = false
-                when (result) {
-                    is AiClient.Result.Ok -> {
-                        translateResult = result.text
-                        translateStatus = ""
-                    }
-                    is AiClient.Result.Error -> {
-                        translateResult = null
-                        translateStatus = result.message
-                    }
+                if (result.startsWith("ERROR:")) {
+                    translateResult = null
+                    translateStatus = result.removePrefix("ERROR:")
+                } else if (result.isBlank()) {
+                    translateResult = null
+                    translateStatus = "No translation was returned. Try a shorter sentence."
+                } else {
+                    translateResult = result
+                    translateStatus = "Offline translation"
                 }
                 if (panel == Panel.TRANSLATE && langPickerSide == null) {
                     showPanel(Panel.TRANSLATE)
