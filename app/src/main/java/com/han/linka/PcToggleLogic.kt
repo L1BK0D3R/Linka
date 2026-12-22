@@ -62,12 +62,11 @@ object PcToggleLogic {
         nextLanguage == "pc"
 
     /**
-     * Toolbar controls that stay visible while a typed token is active:
-     * the Edit slot (now Hide/Unhide) and ⋯. All actual pinned tools,
-     * including PC, are hidden or restored together by that toggle.
+     * Fixed overflow control stays available while typing; all
+     * user-pinned tools, including Edit and PC, follow Hide/Unhide.
      */
     fun staysVisibleWhileTyping(toolId: String?): Boolean =
-        toolId == "edit" || toolId == "more"
+        toolId == "more"
 
     /**
      * Main toolbar row tool ids, in order: exactly the tools the
