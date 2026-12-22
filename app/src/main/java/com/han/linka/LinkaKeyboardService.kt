@@ -6823,11 +6823,15 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             }
         modeRow.addView(modeOption("Offline · On-device", "offline"))
-        modeRow.addView(modeOption("Online · Internet", "online"))
+        modeRow.addView(modeOption("Online · Gemini", "online"))
         body.addView(modeRow)
         if (onlineMode) {
             body.addView(TextView(this).apply {
-                text = "Online mode sends your text to MyMemory. Free anonymous usage is limited."
+                text = if (prefs.geminiApiKey.isBlank()) {
+                    "Online uses your Gemini API key. Add it in Settings → AI (Gemini) before translating."
+                } else {
+                    "Powered by Google Gemini. Your text is sent to Google for translation; Internet and a Gemini API key are required."
+                }
                 textSize = 10.5f
                 setTextColor(palette.mutedText)
                 setPadding(dp(5), 0, dp(5), dp(5))
@@ -7351,37 +7355,59 @@ class LinkaKeyboardService : InputMethodService() {
         }
 
         val onlineMode = prefs.translateMode == "online"
+        if (onlineMode && prefs.geminiApiKey.isBlank()) {
+            translateResult = null
+            translateStatus = "Gemini API key is missing. Open Settings → AI (Gemini) and add your key."
+            showPanel(Panel.TRANSLATE)
+            return
+        }
         if (!onlineMode && !TranslationModelManager.isInstalled(this)) {
             translateResult = null
             translateStatus =
                 "Offline model is not installed. Open Settings → Offline Translation " +
-                "and download the model (about 609 MB) once, or switch to Online."
+                "and download the model (about 609 MB) once, or switch to Online · Gemini."
             showPanel(Panel.TRANSLATE)
             return
         }
 
-        // MyMemory requires an explicit source language. The existing
-        // lightweight detector resolves Auto to Burmese or English.
-        val source = TranslationLogic.resolveSource(prefs.translateSource, text)
-        val target = TranslationLogic.modelCode(prefs.translateTarget)
-        if (source.isBlank() || target == null) {
+        // Auto-detect is resolved before building the Gemini prompt. Online
+        // Gemini supports the full language picker; SMaLL-100 keeps its own
+        // explicit 100-language validation for offline inference.
+        val sourceCode = if (prefs.translateSource == TranslateLanguage.AUTO_CODE) {
+            TranslationLogic.detectSource(text)
+        } else prefs.translateSource
+        val targetCode = prefs.translateTarget
+        val source = if (onlineMode) TranslateLanguages.byCode(sourceCode).promptName
+            else TranslationLanguages.byCode(TranslationLogic.modelCode(sourceCode) ?: "").promptName
+        val target = if (onlineMode) TranslateLanguages.byCode(targetCode).promptName
+            else TranslationLanguages.byCode(TranslationLogic.modelCode(targetCode) ?: "").promptName
+
+        if (!onlineMode &&
+            (!TranslationLogic.supports(sourceCode) || !TranslationLogic.supports(targetCode))) {
             translateResult = null
-            translateStatus = "This language is not supported by the selected translator."
+            translateStatus = "This language is not supported by the offline model. Switch to Online · Gemini."
             showPanel(Panel.TRANSLATE)
             return
         }
 
         translateBusy = true
-        translateStatus = if (onlineMode) "Connecting to online translator…" else "Translating offline…"
+        translateStatus = if (onlineMode) "Connecting to Google Gemini…" else "Translating offline…"
         translateResult = null
         showPanel(Panel.TRANSLATE)
+        val apiKey = prefs.geminiApiKey
+        val model = prefs.geminiModel
+        val prompt = if (onlineMode) AiClient.translatePrompt(text, source, target) else ""
         Thread {
             val result = try {
                 if (onlineMode) {
-                    OnlineTranslationEngine.translate(text, source, target)
+                    when (val response = AiClient.generate(apiKey, model, prompt)) {
+                        is AiClient.Result.Ok -> response.text
+                        is AiClient.Result.Error -> "ERROR:" + response.message
+                    }
                 } else {
                     OfflineTranslationEngine(this).use { engine ->
-                        engine.translate(text, source, target)
+                        engine.translate(text, TranslationLogic.modelCode(sourceCode)!!,
+                            TranslationLogic.modelCode(targetCode)!!)
                     }
                 }
             } catch (e: Throwable) {
@@ -7398,8 +7424,8 @@ class LinkaKeyboardService : InputMethodService() {
                 } else {
                     translateResult = result
                     translateStatus = if (onlineMode)
-                        "Online translation · MyMemory"
-                    else "Offline translation · On this device"
+                        "Google Gemini · Online"
+                    else "SMaLL-100 · On this device"
                 }
                 if (panel == Panel.TRANSLATE && langPickerSide == null) {
                     showPanel(Panel.TRANSLATE)
