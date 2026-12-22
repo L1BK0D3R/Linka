@@ -117,6 +117,9 @@ class SettingsActivity : Activity() {
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
         currentPage = intent.getStringExtra("settings_page")
             ?.takeIf { target -> pages().any { it.label == target } }
+            ?: if (!getSharedPreferences("linka", MODE_PRIVATE)
+                    .getBoolean("setup_wizard_completed", false))
+                "Getting started" else null
         buildUi()
         maybeRequestMic()
         maybeAutoCheckUpdate()
@@ -239,6 +242,12 @@ class SettingsActivity : Activity() {
             if (prefs.suggestions) "suggestions" else null
         ).joinToString(", ").ifEmpty { "All off" }
         return listOf(
+            Page("Getting started", Icon.SPARKLE,
+                if (isKeyboardEnabled() && isKeyboardSelected())
+                    "Keyboard ready • optional features"
+                else "Complete your keyboard setup",
+                "welcome walkthrough first run onboarding permissions microphone photos model download voice translation Gemini AI"
+            ) { listOf(setupWizardCard()) },
             Page("Setup", Icon.GLOBE, setupSummary,
                 "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
@@ -746,6 +755,175 @@ class SettingsActivity : Activity() {
     override fun onBackPressed() {
         if (currentPage != null) { currentPage = null; buildUi() }
         else super.onBackPressed()
+    }
+
+    /**
+     * First-run checklist. Core keyboard activation is required;
+     * feature permissions and large offline models remain optional.
+     * Model download screens reuse the existing verified download flows.
+     */
+    private fun setupWizardCard(): View = cardView {
+        val enabled = isKeyboardEnabled()
+        val selected = isKeyboardSelected()
+        val micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        val photosOk = photosGranted()
+        val voiceReady = VoiceModel.isInstalled(this@SettingsActivity)
+        val translationReady = NllbModelManager.isInstalled(this@SettingsActivity)
+        val coreReady = enabled && selected
+
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            addView(rowLabel("Welcome to Linka"))
+            addView(body(
+                "Let’s get your keyboard ready. Complete the first two steps " +
+                    "to start typing. The other steps unlock optional features."
+            ).apply { layoutParams = matchWrap(top = 6, bottom = 12) })
+
+            addView(wizardTask(
+                "1", "Enable Linka",
+                "Allow Linka in Android’s keyboard settings.",
+                if (enabled) "Completed" else "Required",
+                if (enabled) "Enabled" else "Open settings"
+            ) {
+                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            })
+            addView(dividerView())
+            addView(wizardTask(
+                "2", "Choose Linka as your keyboard",
+                "Select Linka from the keyboard picker.",
+                if (selected) "Completed" else if (enabled) "Required" else "After step 1",
+                if (selected) "Selected" else "Choose keyboard"
+            ) {
+                if (!isKeyboardEnabled()) {
+                    toast("Enable Linka first, then choose it here")
+                    startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                } else {
+                    getSystemService(InputMethodManager::class.java)
+                        ?.showInputMethodPicker()
+                }
+            })
+            addView(dividerView())
+            addView(wizardTask(
+                "3", "Microphone permission",
+                "Only needed for voice typing. Linka does not record in the background.",
+                if (micGranted) "Granted" else "Optional",
+                if (micGranted) "Granted" else "Allow microphone"
+            ) {
+                if (!micGranted) requestMic()
+            })
+            addView(dividerView())
+            addView(wizardTask(
+                "4", "Offline Myanmar voice",
+                "Download the speech model (about 18 MB) to dictate Burmese offline.",
+                if (voiceReady) "Ready" else "Optional download",
+                if (voiceReady) "Ready" else "Set up voice"
+            ) {
+                currentPage = "Voice"
+                buildUi()
+            })
+            addView(dividerView())
+            addView(wizardTask(
+                "5", "Offline translation",
+                "NLLB-200 model • about 658 MB. Download only if you want offline English ↔ Burmese translation.",
+                if (translationReady) "Ready" else "Optional • large download",
+                if (translationReady) "Ready" else "Set up translation"
+            ) {
+                currentPage = "Offline Translation"
+                buildUi()
+            })
+            addView(dividerView())
+            addView(wizardTask(
+                "6", "Photos access",
+                "Optional: paste gallery photos and create stickers from images.",
+                if (photosOk) "Granted" else "Optional",
+                if (photosOk) "Granted" else "Allow photos"
+            ) {
+                if (!photosOk) requestPhotos()
+            })
+            addView(dividerView())
+            addView(wizardTask(
+                "7", "Gemini AI",
+                "Optional: add your own Gemini API key to use AI rewrite and AI voice features.",
+                if (prefs.geminiApiKey.isNotBlank()) "Configured" else "Optional",
+                if (prefs.geminiApiKey.isNotBlank()) "Configured" else "Set up AI"
+            ) {
+                currentPage = "AI (Gemini)"
+                buildUi()
+            })
+            addView(body(
+                "Privacy: microphone and photos are requested only for the features " +
+                    "that use them. Offline models stay on this device. Internet access " +
+                    "is used for downloads and online features."
+            ).apply { layoutParams = matchWrap(top = 14) })
+            addView(primaryButton(
+                if (coreReady) "Finish setup" else "Finish for now"
+            ) {
+                getSharedPreferences("linka", MODE_PRIVATE).edit()
+                    .putBoolean("setup_wizard_completed", true).apply()
+                toast(if (coreReady) "Linka is ready to use" else
+                    "You can finish keyboard setup anytime from Getting started")
+                currentPage = null
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 16) })
+            if (!coreReady) {
+                addView(body(
+                    "You can come back to this checklist anytime from Settings → Getting started."
+                ).apply { layoutParams = matchWrap(top = 8) })
+            }
+        })
+    }
+
+    private fun wizardTask(
+        number: String, title: String, description: String,
+        status: String, actionLabel: String, onClick: () -> Unit
+    ): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(12), 0, dp(12))
+        addView(TextView(this@SettingsActivity).apply {
+            text = number
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(primary)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(primaryContainer)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+        })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@SettingsActivity).apply {
+                text = title
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(fg)
+            })
+            addView(body(description).apply {
+                layoutParams = matchWrap(top = 3)
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = status
+                textSize = 12f
+                setTextColor(primary)
+                layoutParams = matchWrap(top = 4)
+            })
+        })
+        addView(TextView(this@SettingsActivity).apply {
+            text = actionLabel + " ›"
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(primary)
+            setPadding(dp(4), dp(10), 0, dp(10))
+            isClickable = true
+            setOnClickListener { onClick() }
+        })
     }
 
     private fun setupCard(): View = cardView {
