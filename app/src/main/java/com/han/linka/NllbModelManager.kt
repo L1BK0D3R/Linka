@@ -53,7 +53,7 @@ object NllbModelManager {
             File(dir(context), it.name).length() != it.bytes
         }
         return if (missing.isEmpty()) {
-            "Downloaded • SHA-256 verified"
+            "Downloaded • model files present"
         } else if (missing.size == assets.size) {
             "Not downloaded • about 658 MB"
         } else {
@@ -150,7 +150,7 @@ object NllbModelManager {
                 digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     fun delete(context: Context) {
