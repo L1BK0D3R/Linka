@@ -2602,6 +2602,7 @@ class LinkaKeyboardService : InputMethodService() {
             else -> 0
         }
         val baseColor = when {
+            key.type == KeyType.ENTER && !pc && numericLayer -> palette.accentContainer
             key.type == KeyType.ENTER && !pc -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.accentContainer
@@ -2612,6 +2613,7 @@ class LinkaKeyboardService : InputMethodService() {
             else -> palette.keyBackground
         }
         val fgColor = when {
+            key.type == KeyType.ENTER && !pc && numericLayer -> palette.onAccentContainer
             key.type == KeyType.ENTER && !pc -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.onAccentContainer
