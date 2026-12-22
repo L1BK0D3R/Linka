@@ -1,25 +1,12 @@
 package com.han.linka
 
-/** Pure language routing for SMaLL-100 offline translation. */
+/** Language routing for Linka's NLLB-200 offline translator. */
 object TranslationLogic {
-    private val supported = setOf(
-        "af","am","ar","ast","az","ba","be","bg","bn","br","bs","ca","ceb",
-        "cs","cy","da","de","el","en","es","et","fa","ff","fi","fr","fy","ga",
-        "gd","gl","gu","ha","he","hi","hr","ht","hu","hy","id","ig","ilo","is",
-        "it","ja","jv","ka","kk","km","kn","ko","lb","lg","ln","lo","lt","lv",
-        "mg","mk","ml","mn","mr","ms","my","ne","nl","no","ns","oc","or","pa",
-        "pl","ps","pt","ro","ru","sd","si","sk","sl","so","sq","sr","ss","su",
-        "sv","sw","ta","th","tl","tn","tr","uk","ur","uz","vi","wo","xh","yi",
-        "yo","zh","zu"
-    )
-
-    fun modelCode(code: String): String? {
-        val normalized = when (code.lowercase()) {
-            "zh-cn", "zh-hans", "zh-sg", "zh-tw", "zh-hant", "zh-hk" -> "zh"
-            "pt-br", "pt-pt" -> "pt"
-            else -> code.lowercase().substringBefore('-')
-        }
-        return normalized.takeIf { it in supported }
+    /** Current Linka UI integration is deliberately limited to this validated pair. */
+    fun modelCode(code: String): String? = when (code.lowercase()) {
+        "en", "eng", "eng_latn" -> "en"
+        "my", "mya", "mya_mymr" -> "my"
+        else -> null
     }
 
     fun detectSource(text: String): String =
