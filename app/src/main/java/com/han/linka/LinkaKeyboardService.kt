@@ -1763,8 +1763,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (prefs.floatingMode) return preferred
         val autofillHeight = if (autofillRow?.parent === root &&
             autofillRow?.visibility == View.VISIBLE) 48 else 0
-        val available = dockedSafeHeightDp() -
-            toolbarStripHeightDp() - 10 - autofillHeight - 112
+        // The toolbar is hidden during capture, so only the root
+        // vertical padding and any preserved autofill row consume space.
+        val available = dockedSafeHeightDp() - 10 - autofillHeight - 112
         val minimum = currentRows().size * 24
         return minOf(preferred, available.coerceAtLeast(minimum))
     }
