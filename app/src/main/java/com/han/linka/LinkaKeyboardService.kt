@@ -2419,6 +2419,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun showPanel(target: Panel) {
+        if (target != Panel.AI) aiToneExpanded = false
         val changed = panel != target
         if (changed && target == Panel.EMOJI && !emojiSearchMode) {
             emojiQuery = ""

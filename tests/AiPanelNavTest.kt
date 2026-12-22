@@ -101,6 +101,8 @@ fun main() {
         panel.contains("aiToneExpanded") &&
         panel.contains("Expand tone choices") &&
         panel.contains("for (tone in AiClient.tones)"))
+    check("tone picker collapses when leaving AI",
+        svc.contains("if (target != Panel.AI) aiToneExpanded = false"))
     check("all tone chips remain text-labelled",
         panel.contains("text = tone.label") &&
         panel.contains("prefs.aiTone = tone.id"))
