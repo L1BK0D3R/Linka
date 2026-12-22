@@ -1814,15 +1814,23 @@ class SettingsActivity : Activity() {
     private fun showPersonalDictionaryDialog() {
         val store = RecentWords(this)
         val words = store.all()
-        val dialog = AlertDialog.Builder(this)
+        val builder = AlertDialog.Builder(this)
             .setTitle("Learned words & personal dictionary")
             .setMessage(
-                if (words.isEmpty()) "No learned words yet. Add words you use often."
-                else "Tap a word to remove it. Long-press suggestions on the keyboard to forget them quickly."
+                if (words.isEmpty()) {
+                    "No learned words yet. Add words you use often."
+                } else {
+                    "Tap a word to remove it. Long-press suggestions on the keyboard to forget them quickly."
+                }
             )
-            .setItems(words.toTypedArray()) { _, which ->
+
+        // Do not attach an empty ListView: Android hides the message when
+        // setItems() is used, which made a new/empty dictionary look blank.
+        if (words.isNotEmpty()) {
+            builder.setItems(words.toTypedArray()) { _, which ->
                 val selected = words.getOrNull(which) ?: return@setItems
                 AlertDialog.Builder(this)
+                    .setTitle("Remove learned word?")
                     .setMessage("Remove \"$selected\" from your learned words?")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Remove") { _, _ ->
@@ -1832,6 +1840,8 @@ class SettingsActivity : Activity() {
                     }
                     .show()
             }
+        }
+        val dialog = builder
             .setNeutralButton("Add word", null)
             .setPositiveButton("Done", null)
             .create()
