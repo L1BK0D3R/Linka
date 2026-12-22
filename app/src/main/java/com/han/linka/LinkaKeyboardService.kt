@@ -231,6 +231,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var generatedPassword = ""
     private var translateCapture = false
     private var translateInput = ""
+    private var translateCapturePreview: TextView? = null
+    private var translateCaptureCount: TextView? = null
     private var translateResult: String? = null
     private var translateStatus = ""
     private var translateBusy = false
@@ -1709,6 +1711,9 @@ class LinkaKeyboardService : InputMethodService() {
         // full keyboard (Gboard grows the IME the same way).
         panel == Panel.EMOJI && emojiSearchMode ->
             panelHeightDp() + 46 + 40 + 156
+        // Translate typing split: keep the live editor above a full keyboard.
+        panel == Panel.TRANSLATE && translateCapture ->
+            panelHeightDp() + 46 + 112
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
@@ -3243,7 +3248,7 @@ class LinkaKeyboardService : InputMethodService() {
                             if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
                         langPickerSide != null ->
                             if (langQuery.isNotEmpty() && !langQuery.endsWith(" ")) langQuery += " "
-                        else -> translateInput += " "
+                        else -> appendTranslateInput(" ")
                     }
                     onCaptureChanged()
                 } else if (pcMode()) {
@@ -3283,8 +3288,7 @@ class LinkaKeyboardService : InputMethodService() {
                 if (translateCapture) {
                     // Enter inserts a line break while composing; translation is
                     // started only from the explicit Translate action.
-                    translateInput += "\n"
-                    updateSuggestionsSoon()
+                    appendTranslateInput("\n")
                     return
                 }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
@@ -3643,8 +3647,26 @@ class LinkaKeyboardService : InputMethodService() {
                 handler.removeCallbacks(langSearchDebounce)
                 handler.postDelayed(langSearchDebounce, 80)
             }
+            translateCapture -> {
+                translateCapturePreview?.text = translateInput.ifEmpty {
+                    "Type or paste text to translate…"
+                }
+                translateCaptureCount?.text = "${translateInput.length} / 2,000"
+                updateSuggestionsSoon()
+            }
             else -> updateSuggestionsSoon()
         }
+    }
+
+    /** Appends only within the translation limit and refreshes the live editor. */
+    private fun appendTranslateInput(value: String) {
+        if (value.isEmpty()) return
+        val remaining = 2_000 - translateInput.length
+        if (remaining <= 0) return
+        translateInput += value.take(remaining)
+        translateResult = null
+        translateStatus = ""
+        onCaptureChanged()
     }
 
     private fun commit(text: String) {
@@ -3654,7 +3676,10 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += text.trim()
                 emojiSearchCapture -> emojiQuery += text.trim()
                 langPickerSide != null -> langQuery += text.trim()
-                else -> translateInput += text
+                else -> {
+                    appendTranslateInput(text)
+                    return
+                }
             }
             onCaptureChanged()
             return
@@ -3674,7 +3699,10 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += output
                 emojiSearchCapture -> emojiQuery += output
                 langPickerSide != null -> langQuery += output
-                else -> translateInput += output
+                else -> {
+                    appendTranslateInput(output)
+                    return
+                }
             }
             onCaptureChanged()
             return
@@ -6736,6 +6764,77 @@ class LinkaKeyboardService : InputMethodService() {
             openSettings("Offline Translation")
         })
 
+        translateCapturePreview = null
+        translateCaptureCount = null
+        if (translateCapture) {
+            val editor = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(5), dp(10), dp(7))
+            }
+            val editorHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            editorHeader.addView(TextView(this).apply {
+                text = "TYPE TO TRANSLATE"
+                textSize = 10.5f
+                letterSpacing = 0.08f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.mutedText)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val count = TextView(this).apply {
+                text = "${translateInput.length} / 2,000"
+                textSize = 10.5f
+                setTextColor(palette.mutedText)
+            }
+            translateCaptureCount = count
+            editorHeader.addView(count)
+            editor.addView(editorHeader)
+
+            val preview = TextView(this).apply {
+                text = translateInput.ifEmpty { "Type or paste text to translate…" }
+                textSize = 15f
+                setLineSpacing(0f, 1.15f)
+                setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                setTextIsSelectable(true)
+            }
+            translateCapturePreview = preview
+            editor.addView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = true
+                background = rounded(palette.keyBackground, 12, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(88)
+                ).apply { setMargins(0, dp(5), 0, dp(5)) }
+                addView(preview)
+            })
+
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            actions.addView(smallButton("Done") {
+                translateCapture = false
+                translateCapturePreview = null
+                translateCaptureCount = null
+                showPanel(Panel.TRANSLATE)
+                updateSuggestionsSoon()
+            })
+            actions.addView(smallButton("Cancel") {
+                translateCapture = false
+                translateCapturePreview = null
+                translateCaptureCount = null
+                showPanel(Panel.TRANSLATE)
+                updateSuggestionsSoon()
+            })
+            editor.addView(actions)
+            container.addView(editor)
+            container.addView(buildKeyboard())
+            return container
+        }
+
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(2), dp(8), dp(10))
@@ -6854,7 +6953,7 @@ class LinkaKeyboardService : InputMethodService() {
                 if (!translateBusy) {
                     feedback()
                     translateCapture = true
-                    showPanel(Panel.KEYBOARD)
+                    showPanel(Panel.TRANSLATE)
                     updateSuggestionsSoon()
                 }
             }
