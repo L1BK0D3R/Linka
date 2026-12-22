@@ -1399,31 +1399,33 @@ class SettingsActivity : Activity() {
                     setStroke(dp(1), if (pinned) 0x3A91ABFF else 0x1FFFFFFF)
                 }
                 background = shape
-                val mark = TextView(this@SettingsActivity).apply {
-                    text = when (id) {
-                        "clipboard" -> "▤"
-                        "edit" -> "✎"
-                        "ai" -> "✧"
-                        "voice" -> "◖"
-                        "saved" -> "▣"
-                        "translate" -> "文"
-                        "password" -> "⌑"
-                        "read" -> "♫"
-                        "sticker" -> "▧"
-                        "emoji" -> "☺"
-                        "duck" -> "↗"
-                        PcToggleLogic.TOOL_ID -> "⌘"
-                        else -> "⚙"
-                    }
-                    textSize = 19f
-                    gravity = Gravity.CENTER
-                    typeface = Typeface.DEFAULT
-                    setTextColor(if (pinned) prefs.accent else fg)
+                val mark = FrameLayout(this@SettingsActivity).apply {
                     background = GradientDrawable().apply {
                         setColor(if (pinned) 0x2291ABFF else 0x18FFFFFF)
                         cornerRadius = dp(11).toFloat()
                     }
                     layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                    addView(IconView(this@SettingsActivity, when (id) {
+                        "clipboard" -> Icon.CLIPBOARD
+                        "edit" -> Icon.EDIT
+                        "ai" -> Icon.SPARKLE
+                        "voice" -> Icon.MIC
+                        "saved" -> Icon.BOOKMARK
+                        "translate" -> Icon.TRANSLATE
+                        "password" -> Icon.LOCK
+                        "read" -> Icon.SPEAKER
+                        "sticker" -> Icon.STICKER
+                        "emoji" -> Icon.EMOJI
+                        "duck" -> Icon.MAIL
+                        PcToggleLogic.TOOL_ID -> Icon.MONITOR
+                        else -> Icon.GEAR
+                    }, if (pinned) prefs.accent else fg, 22f).apply {
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER
+                        )
+                    })
                 }
                 addView(mark)
                 addView(LinearLayout(this@SettingsActivity).apply {
@@ -1438,11 +1440,7 @@ class SettingsActivity : Activity() {
                 if (pinned) {
                     // Long-press a pinned row, then drag it onto another
                     // pinned row to change the toolbar order.
-                    addView(TextView(this@SettingsActivity).apply {
-                        text = "⠿"
-                        textSize = 22f
-                        gravity = Gravity.CENTER
-                        setTextColor(muted)
+                    addView(IconView(this@SettingsActivity, Icon.DRAG_HANDLE, muted, 20f).apply {
                         contentDescription = "Drag to reorder"
                         layoutParams = LinearLayout.LayoutParams(dp(34), dp(42))
                     })
@@ -1489,12 +1487,11 @@ class SettingsActivity : Activity() {
                         }
                     }
                     fun moveButton(symbol: String, enabled: Boolean, move: () -> Unit) {
-                        addView(TextView(this@SettingsActivity).apply {
-                            text = symbol
-                            textSize = 17f
-                            gravity = Gravity.CENTER
-                            setTextColor(if (enabled) fg else muted)
+                        val moveIcon = if (symbol == "↑") Icon.CHEVRON_UP else Icon.CHEVRON_DOWN
+                        addView(IconView(this@SettingsActivity, moveIcon,
+                            if (enabled) fg else muted, 18f).apply {
                             alpha = if (enabled) 1f else 0.3f
+                            contentDescription = if (symbol == "↑") "Move up" else "Move down"
                             layoutParams = LinearLayout.LayoutParams(dp(34), dp(42))
                             if (enabled) setOnClickListener { move(); buildUi() }
                         })
