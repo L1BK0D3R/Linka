@@ -6948,8 +6948,8 @@ class LinkaKeyboardService : InputMethodService() {
             addView(TextView(this@LinkaKeyboardService).apply {
                 text = when {
                     onlineMode -> "●  ONLINE TRANSLATION SELECTED"
-                    modelReady -> "●  OFFLINE MODEL READY"
-                    else -> "○  OFFLINE MODEL NOT INSTALLED"
+                    modelReady -> "●  NLLB-200 READY"
+                    else -> "○  NLLB-200 NOT INSTALLED"
                 }
                 textSize = 11.5f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -6971,7 +6971,7 @@ class LinkaKeyboardService : InputMethodService() {
                 })
             } else {
                 addView(TextView(this@LinkaKeyboardService).apply {
-                    text = if (onlineMode) "Internet required" else "No internet needed"
+                    text = if (onlineMode) "Internet required" else "On this device"
                     textSize = 11f
                     setTextColor(palette.onAccentContainer)
                 })
