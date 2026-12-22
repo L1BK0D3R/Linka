@@ -2001,7 +2001,9 @@ class LinkaKeyboardService : InputMethodService() {
         // Recompute from the live typing state on every build: a
         // rebuild mid-word (shift, language, panel return) must not
         // resurrect the buttons while suggestions should own the strip.
-        toolbarToolsHidden = isTypingToken() || pastePhotoChipActive()
+        val typing = isTypingToken() || pastePhotoChipActive()
+        if (!typing) toolbarUserUnhidden = false
+        toolbarToolsHidden = typing && !toolbarUserUnhidden
         applyToolbarToolsVisibility()
         container.addView(row)
         // No divider: Gboard's strip blends straight into the keys.
