@@ -1339,78 +1339,156 @@ class SettingsActivity : Activity() {
             label.text = "${prefs.suggestionTextSizeSp} sp"
         })
         addView(dividerView())
-        // Toolbar customize: choose which tools sit in the main row
-        // (max 8; buttons shrink to fit) and their order with
-        // ↑/↓. Everything else stays in the ⋯ overflow.
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(4))
-            addView(rowLabel("Toolbar tools"))
-            addView(body("Shown in the main toolbar row, in this order " +
-                "(max ${Prefs.MAX_TOOLBAR_TOOLS}). The rest stay in ⋯ More, " +
-                "including PC layout until you pin it here."))
-        })
+        // Toolbar tools: clear separation between pinned and available tools.
         val toolLabels = linkedMapOf(
             "clipboard" to "Clipboard", "edit" to "Text editing",
-            "ai" to "AI", "voice" to "Voice input",
+            "ai" to "AI assistant", "voice" to "Voice input",
             "saved" to "Saved", "translate" to "Translate",
             "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
-            PcToggleLogic.TOOL_ID to "PC layout (on/off)",
+            PcToggleLogic.TOOL_ID to "PC layout",
             "settings" to "Settings")
-        // Exactly the pinned tools (v1.95): PC shows as unpinned
-        // unless Han pinned it, so he can pin/move it himself.
         val chosen = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
-        // Chosen first (in order), then the rest in catalog order.
-        val orderedIds = chosen + Prefs.TOOLBAR_TOOL_IDS.filter { it !in chosen }
-        for (id in orderedIds) {
-            val index = chosen.indexOf(id)
+        val available = Prefs.TOOLBAR_TOOL_IDS.filter { it !in chosen }
+
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(10))
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(2), dp(8), dp(2))
-                addView(rowLabel(toolLabels[id] ?: id).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(rowLabel("Toolbar tools").apply {
+                    layoutParams = LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                fun moveBtn(label: String, enabled: Boolean, move: () -> Unit) {
-                    addView(TextView(this@SettingsActivity).apply {
-                        text = label
-                        textSize = 17f
-                        gravity = Gravity.CENTER
-                        setTextColor(if (enabled) fg else muted)
-                        alpha = if (enabled) 1f else 0.35f
-                        layoutParams = LinearLayout.LayoutParams(dp(40), dp(44))
-                        if (enabled) setOnClickListener { move(); buildUi() }
-                    })
-                }
-                moveBtn("↑", index > 0) {
-                    val list = chosen.toMutableList()
-                    val tmp = list[index - 1]; list[index - 1] = list[index]
-                    list[index] = tmp; prefs.toolbarTools = list
-                }
-                moveBtn("↓", index in 0 until chosen.size - 1) {
-                    val list = chosen.toMutableList()
-                    val tmp = list[index + 1]; list[index + 1] = list[index]
-                    list[index] = tmp; prefs.toolbarTools = list
-                }
-                // Every tool, PC included, pins/unpins freely
-                // (v1.95); switch disabled only when row is full.
-                addView(m3Switch(index >= 0,
-                    index >= 0 ||
-                        chosen.size < Prefs.MAX_TOOLBAR_TOOLS) { on ->
-                        val list = chosen.toMutableList()
-                        if (on) { if (id !in list) list.add(id) }
-                        else list.remove(id)
-                        prefs.toolbarTools = list
-                        buildUi()
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "${chosen.size} / ${Prefs.MAX_TOOLBAR_TOOLS} selected"
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(muted)
+                })
+            })
+            addView(body("Choose what appears on your keyboard toolbar. " +
+                "Turn tools on or off, then arrange your favorites.").apply {
+                setPadding(0, dp(5), 0, 0)
+            })
+        })
+
+        fun toolSectionTitle(title: String, subtitle: String) {
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(7))
+                addView(rowLabel(title))
+                addView(body(subtitle).apply {
+                    setPadding(0, dp(3), 0, 0)
                 })
             })
         }
+
+        fun toolItem(id: String, position: Int, pinned: Boolean) {
+            val label = toolLabels[id] ?: id
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(7), dp(10), dp(7))
+                val shape = GradientDrawable().apply {
+                    setColor(if (pinned) 0x182F80ED else 0x0FFFFFFF)
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), if (pinned) 0x3A91ABFF else 0x1FFFFFFF)
+                }
+                background = shape
+                val mark = TextView(this@SettingsActivity).apply {
+                    text = when (id) {
+                        "clipboard" -> "▤"
+                        "edit" -> "✎"
+                        "ai" -> "✧"
+                        "voice" -> "◖"
+                        "saved" -> "▣"
+                        "translate" -> "文"
+                        "password" -> "⌑"
+                        "read" -> "♫"
+                        "sticker" -> "▧"
+                        "emoji" -> "☺"
+                        "duck" -> "↗"
+                        PcToggleLogic.TOOL_ID -> "⌘"
+                        else -> "⚙"
+                    }
+                    textSize = 19f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.DEFAULT
+                    setTextColor(if (pinned) prefs.accent else fg)
+                    background = GradientDrawable().apply {
+                        setColor(if (pinned) 0x2291ABFF else 0x18FFFFFF)
+                        cornerRadius = dp(11).toFloat()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                }
+                addView(mark)
+                addView(LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(11), 0, dp(4), 0)
+                    layoutParams = LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(rowLabel(label))
+                    addView(body(if (pinned) "On toolbar · position ${position + 1}"
+                        else "Available in More"))
+                })
+                if (pinned) {
+                    fun moveButton(symbol: String, enabled: Boolean, move: () -> Unit) {
+                        addView(TextView(this@SettingsActivity).apply {
+                            text = symbol
+                            textSize = 17f
+                            gravity = Gravity.CENTER
+                            setTextColor(if (enabled) fg else muted)
+                            alpha = if (enabled) 1f else 0.3f
+                            layoutParams = LinearLayout.LayoutParams(dp(34), dp(42))
+                            if (enabled) setOnClickListener { move(); buildUi() }
+                        })
+                    }
+                    moveButton("↑", position > 0) {
+                        val list = chosen.toMutableList()
+                        val item = list.removeAt(position)
+                        list.add(position - 1, item)
+                        prefs.toolbarTools = list
+                    }
+                    moveButton("↓", position < chosen.lastIndex) {
+                        val list = chosen.toMutableList()
+                        val item = list.removeAt(position)
+                        list.add(position + 1, item)
+                        prefs.toolbarTools = list
+                    }
+                }
+                addView(m3Switch(pinned,
+                    pinned || chosen.size < Prefs.MAX_TOOLBAR_TOOLS) { on ->
+                    val list = chosen.toMutableList()
+                    if (on) {
+                        if (id !in list && list.size < Prefs.MAX_TOOLBAR_TOOLS) list.add(id)
+                    } else list.remove(id)
+                    prefs.toolbarTools = list
+                    buildUi()
+                })
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).also { it.setMargins(dp(12), dp(3), dp(12), dp(3)) }
+            })
+        }
+
+        toolSectionTitle("PINNED TO TOOLBAR", "These tools appear directly above your keyboard.")
+        if (chosen.isEmpty()) {
+            addView(body("No pinned tools yet. Enable a tool below to add it.")
+                .apply { setPadding(dp(16), dp(6), dp(16), dp(10)) })
+        } else {
+            chosen.forEachIndexed { index, id -> toolItem(id, index, true) }
+        }
+
+        toolSectionTitle("MORE TOOLS", "Enable a tool to add it to the toolbar. Maximum 8.")
+        available.forEach { id -> toolItem(id, -1, false) }
+
         addView(LinearLayout(this@SettingsActivity).apply {
-            setPadding(dp(16), dp(4), dp(16), dp(12))
+            setPadding(dp(16), dp(10), dp(16), dp(12))
             addView(secondaryButton("Reset toolbar tools") {
                 prefs.toolbarTools = Prefs.DEFAULT_TOOLBAR_TOOLS
                 buildUi()
