@@ -389,12 +389,25 @@ class SettingsActivity : Activity() {
                     else finish()
                 }
             })
-            addView(TextView(this@SettingsActivity).apply {
-                text = page?.label ?: "Settings"
-                textSize = 22f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(fg)
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(4), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@SettingsActivity).apply {
+                    text = page?.label ?: "Settings"
+                    textSize = 21f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(fg)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = page?.summary ?: "Personalize your Linka keyboard"
+                    textSize = 12.5f
+                    setTextColor(muted)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
             })
         })
 
@@ -575,6 +588,36 @@ class SettingsActivity : Activity() {
             addView(clearSearch)
         })
         content.addView(noResults)
+
+        // Frequently used destinations stay visible above the full
+        // category list, reducing navigation for common settings.
+        content.addView(TextView(this).apply {
+            text = "Quick access"
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(muted)
+            setPadding(dp(4), dp(18), 0, dp(8))
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        })
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = matchWrap()
+            addView(quickAccessTile("AI (Gemini)", Icon.SPARKLE,
+                if (prefs.geminiApiKey.isBlank()) "Set up AI" else "AI ready")
+                .apply { layoutParams = LinearLayout.LayoutParams(
+                    0, dp(104), 1f).apply { marginEnd = dp(6) } })
+            addView(quickAccessTile("Appearance", Icon.PALETTE,
+                "${prefs.themeMode.replaceFirstChar { it.uppercase() }} theme")
+                .apply { layoutParams = LinearLayout.LayoutParams(
+                    0, dp(104), 1f).apply {
+                        marginStart = dp(3); marginEnd = dp(3)
+                    } })
+            addView(quickAccessTile("Typing", Icon.KEYBOARD,
+                if (prefs.suggestions) "Suggestions on" else "Typing options")
+                .apply { layoutParams = LinearLayout.LayoutParams(
+                    0, dp(104), 1f).apply { marginStart = dp(6) } })
+        })
+
         for ((groupTitle, groupLabels) in groups) {
             val groupWrap = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -608,6 +651,44 @@ class SettingsActivity : Activity() {
             groupWrap.addView(groupCard)
             content.addView(groupWrap)
         }
+    }
+
+    /** Compact dashboard shortcut for the most-used settings pages. */
+    private fun quickAccessTile(
+        label: String, icon: Icon, summary: String
+    ): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), dp(10), dp(8), dp(10))
+        background = cardBackground()
+        isClickable = true
+        isFocusable = true
+        contentDescription = "$label. $summary"
+        setOnClickListener {
+            if (label == "Customize keyboard") customizerDraft = null
+            currentPage = label
+            buildUi()
+        }
+        addView(IconView(this@SettingsActivity, icon, primary, 21f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+        })
+        addView(TextView(this@SettingsActivity).apply {
+            text = label
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(fg)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(7), 0, 0)
+        })
+        addView(TextView(this@SettingsActivity).apply {
+            text = summary
+            textSize = 11f
+            setTextColor(muted)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, 0)
+        })
     }
 
     /** One Gboard-style section row: bare icon, title, summary. */
