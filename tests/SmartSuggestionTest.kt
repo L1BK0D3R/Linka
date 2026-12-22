@@ -39,6 +39,14 @@ fun main() {
         "no prev word")
     check(SmartSuggestionLogic.previousWord("good. mor", "mor") == "good",
         "prev punctuation trimmed")
+    check(SmartSuggestionLogic.hasSentenceBoundaryBefore(
+        "မင်္ဂလာပါ။ မ", "မ"), "Myanmar full stop starts a sentence")
+    check(SmartSuggestionLogic.hasSentenceBoundaryBefore(
+        "hello! h", "h"), "English punctuation boundary recognized")
+    check(!SmartSuggestionLogic.hasSentenceBoundaryBefore(
+        "hello h", "h"), "ordinary space is not a sentence boundary")
+    check(SmartSuggestionLogic.hasSentenceBoundaryBefore(
+        "hello\\nမ", "မ"), "newline starts a sentence")
     // Emoji: exact known words only, both languages.
     check(SmartSuggestionLogic.emojiFor("hello") == "👋", "emoji hello")
     check(SmartSuggestionLogic.emojiFor("Hello") == "👋", "emoji case")
