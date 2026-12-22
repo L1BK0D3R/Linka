@@ -124,16 +124,17 @@ class SettingsActivity : Activity() {
         maybeAutoCheckUpdate()
     }
 
-    /** Automatic update check: at most once every 6 hours (manual
-     *  Check for update always bypasses). Failures stay silent in
-     *  the App update card only. */
+    /** Check automatically on every cold app launch. When returning from
+     *  background, avoid repeated checks by keeping a 6-hour cooldown.
+     *  Manual checks always bypass this. Failures stay silent in the
+     *  App update card only. */
     private fun maybeAutoCheckUpdate(fromResume: Boolean = false) {
         if (fromResume) {
             val away = System.currentTimeMillis() - pausedAt
             if (pausedAt == 0L || away < 15_000L) return
+            if (System.currentTimeMillis() - prefs.lastUpdateCheck <
+                6L * 60 * 60 * 1000) return
         }
-        if (System.currentTimeMillis() - prefs.lastUpdateCheck <
-            6L * 60 * 60 * 1000) return
         checkForUpdate(manual = false)
     }
 
