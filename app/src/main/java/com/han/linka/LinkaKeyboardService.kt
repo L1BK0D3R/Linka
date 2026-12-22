@@ -4079,6 +4079,9 @@ class LinkaKeyboardService : InputMethodService() {
             ic.deleteSurroundingText(count.coerceAtLeast(1), 0)
         }
         updateSuggestionsSoon()
+        // If Backspace removes the first character (or returns to a
+        // sentence boundary), restore the one-shot English auto-cap state.
+        maybeAutoShift()
     }
 
     private fun deleteWord() {
