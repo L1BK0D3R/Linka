@@ -272,6 +272,8 @@ class SettingsActivity : Activity() {
             ) { listOf(setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
                 "theme light dark amoled accent color label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
+            Page("Toolbar", Icon.GEAR, "${prefs.toolbarTools.size} tools pinned",
+                "toolbar tools pinned more reorder drag position icon size round chips") { listOf(toolbarCard()) },
             Page("Customize keyboard", Icon.KEYBOARD,
                 "${prefs.keyboardHeightPercent}% height • " +
                     "${prefs.keyHeightDp}dp keys • ${prefs.keyboardWidthPercent}% width",
@@ -469,16 +471,14 @@ class SettingsActivity : Activity() {
     private fun buildHome(content: LinearLayout) {
         // Gboard grouping: related sections share one card.
         val groups = listOf(
-            "Keyboard" to listOf("Setup"),
-            "Appearance" to listOf("Appearance"),
-            "Typing & Suggestions" to listOf("Typing"),
-            "Keyboard Layout" to listOf("Customize keyboard"),
-            "Tools" to listOf(
-                "Voice", "Offline Translation", "AI (Gemini)", "Duck email", "GIF & Stickers",
-                "Saved & Shortcuts"),
-            "Floating Keyboard" to listOf("Floating keyboard"),
-            "Advanced" to listOf("Permissions", "Backup"),
-            "About & Privacy" to listOf("App update", "Privacy")
+            "Keyboard setup" to listOf("Getting started", "Setup"),
+            "Personalization" to listOf("Appearance", "Customize keyboard", "Floating keyboard"),
+            "Typing" to listOf("Typing"),
+            "Toolbar" to listOf("Toolbar"),
+            "AI & language" to listOf("AI (Gemini)", "Voice", "Offline Translation"),
+            "Tools & shortcuts" to listOf("Duck email", "GIF & Stickers", "Saved & Shortcuts"),
+            "Privacy & data" to listOf("Permissions", "Backup", "Privacy"),
+            "About" to listOf("App update")
         )
         val allPages = pages().associateBy { it.label }
         // (page, row, divider above it or null, group card)
@@ -1533,6 +1533,64 @@ class SettingsActivity : Activity() {
             prefs.keyBorders = it; previewView?.invalidate()
         })
         addView(dividerView())
+        addView(dividerView())
+        addView(sliderRow("Suggestion text size",
+            "${prefs.suggestionTextSizeSp} sp",
+            prefs.suggestionTextSizeSp - 12, 10) { value, label ->
+            prefs.suggestionTextSizeSp = 12 + value
+            label.text = "${prefs.suggestionTextSizeSp} sp"
+        })
+        addView(dividerView())
+        addView(dividerView())
+        addView(switchRow("Suggestion animation",
+            "Soft wave when suggestions change", prefs.suggestionAnimation) {
+            prefs.suggestionAnimation = it
+        })
+        addView(dividerView())
+        addView(switchRow("Key press effect",
+            "Key dips with a soft accent ring", prefs.keyPressEffect) {
+            prefs.keyPressEffect = it
+        })
+        addView(dividerView())
+        addView(sliderRow("Emoji size", "${prefs.emojiSizePercent}%",
+            prefs.emojiSizePercent - 75, 75) { value, label ->
+            prefs.emojiSizePercent = 75 + value
+            label.text = "${prefs.emojiSizePercent}%"
+        })
+        addView(dividerView())
+        addView(switchRow("Computer (PC) layout",
+            "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
+                "the PC button (toolbar if pinned, else ⋯) toggles it: on shows the " +
+                "PC layout, off shows the normal keyboard and turns this off",
+            prefs.pcLayoutEnabled) {
+            prefs.pcLayoutEnabled = it
+            if (!it && prefs.language == "pc") prefs.language = "en"
+        })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            setPadding(dp(16), 0, dp(16), dp(12))
+            addView(body("Last PC button tap: " +
+                prefs.lastPcEvent.ifEmpty { "—" }))
+        })
+        addView(dividerView())
+        addView(switchRow("PC function row (F1–F12)", null, prefs.pcFunctionRow) {
+            prefs.pcFunctionRow = it
+        })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            setPadding(dp(16), 0, dp(16), dp(12))
+            addView(body("Ctrl/Alt: tap to latch, again to lock, " +
+                "again for off."))
+        })
+    }
+
+    /** Dedicated toolbar page: pinned tools, More tools and toolbar sizing. */
+    private fun toolbarCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+            addView(body("Choose which tools appear above your keyboard. " +
+                "Pin your favorites, then drag or use the arrows to arrange them."))
+        })
+        addView(dividerView())
         addView(switchRow("Toolbar round chips",
             "Toolbar tools as round chips", prefs.toolbarRoundChips) {
             prefs.toolbarRoundChips = it
@@ -1545,13 +1603,6 @@ class SettingsActivity : Activity() {
             (prefs.toolbarIconSizeDp - 14) / 2, 13) { value, label ->
             prefs.toolbarIconSizeDp = 14 + value * 2
             label.text = "${prefs.toolbarIconSizeDp} dp"
-        })
-        addView(dividerView())
-        addView(sliderRow("Suggestion text size",
-            "${prefs.suggestionTextSizeSp} sp",
-            prefs.suggestionTextSizeSp - 12, 10) { value, label ->
-            prefs.suggestionTextSizeSp = 12 + value
-            label.text = "${prefs.suggestionTextSizeSp} sp"
         })
         addView(dividerView())
         // Toolbar tools: clear separation between pinned and available tools.
@@ -1756,45 +1807,6 @@ class SettingsActivity : Activity() {
                 prefs.toolbarTools = Prefs.DEFAULT_TOOLBAR_TOOLS
                 buildUi()
             })
-        })
-        addView(dividerView())
-        addView(switchRow("Suggestion animation",
-            "Soft wave when suggestions change", prefs.suggestionAnimation) {
-            prefs.suggestionAnimation = it
-        })
-        addView(dividerView())
-        addView(switchRow("Key press effect",
-            "Key dips with a soft accent ring", prefs.keyPressEffect) {
-            prefs.keyPressEffect = it
-        })
-        addView(dividerView())
-        addView(sliderRow("Emoji size", "${prefs.emojiSizePercent}%",
-            prefs.emojiSizePercent - 75, 75) { value, label ->
-            prefs.emojiSizePercent = 75 + value
-            label.text = "${prefs.emojiSizePercent}%"
-        })
-        addView(dividerView())
-        addView(switchRow("Computer (PC) layout",
-            "Full PC QWERTY in the globe-key cycle (EN → မြန်မာ → PC); " +
-                "the PC button (toolbar if pinned, else ⋯) toggles it: on shows the " +
-                "PC layout, off shows the normal keyboard and turns this off",
-            prefs.pcLayoutEnabled) {
-            prefs.pcLayoutEnabled = it
-            if (!it && prefs.language == "pc") prefs.language = "en"
-        })
-        addView(LinearLayout(this@SettingsActivity).apply {
-            setPadding(dp(16), 0, dp(16), dp(12))
-            addView(body("Last PC button tap: " +
-                prefs.lastPcEvent.ifEmpty { "—" }))
-        })
-        addView(dividerView())
-        addView(switchRow("PC function row (F1–F12)", null, prefs.pcFunctionRow) {
-            prefs.pcFunctionRow = it
-        })
-        addView(LinearLayout(this@SettingsActivity).apply {
-            setPadding(dp(16), 0, dp(16), dp(12))
-            addView(body("Ctrl/Alt: tap to latch, again to lock, " +
-                "again for off."))
         })
     }
 
