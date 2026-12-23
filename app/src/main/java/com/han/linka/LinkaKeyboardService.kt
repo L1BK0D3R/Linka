@@ -304,6 +304,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var aiBusy = false
     private var aiResult: String? = null
     private var aiEmojis: List<String> = emptyList()
+    private var aiReplySuggestions: List<String> = emptyList()
     // Inline autofill (Bitwarden / Google Password Manager / ...):
     // the system + the user's autofill service own the vault; the
     // keyboard only renders the opaque suggestion chips it is handed
@@ -8210,6 +8211,7 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(4), dp(2), dp(4), dp(4))
         })
         val actions = listOf(
+            "reply_suggestion" to "Reply suggestions",
             "enhance_prompt" to "Enhance prompt ✨",
             "rewrite" to "Rewrite",
             "professional" to "Professional",
@@ -8420,6 +8422,47 @@ class LinkaKeyboardService : InputMethodService() {
             content.addView(insertAll)
         }
 
+        if (aiReplySuggestions.isNotEmpty()) {
+            content.addView(TextView(this).apply {
+                text = "CHOOSE A REPLY"
+                textSize = 10f
+                letterSpacing = 0.1f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(aiAccent)
+                setPadding(dp(4), dp(8), dp(4), dp(3))
+            })
+            aiReplySuggestions.forEachIndexed { index, suggestion ->
+                content.addView(TextView(this).apply {
+                    text = suggestion
+                    textSize = 14f
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                    setTextColor(aiText)
+                    background = rounded(aiSurface, 14, aiBorder)
+                    setPadding(dp(12), dp(11), dp(12), dp(11))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { setMargins(dp(2), dp(3), dp(2), dp(3)) }
+                    contentDescription = "Insert reply option ${index + 1}"
+                    isEnabled = !aiBusy
+                    attachPressEffect(this)
+                    setOnClickListener {
+                        feedback()
+                        commit(suggestion)
+                        aiReplySuggestions = emptyList()
+                        aiStatus = "Reply inserted."
+                        aiResult = null
+                        showPanel(Panel.KEYBOARD)
+                    }
+                })
+            }
+            content.addView(TextView(this).apply {
+                text = "Tap a reply to insert it into the message field."
+                textSize = 11f
+                setTextColor(aiMuted)
+                setPadding(dp(4), dp(3), dp(4), dp(5))
+            })
+        }
+
         aiResult?.let { result ->
             content.addView(TextView(this).apply {
                 text = "RESULT"
@@ -8499,9 +8542,10 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         aiBusy = true
-        aiStatus = "Thinking…"
+        aiStatus = if (action == "reply_suggestion") "Writing reply options…" else "Thinking…"
         aiResult = null
         aiEmojis = emptyList()
+        aiReplySuggestions = emptyList()
         showPanel(Panel.AI)
         val apiKey = prefs.geminiApiKey
         val model = prefs.geminiModel
@@ -8512,7 +8556,17 @@ class LinkaKeyboardService : InputMethodService() {
                 aiBusy = false
                 when (result) {
                     is AiClient.Result.Ok -> {
-                        if (action == "emoji") {
+                        if (action == "reply_suggestion") {
+                            val options = result.text.lines()
+                                .map { it.trim().replace(Regex("""^[-*•\d.)]+\s*"""), "") }
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .take(3)
+                            aiReplySuggestions = options
+                            aiResult = null
+                            aiStatus = if (options.isEmpty()) "No reply suggestions returned."
+                                else "Choose a reply to insert:"
+                        } else if (action == "emoji") {
                             val parsed = AiClient.parseEmojis(result.text)
                             aiEmojis = parsed.ifEmpty {
                                 AiClient.localEmojis(aiSourceText)
@@ -8528,6 +8582,7 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     is AiClient.Result.Error -> {
                         aiResult = null
+                        aiReplySuggestions = emptyList()
                         if (action == "emoji") {
                             aiEmojis = AiClient.localEmojis(aiSourceText)
                             aiStatus = "Emoji for your text (offline) — " +
