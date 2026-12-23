@@ -1188,18 +1188,24 @@ class LinkaKeyboardService : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD ||
             (info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-        fieldNoCorrect = fieldIncognito ||
-            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
-            variation == InputType.TYPE_TEXT_VARIATION_URI
-        // Login fields: password/email variations, or a hint/label/
-        // field name that says so (many apps use plain text fields
-        // for usernames). Drives the focus-cycle re-request; the actual
-        // credential chips arrive via onInlineSuggestionsResponse.
+        // Some apps expose email fields as plain text input types, so
+        // also inspect Android's hint/label/field name. This keeps email
+        // fields from receiving sentence capitalization or auto-spacing.
         val fieldText = listOfNotNull(
             info?.hintText?.toString(), info?.label?.toString(),
             info?.fieldName
         ).joinToString(" ").lowercase()
+        val emailOrUrlField = Regex("e-?mail|url|web.?address|website")
+            .containsMatchIn(fieldText)
+        fieldNoCorrect = fieldIncognito ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_URI ||
+            emailOrUrlField
+        // Login fields: password/email variations, or a hint/label/
+        // field name that says so (many apps use plain text fields
+        // for usernames). Drives the focus-cycle re-request; the actual
+        // credential chips arrive via onInlineSuggestionsResponse.
         fieldLogin = fieldIncognito ||
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
@@ -3588,7 +3594,8 @@ class LinkaKeyboardService : InputMethodService() {
         val now = System.currentTimeMillis()
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         // Double-space -> ". " (or "။ " in Myanmar).
-        if (prefs.doubleSpacePeriod && now - lastSpaceAt < 650 &&
+        if (!fieldNoCorrect && prefs.doubleSpacePeriod &&
+            now - lastSpaceAt < 650 &&
             before.endsWith(" ") && before.length >= 2 &&
             !before[before.length - 2].isWhitespace() &&
             before[before.length - 2] !in ".!?။၊") {
