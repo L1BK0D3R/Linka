@@ -4510,9 +4510,9 @@ class LinkaKeyboardService : InputMethodService() {
                 Dictionary.suggest(prefix, recentWords.all())
             else -> listOf(prefix)
         }
-        // Smart ranking: learned words, then context-predicted
-        // completions (learned bigrams + bundled next-word table
-        // for the previous word), then dictionary order. Only for
+        // Smart ranking: context-predicted completions (learned
+        // bigrams + bundled next-word table for the previous word),
+        // then personal learned words, then dictionary order. Only for
         // pure-script tokens; verbatim/mixed stays untouched.
         val ranked = if (verbatim == null &&
             (detection.script == LanguageDetection.Script.LATIN ||
