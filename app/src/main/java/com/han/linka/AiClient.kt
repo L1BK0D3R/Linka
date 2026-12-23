@@ -191,6 +191,14 @@ object AiClient {
             "Keep the same language as the original unless the style above says " +
             "otherwise, and preserve the meaning, names, and numbers. " +
             "Reply with only the rewritten text, no explanation:\n\n$text"
+        "enhance_prompt" -> "You are an expert prompt engineer. Improve the user's draft prompt " +
+            "so it is clear, specific, actionable, and likely to produce a high-quality result. " +
+            "Preserve the user's original goal, intent, language, and every stated constraint. " +
+            "Organize it into a logical structure such as role, objective, context, requirements, " +
+            "and desired output format when useful. Add helpful precision, but do not invent " +
+            "facts, requirements, sources, tools, or personal details. If essential information " +
+            "is missing, use a short [placeholder] instead of guessing. Keep the prompt concise " +
+            "and practical. Return only the improved prompt, with no introduction or explanation:\n\n$text"
         "professional" -> "Rewrite the following text in a clear, polished, " +
             "professional tone suitable for workplace messages and emails. " +
             "Keep it natural, concise, and respectful. Preserve the original " +
