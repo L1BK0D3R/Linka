@@ -513,6 +513,10 @@ class LinkaKeyboardService : InputMethodService() {
             isClickable = false
             isFocusable = false
             isFocusableInTouchMode = false
+            // The floating card has its own elevation (12dp). Keep the
+            // sibling overlay above that card so key previews and
+            // long-press alternates are not drawn underneath it.
+            elevation = dp(24).toFloat()
         }
         overlay = over
         applyNavigationBarColor()
@@ -1082,6 +1086,23 @@ class LinkaKeyboardService : InputMethodService() {
             dp(it.xDp + it.widthDp) + pad, dp(it.yDp + cardHeightDp()) + pad) }
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
         outInsets.touchableRegion.set(rect)
+        // In floating mode, long-press alternates are drawn in the
+        // full-window overlay and can extend well above the card.
+        // Include visible overlay children in the touch region so the
+        // user can slide-select options outside the card bounds.
+        overlay?.let { over ->
+            for (i in 0 until over.childCount) {
+                val child = over.getChildAt(i)
+                if (child.visibility != View.VISIBLE ||
+                    child.width <= 0 || child.height <= 0) continue
+                val childLoc = IntArray(2)
+                child.getLocationInWindow(childLoc)
+                outInsets.touchableRegion.union(Rect(
+                    childLoc[0], childLoc[1],
+                    childLoc[0] + child.width, childLoc[1] + child.height
+                ))
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -3206,7 +3227,14 @@ class LinkaKeyboardService : InputMethodService() {
         val o = IntArray(2); over.getLocationOnScreen(o)
         val x = (a[0] - o[0] + anchor.width / 2 - width / 2)
             .coerceIn(dp(2), (over.width - width - dp(2)).coerceAtLeast(dp(2)))
-        val y = (a[1] - o[1] - height - dp(6)).coerceAtLeast(dp(2))
+        val top = dp(2)
+        val bottom = (over.height - height - dp(2)).coerceAtLeast(top)
+        val above = a[1] - o[1] - height - dp(6)
+        // Prefer the usual Gboard position above the key. If there is
+        // not enough room (e.g. the floating card is near the top),
+        // place the popup below the key instead of clipping it offscreen.
+        val below = a[1] - o[1] + anchor.height + dp(6)
+        val y = (if (above >= top) above else below).coerceIn(top, bottom)
         return x to y
     }
 
