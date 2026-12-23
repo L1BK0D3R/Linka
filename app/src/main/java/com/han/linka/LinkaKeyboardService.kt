@@ -8210,6 +8210,7 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(4), dp(2), dp(4), dp(4))
         })
         val actions = listOf(
+            "enhance_prompt" to "Enhance prompt ✨",
             "rewrite" to "Rewrite",
             "professional" to "Professional",
             "grammar" to "Fix grammar",
@@ -8520,7 +8521,9 @@ class LinkaKeyboardService : InputMethodService() {
                             aiStatus = "Emoji for your text — tap to insert:"
                         } else {
                             aiResult = result.text
-                            aiStatus = "Done — insert or replace:"
+                            aiStatus = if (action == "enhance_prompt")
+                                "Prompt enhanced — insert or replace:"
+                            else "Done — insert or replace:"
                         }
                     }
                     is AiClient.Result.Error -> {
