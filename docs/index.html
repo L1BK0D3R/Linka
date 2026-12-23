@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <title>လင်္ကာ Linka — မြန်မာ + English Android Keyboard</title>
 <meta name="description" content="လင်္ကာ (Linka) သည် မြန်မာ၊ English နှင့် PC layout ပါသော Android keyboard ဖြစ်သည်။ Offline မြန်မာ voice၊ ဘာသာပြန်၊ AI၊ clipboard၊ emoji/GIF စသည်တို့ ပါဝင်သည်။">
 <style>
@@ -17,7 +19,7 @@
 .langtoggle .pill{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);background:var(--accent);border-radius:999px;transition:transform .3s cubic-bezier(.4,0,.2,1)}
 .langtoggle.en .pill{transform:translateX(100%)}
 header{padding:44px 0 40px;text-align:center}
-.mark{width:72px;height:72px;margin:0 auto 20px;border:1px solid var(--border);border-radius:18px;background:var(--surface);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;color:var(--accent);animation:pop .6s cubic-bezier(.2,1.4,.4,1) both}
+.mark{width:72px;height:72px;margin:0 auto 20px;border-radius:18px;display:block;animation:pop .6s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
 h1{font-size:44px;margin:0;letter-spacing:-.5px}h1 .my{color:var(--accent)}
 .tagline{color:var(--muted);font-size:18px;margin:12px auto 28px;max-width:560px}
@@ -65,7 +67,7 @@ body.switching .fade-swap{opacity:0}
   </div>
 </div>
 <header>
-  <div class="mark">လ</div>
+  <img class="mark" src="icon.png" alt="Linka လင်္ကာ" width="72" height="72">
   <h1><span class="my">လင်္ကာ</span> Linka</h1>
   <p class="tagline fade-swap" data-i18n="tagline"></p>
   <a class="btn fade-swap" href="https://github.com/L1BK0D3R/Linka/releases" data-i18n="download"></a>

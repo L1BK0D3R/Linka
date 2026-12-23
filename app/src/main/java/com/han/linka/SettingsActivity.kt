@@ -490,13 +490,13 @@ class SettingsActivity : Activity() {
             setPadding(dp(2), dp(14), dp(2), dp(12))
             layoutParams = matchWrap()
             addView(FrameLayout(this@SettingsActivity).apply {
-                background = rounded(secondaryContainer, 18)
+                background = null
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
                 addView(ImageView(this@SettingsActivity).apply {
                     setImageResource(applicationInfo.icon)
                     contentDescription = "Linka app icon"
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    layoutParams = FrameLayout.LayoutParams(dp(42), dp(42)).apply {
+                    layoutParams = FrameLayout.LayoutParams(dp(56), dp(56)).apply {
                         gravity = Gravity.CENTER
                     }
                 })
