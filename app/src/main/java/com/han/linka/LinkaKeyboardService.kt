@@ -3145,7 +3145,7 @@ class LinkaKeyboardService : InputMethodService() {
                                     hasSecondary = replacement != null,
                                     previousMatches = previousMatches,
                                     withinWindow = now - lastTapAt <
-                                        KeyDoubleTapLogic.WINDOW_MS
+                                        prefs.doubleTapWindowMs
                                 )) {
                                 if (heldPreview) resolveMyanmarEPending()
                                 else ic?.deleteSurroundingText(
