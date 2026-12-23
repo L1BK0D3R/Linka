@@ -116,7 +116,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 class LinkaKeyboardService : InputMethodService() {
 
     private enum class Shift { OFF, ONCE, CAPS }
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK, NOTEPAD }
+    private enum class Panel { KEYBOARD, TOOLS, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK, NOTEPAD }
 
     private lateinit var prefs: Prefs
     private lateinit var clipboardStore: ClipboardStore
@@ -154,7 +154,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun setVoiceActive(active: Boolean) {
         if (voiceActive == active) return
         voiceActive = active
-        if (active) toolbarExpanded = false
+
         refreshToolbar()
     }
     private var voiceWave: VoiceWaveView? = null
@@ -199,7 +199,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var backConsumed = false
     private var emojiTypeface: Typeface? = null
     private var emojiTypefaceTried = false
-    private var toolbarExpanded = false
     private var language = "en" // "en", "my", or "pc" (computer layout)
     // Computer-layout state: Caps Lock + sticky Ctrl/Alt
     // (0 = off, 1 = latched for next key, 2 = locked until tapped off).
@@ -432,10 +431,6 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
-                toolbarExpanded -> {
-                    toolbarExpanded = false
-                    refreshToolbar()
-                }
                 else -> return super.onKeyDown(keyCode, event)
             }
             backConsumed = true
@@ -1062,7 +1057,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun toggleFloating() {
         prefs.floatingMode = !prefs.floatingMode
         transientFrame = null
-        toolbarExpanded = false
+
         refresh()
         Toast.makeText(this,
             if (prefs.floatingMode) "Floating keyboard on" else "Floating keyboard off",
@@ -1162,7 +1157,7 @@ class LinkaKeyboardService : InputMethodService() {
         translateCapture = false
         translateCapturePreview = null
         translateCaptureCount = null
-        toolbarExpanded = false
+
         symbolsLayer = false
         numpadLayer = false
         selecting = false
@@ -1628,7 +1623,7 @@ class LinkaKeyboardService : InputMethodService() {
         splitPrevLanguage = null
         selecting = false
         panel = Panel.KEYBOARD
-        toolbarExpanded = false
+
         // Diagnostic (Settings -> Appearance) + visible feedback, so
         // a tap that registers can never look like a dead button.
         prefs.lastPcEvent = PcToggleLogic.eventLabel(from, next)
@@ -1961,16 +1956,7 @@ class LinkaKeyboardService : InputMethodService() {
         toolbarToolsHidden = typing && !toolbarUserUnhidden
         applyToolbarToolsVisibility()
         container.addView(row)
-        // No divider: Gboard's strip blends straight into the keys.
-        if (toolbarExpanded) {
-            // Keep the expanded tools inside the existing toolbar strip.
-            // The horizontal scroller replaces suggestions instead of
-            // adding another row above the keyboard.
-            val overflowIds = PcToggleLogic.overflowToolIds(
-                toolbarCatalog().map { it.id }, mainRowIds)
-            val overflow = toolbarCatalog().filter { it.id in overflowIds }
-            bar.addView(buildOverflowStrip(overflow))
-        }
+        // More tools open inside the keyboard content frame, never here.
         return container
     }
 
@@ -2085,13 +2071,13 @@ class LinkaKeyboardService : InputMethodService() {
     private fun moreButton(): View {
         // Highlighted while expanded, and also when the open panel is one
         // that lives in the overflow row, so the active state is never lost.
-        val active = toolbarExpanded || overflowPanelActive()
+        val active = panel == Panel.TOOLS || overflowPanelActive()
         return IconView(
             this, Icon.MORE,
             if (active) palette.onAccentContainer else palette.keyText,
             prefs.toolbarIconSizeDp.toFloat()
         ).apply {
-            contentDescription = if (toolbarExpanded) "Fewer tools" else "More tools"
+            contentDescription = if (panel == Panel.TOOLS) "Close tools" else "More tools"
             background = if (active) rounded(palette.accentContainer, toolbarRadius())
                 else if (prefs.toolbarRoundChips)
                     keyBackground(palette.specialKeyBackground, toolbarRadius())
@@ -2103,8 +2089,8 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                toolbarExpanded = !toolbarExpanded
-                refreshToolbar()
+                if (panel == Panel.TOOLS) showPanel(Panel.KEYBOARD)
+                else showPanel(Panel.TOOLS)
             }
         }
     }
@@ -2115,89 +2101,114 @@ class LinkaKeyboardService : InputMethodService() {
         val action: () -> Unit)
 
     /**
-     * Compact overflow strip: unpinned tools and keyboard modes share
-     * the existing suggestion area. The parent HorizontalScrollView
-     * handles narrow screens without adding a second toolbar row.
+     * More tools occupy the keyboard's own content frame. The toolbar
+     * remains a single compact row; no second strip or extra height is
+     * introduced above the keys.
      */
-    private fun buildOverflowStrip(tools: List<ToolbarTool>): View {
+    private fun buildToolsPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(palette.background)
+        }
+        container.addView(panelHeader("More tools", Icon.MORE, null) {})
+        val mainRowIds = PcToggleLogic.mainRowToolIds(
+            prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
+        val overflowIds = PcToggleLogic.overflowToolIds(
+            toolbarCatalog().map { it.id }, mainRowIds)
         val items = mutableListOf<OverflowItem>()
-        for (tool in tools) {
+        for (tool in toolbarCatalog().filter { it.id in overflowIds }) {
             items.add(OverflowItem(tool.icon, tool.label, tool.isActive(panel)) {
-                toolbarExpanded = false
-                if (tool.action != null) tool.action.invoke()
-                else if (tool.panel == Panel.TRANSLATE) openTranslateComposer()
-                else if (tool.panel != null) togglePanel(tool.panel)
-                refreshToolbar()
+                when {
+                    tool.action != null -> {
+                        showPanel(Panel.KEYBOARD)
+                        tool.action.invoke()
+                    }
+                    tool.panel == Panel.TRANSLATE -> {
+                        showPanel(Panel.KEYBOARD)
+                        openTranslateComposer()
+                    }
+                    tool.panel != null -> showPanel(tool.panel)
+                }
             })
         }
         items.add(OverflowItem(Icon.INCOGNITO, "Incognito", incognito()) {
-            toolbarExpanded = false
             incognitoSession = !incognitoSession
             refresh()
         })
-        items.add(OverflowItem(Icon.COMPRESS_VERTICAL, "Keyboard height smaller", false) {
-            toolbarExpanded = false
+        items.add(OverflowItem(Icon.COMPRESS_VERTICAL, "Keyboard smaller", false) {
             prefs.keyHeightDp -= 4
             refresh()
         })
-        items.add(OverflowItem(Icon.EXPAND_VERTICAL, "Keyboard height bigger", false) {
-            toolbarExpanded = false
+        items.add(OverflowItem(Icon.EXPAND_VERTICAL, "Keyboard bigger", false) {
             prefs.keyHeightDp += 4
             refresh()
         })
         items.add(OverflowItem(Icon.FLOATING, "Floating keyboard", prefs.floatingMode) {
-            toolbarExpanded = false
+            showPanel(Panel.KEYBOARD)
             toggleFloating()
         })
         items.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
-            toolbarExpanded = false
             requestHideSelf(0)
         })
 
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT)
-            items.forEach { item -> addView(overflowStripCell(item)) }
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(6))
         }
+        items.chunked(4).forEach { rowItems ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(70))
+            }
+            rowItems.forEach { item ->
+                row.addView(overflowGridCell(item),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            repeat(4 - rowItems.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            }
+            grid.addView(row)
+        }
+        container.addView(ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(grid)
+        })
+        return container
     }
 
-    /** Compact, accessible overflow tile sized to the existing toolbar strip. */
-    private fun overflowStripCell(item: OverflowItem): View {
+    /** Full-size tool key matching Linka's regular keyboard surfaces. */
+    private fun overflowGridCell(item: OverflowItem): View {
         val tint = if (item.active) palette.onAccentContainer else palette.keyText
-        val widthDp = maxOf(48, minOf(64, toolbarButtonDp))
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             contentDescription = item.label
             background = if (item.active)
-                rounded(palette.accentContainer, toolbarRadius())
-            else keyBackground(palette.specialKeyBackground, toolbarRadius())
-            layoutParams = LinearLayout.LayoutParams(
-                dp(widthDp), dp(toolbarStripHeightDp() - 4)).apply {
-                setMargins(dp(2), dp(2), dp(2), dp(2))
-            }
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-            addView(IconView(this@LinkaKeyboardService, item.icon, tint,
-                minOf(22, prefs.toolbarIconSizeDp).toFloat()).apply {
+                rounded(palette.accentContainer, 14)
+            else keyBackground(palette.specialKeyBackground, 14)
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            addView(IconView(this@LinkaKeyboardService, item.icon, tint, 25f).apply {
                 isClickable = false
                 isFocusable = false
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
             })
             addView(TextView(this@LinkaKeyboardService).apply {
                 text = item.label
-                textSize = 8f
+                textSize = 11.5f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (item.active) palette.onAccentContainer else palette.mutedText)
+                setTextColor(if (item.active) palette.onAccentContainer else palette.keyText)
                 gravity = Gravity.CENTER
-                isSingleLine = true
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             })
             isClickable = true
+            isFocusable = true
             attachPressEffect(this)
             setOnClickListener { feedback(); item.action() }
         }
@@ -2235,7 +2246,7 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                toolbarExpanded = false
+
                 if (onClick != null) onClick()
                 else if (target == Panel.TRANSLATE) openTranslateComposer()
                 else if (target != null) togglePanel(target)
@@ -2344,7 +2355,7 @@ class LinkaKeyboardService : InputMethodService() {
             toolbarTypingState = typing
             if (!typing) toolbarUserUnhidden = false
             toolbarToolsHidden = typing && !toolbarUserUnhidden
-            if (typing && toolbarExpanded) toolbarExpanded = false
+
             refreshToolbar()
             return
         }
@@ -2431,6 +2442,7 @@ class LinkaKeyboardService : InputMethodService() {
         frame.addView(
             when (target) {
                 Panel.KEYBOARD -> buildKeyboard()
+                Panel.TOOLS -> buildToolsPanel()
                 Panel.CLIPBOARD -> buildClipboardPanel()
                 Panel.EMOJI -> buildEmojiPanel()
                 Panel.AI -> buildAiPanel()
@@ -4241,9 +4253,6 @@ class LinkaKeyboardService : InputMethodService() {
         }
         updateToolbarToolsForTyping()
         val bar = suggestionBar ?: return
-        // The expanded tools strip owns this space until More is closed.
-        // Do not let suggestion refreshes replace it while typing.
-        if (toolbarExpanded) return
         bar.removeAllViews()
         if (emojiSearchMode || gifSearchMode || langPickerSide != null) {
             bar.addView(TextView(this).apply {
@@ -5465,7 +5474,7 @@ class LinkaKeyboardService : InputMethodService() {
         noteEditingId = note?.id
         noteDraft = note?.text ?: ""
         noteCapture = true
-        toolbarExpanded = false
+
         refreshToolbar()
         showPanel(Panel.NOTEPAD)
     }
