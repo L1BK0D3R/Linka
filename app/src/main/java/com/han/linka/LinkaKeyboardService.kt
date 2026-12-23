@@ -33,7 +33,6 @@ import android.net.Uri
 import android.text.InputType
 import android.text.TextUtils
 import android.view.inputmethod.InputContentInfo
-import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -116,7 +115,6 @@ private class VoiceWaveView(context: Context) : View(context) {
 
 class LinkaKeyboardService : InputMethodService() {
 
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, READ, TRANSLATE, STICKER, PASSWORD, DUCK }
     private enum class Shift { OFF, ONCE, CAPS }
 
     private lateinit var prefs: Prefs
@@ -283,12 +281,6 @@ class LinkaKeyboardService : InputMethodService() {
     private val clipThumbCache = HashMap<String, android.graphics.Bitmap?>()
     private var undoInsert: String? = null
     private var selecting = false
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var ttsSpeed = 1.0f
-    private var readText = ""
-    private var readStatus = ""
-    private var ttsInitializing = false
     private var duckAddress = ""
     private var duckStatus = ""
     private var duckBusy = false
@@ -399,7 +391,6 @@ class LinkaKeyboardService : InputMethodService() {
         try { contentResolver.unregisterContentObserver(mediaObserver) }
         catch (e: Exception) { /* already gone */ }
         offlineVoice?.close(); offlineVoice = null
-        tts?.stop(); tts?.shutdown(); tts = null
         speechRecognizer?.destroy()
         speechRecognizer = null
         handler.removeCallbacksAndMessages(null)
@@ -411,7 +402,7 @@ class LinkaKeyboardService : InputMethodService() {
     /**
      * Back closes things in layers (Gboard behaviour): first any overlay
      * (alternates / skin tones), then an open panel (emoji, clipboard,
-     * saved, AI, edit, read) back to the keyboard, then the expanded
+     * saved, AI, edit) back to the keyboard, then the expanded
      * toolbar row. Only when nothing is open does back fall through to
      * the system, which hides the keyboard. Panels also keep a visible
      * ✕ button (panelHeader / emoji tab row) doing the same thing.
@@ -2109,8 +2100,7 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("saved", "Saved", Icon.BOOKMARK, Panel.SAVED),
         ToolbarTool("translate", "Translate", Icon.GLOBE, Panel.TRANSLATE),
         ToolbarTool("password", "Password", Icon.LOCK, Panel.PASSWORD) { openPasswordPanel() },
-        ToolbarTool("read", "Read", Icon.SPEAKER, Panel.READ) { openReadPanel() },
-        ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
+                ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
         ToolbarTool("emoji", "Emoji", Icon.EMOJI, Panel.EMOJI),
         ToolbarTool("duck", "Duck email", Icon.MAIL, Panel.DUCK) {
             openDuckPanel()
@@ -2526,7 +2516,6 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.AI -> buildAiPanel()
                 Panel.SAVED -> buildSavedPanel()
                 Panel.EDIT -> buildEditPanel()
-                Panel.READ -> buildReadPanel()
                 Panel.TRANSLATE -> buildTranslatePanel()
                 Panel.STICKER -> buildStickerPanel()
                 Panel.PASSWORD -> buildPasswordPanel()
@@ -5828,150 +5817,6 @@ class LinkaKeyboardService : InputMethodService() {
         val meta = KeyEvent.META_CTRL_ON
         ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
         ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
-    }
-
-    // -------------------------------------------------------------- read aloud
-    private fun openReadPanel() {
-        val ic = currentInputConnection
-        val selected = ic?.getSelectedText(0)?.toString()
-        val nextText = (selected?.takeIf { it.isNotBlank() }
-            ?: ic?.getTextBeforeCursor(2000, 0)?.toString()
-            ?: "").trim()
-        if (nextText != readText) {
-            tts?.stop()
-            readStatus = ""
-            readText = nextText
-        }
-        showPanel(Panel.READ)
-    }
-
-    private fun buildReadPanel(): View {
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(panelHeader("Read aloud", Icon.SPEAKER, Icon.CLIPBOARD,
-            "Read clipboard text") {
-            captureClipboard()
-            val clipboardText = clipboardStore.all().firstOrNull()?.text
-            if (!clipboardText.isNullOrBlank() && clipboardText != readText) {
-                tts?.stop()
-                readText = clipboardText
-                readStatus = ""
-            }
-            showPanel(Panel.READ)
-        })
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(TextView(this).apply {
-            text = readText.ifBlank {
-                "Nothing to read yet. Type or select text, or tap Clipboard."
-            }
-            contentDescription = if (readText.isBlank())
-                "No text loaded for reading" else "Text to read"
-            textSize = 15f
-            maxLines = 6
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(palette.keyText)
-            background = rounded(palette.keyBackground, 12, palette.outline)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
-        })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(iconActionButton(Icon.PLAY, "Play") { speakReadText() }.apply {
-            isEnabled = readText.isNotBlank()
-            alpha = if (isEnabled) 1f else 0.45f
-        })
-        row.addView(iconActionButton(Icon.STOP, "Stop") {
-            tts?.stop()
-            readStatus = "Stopped"
-            showPanel(Panel.READ)
-        }.apply {
-            isEnabled = readStatus == "Speaking…" || readStatus == "Preparing…"
-            alpha = if (isEnabled) 1f else 0.45f
-        })
-        for (speed in listOf(0.8f, 1.0f, 1.2f)) {
-            row.addView(smallButton(
-                (if (ttsSpeed == speed) "● " else "") + speed + "×"
-            ) {
-                ttsSpeed = speed
-                showPanel(Panel.READ)
-            })
-        }
-        body.addView(row)
-        body.addView(TextView(this).apply {
-            text = listOfNotNull(readStatus.takeIf { it.isNotBlank() },
-                "Uses Android text-to-speech on this device. " +
-                "Burmese needs a my-MM voice installed.").joinToString("\n")
-            textSize = 13f
-            setTextColor(palette.mutedText)
-            setPadding(dp(10), dp(6), dp(10), dp(4))
-        })
-        container.addView(ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            addView(body)
-        })
-        return container
-    }
-
-    private fun speakReadText() {
-        if (readText.isBlank()) return
-        val speak = speak@{
-            val engine = tts ?: return@speak
-            val burmese = readText.any { it.code in 0x1000..0x109F }
-            val languageResult = engine.setLanguage(
-                if (burmese) Locale("my", "MM") else Locale.US)
-            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-                languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                readStatus = if (burmese)
-                    "Burmese voice is not installed on this device."
-                else "The selected text-to-speech language is unavailable."
-                showPanel(Panel.READ)
-                return@speak
-            }
-            engine.setOnUtteranceProgressListener(
-                object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        handler.post {
-                            readStatus = "Speaking…"
-                            if (panel == Panel.READ) showPanel(Panel.READ)
-                        }
-                    }
-                    override fun onDone(utteranceId: String?) {
-                        handler.post {
-                            readStatus = "Finished"
-                            if (panel == Panel.READ) showPanel(Panel.READ)
-                        }
-                    }
-                    override fun onError(utteranceId: String?) {
-                        handler.post {
-                            readStatus = "Text-to-speech failed."
-                            if (panel == Panel.READ) showPanel(Panel.READ)
-                        }
-                    }
-                })
-            engine.setSpeechRate(ttsSpeed)
-            readStatus = "Preparing…"
-            val result = engine.speak(readText.take(2000),
-                TextToSpeech.QUEUE_FLUSH, null, "linka-read")
-            if (result == TextToSpeech.ERROR) readStatus = "Could not start text-to-speech."
-            showPanel(Panel.READ)
-        }
-        if (ttsReady && tts != null) {
-            speak()
-        } else {
-            if (ttsInitializing) return
-            ttsInitializing = true
-            readStatus = "Preparing…"
-            tts = TextToSpeech(this) { status ->
-                ttsInitializing = false
-                ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) speak() else {
-                    readStatus = "Text-to-speech not available."
-                    tts = null
-                    Toast.makeText(this, readStatus, Toast.LENGTH_SHORT).show()
-                    if (panel == Panel.READ) showPanel(Panel.READ)
-                }
-            }
-        }
     }
 
     // ------------------------------------------------------------------ emoji
