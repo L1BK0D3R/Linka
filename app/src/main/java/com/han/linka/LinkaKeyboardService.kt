@@ -3695,6 +3695,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Myanmar Smart Input pending \u1031 state (see MyanmarEInputLogic). */
     private var myanmarEState = MyanmarEInputLogic.State()
+    /** Separate Smart Input state for keyboard-owned panel editors. */
+    private var captureMyanmarEState = MyanmarEInputLogic.State()
     // held-ေ is shown immediately as composing text, then replaced by
     // the resolved canonical sequence when the next key is typed.
     private var myanmarEPreviewActive = false
@@ -3917,15 +3919,43 @@ class LinkaKeyboardService : InputMethodService() {
      *   (correct Unicode order), like MBoard/Gboard.
      * - English auto-capitalize at the start of a sentence.
      */
+    /**
+     * Applies the same Myanmar ordering rules to text owned by Linka panels.
+     * These fields do not have an Android InputConnection, so they must edit
+     * their backing string instead of bypassing MyanmarEInputLogic.
+     */
+    private fun appendCaptureChar(current: String, output: String): String {
+        val decision = MyanmarEInputLogic.decide(
+            output, current, captureMyanmarEState,
+            smartMode = prefs.myanmarSmartInput,
+            autoAa = prefs.autoAa)
+        captureMyanmarEState = decision.state
+        return when (decision.action) {
+            MyanmarEInputLogic.Action.IGNORE -> current
+            MyanmarEInputLogic.Action.REORDER_PENDING_E ->
+                current.dropLast(1) + output + MyanmarEInputLogic.E
+            MyanmarEInputLogic.Action.REORDER_SUFFIX ->
+                current.dropLast(decision.deleteCount) + (decision.commit ?: output)
+            MyanmarEInputLogic.Action.DROP_PROVISIONAL_THEN_COMMIT ->
+                current.dropLast(1) + output
+            MyanmarEInputLogic.Action.COMMIT ->
+                current + (decision.commit ?: output)
+        }
+    }
+
     private fun commitChar(output: String) {
         if (captureActive()) {
             when {
-                gifSearchCapture -> gifQuery += output
-                emojiSearchCapture -> emojiQuery += output
-                langPickerSide != null -> langQuery += output
-                noteCapture -> { appendNoteDraft(output); return }
+                gifSearchCapture -> gifQuery = appendCaptureChar(gifQuery, output)
+                emojiSearchCapture -> emojiQuery = appendCaptureChar(emojiQuery, output)
+                langPickerSide != null -> langQuery = appendCaptureChar(langQuery, output)
+                noteCapture -> {
+                    noteDraft = appendCaptureChar(noteDraft, output)
+                    onCaptureChanged()
+                    return
+                }
                 else -> {
-                    appendTranslateInput(output)
+                    appendTranslateInput(appendCaptureChar("", output))
                     return
                 }
             }
@@ -4122,6 +4152,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun deleteOne() {
         if (captureActive()) {
+            captureMyanmarEState = MyanmarEInputLogic.State()
             when {
                 gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
                 emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
