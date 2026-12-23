@@ -233,7 +233,7 @@ class Prefs(context: Context) {
         get() = sp.getInt("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v.coerceIn(200, 600)).apply()
     /** Myanmar key double-tap window in milliseconds (200..600). */
     var doubleTapWindowMs: Int
-        get() = sp.getInt("double_tap_window_ms", 320)
+        get() = sp.getInt("double_tap_window_ms", 250)
         set(v) = sp.edit().putInt("double_tap_window_ms", v.coerceIn(200, 600)).apply()
     /** Selected AI Rewrite tone id (see AiClient.tones). */
     var aiTone: String
