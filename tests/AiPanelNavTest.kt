@@ -124,6 +124,20 @@ fun main() {
     check("AI tone chips compact", constInt("AI_TONE_CHIP_H_DP") == 30)
     check("AI tone header metric", constInt("AI_TONE_HEADER_H_DP") == 40)
 
+    // --- Toolbar overflow while composing ---
+    val typingToolbar = svc.substringAfter("private fun updateToolbarToolsForTyping()")
+        .substringBefore("private fun refreshToolbar()")
+    check("typing does not forcibly collapse the More tools overflow",
+        !typingToolbar.contains("if (typing && toolbarExpanded)") &&
+        typingToolbar.contains("toolbarToolsHidden = typing && !toolbarUserUnhidden"))
+    check("More tools button can still expand overflow while typing",
+        svc.substringAfter("private fun moreButton()")
+            .substringBefore("private data class OverflowItem")
+            .contains("toolbarExpanded = !toolbarExpanded") &&
+        svc.substringAfter("private fun buildToolbar()")
+            .substringBefore("private fun buildVoiceToolbar()")
+            .contains("if (toolbarExpanded)"))
+
     // --- Version / docs ---
     check("versionName 2.12", gradle.contains("versionName = \"2.12\""))
     check("README version 2.12", readme.contains("Current version: **2.12**"))
