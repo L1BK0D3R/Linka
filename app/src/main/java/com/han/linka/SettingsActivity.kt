@@ -111,6 +111,9 @@ class SettingsActivity : Activity() {
     // Live customizer draft (unsaved until Apply).
     private var customizerDraft: KeyboardCustomizerLogic.Metrics? = null
     private var customizerMyanmar = false
+    // Backup export password chosen in the popup, used once when
+    // the file picker returns, then cleared.
+    private var pendingExportPassword: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -191,23 +194,37 @@ class SettingsActivity : Activity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
-            REQ_EXPORT -> Thread {
-                try {
-                    contentResolver.openOutputStream(uri)?.use {
-                        it.write(Backup.export(this).toByteArray(Charsets.UTF_8))
-                    } ?: throw IllegalStateException("Could not open file")
-                    runOnUiThread { toast("Backup exported") }
-                } catch (e: Exception) {
-                    runOnUiThread { toast("Export failed: ${e.message}") }
-                }
-            }.start()
+            REQ_EXPORT -> {
+                val password = pendingExportPassword
+                pendingExportPassword = null
+                Thread {
+                    try {
+                        contentResolver.openOutputStream(uri)?.use {
+                            it.write(Backup.export(this, password)
+                                .toByteArray(Charsets.UTF_8))
+                        } ?: throw IllegalStateException("Could not open file")
+                        runOnUiThread {
+                            toast(if (password.isNullOrBlank())
+                                "Backup exported (API keys not included)"
+                            else "Backup exported (API keys encrypted)")
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { toast("Export failed: ${e.message}") }
+                    }
+                }.start()
+            }
             REQ_IMPORT -> Thread {
                 try {
                     val text = contentResolver.openInputStream(uri)?.bufferedReader()
                         ?.use { it.readText() }
                         ?: throw IllegalStateException("Could not read file")
-                    val summary = Backup.import(this, text)
-                    runOnUiThread { toast(summary); buildUi() }
+                    if (Backup.hasEncryptedSecrets(text)) {
+                        // Popup only when the file has encrypted keys.
+                        runOnUiThread { showImportPasswordDialog(text) }
+                    } else {
+                        val summary = Backup.import(this, text)
+                        runOnUiThread { toast(summary); buildUi() }
+                    }
                 } catch (e: Exception) {
                     runOnUiThread { toast("Import failed: ${e.message}") }
                 }
@@ -2598,16 +2615,18 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(16))
-            addView(body("Export saved text, shortcuts and learned words " +
-                "to a JSON file, or import a backup (merged with what " +
-                "you already have — nothing is deleted)."))
+            addView(body("Export everything — settings, saved text, " +
+                "shortcuts, notes and learned words — to a JSON file. " +
+                "API keys are included only encrypted with a password " +
+                "you set in the popup (or Skip to leave them out). " +
+                "Import merges your data and replaces settings."))
             addView(primaryButton("Export backup") {
-                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/json"
-                    putExtra(Intent.EXTRA_TITLE, "keyboard-backup.json")
+                if (Backup.hasSecrets(this@SettingsActivity)) {
+                    showExportPasswordDialog()
+                } else {
+                    pendingExportPassword = null
+                    startExportPicker()
                 }
-                startActivityForResult(intent, REQ_EXPORT)
             }.apply { layoutParams = matchWrap(top = 12) })
             addView(secondaryButton("Import backup") {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2619,6 +2638,101 @@ class SettingsActivity : Activity() {
                 startActivityForResult(intent, REQ_IMPORT)
             }.apply { layoutParams = matchWrap(top = 8) })
         })
+    }
+
+
+    private fun startExportPicker() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "keyboard-backup.json")
+        }
+        startActivityForResult(intent, REQ_EXPORT)
+    }
+
+    private fun passwordField(hintText: String) = EditText(this).apply {
+        hint = hintText
+        inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_PASSWORD
+        setSingleLine(true)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+    }
+
+    /** Export popup: password encrypts the API keys into the
+     *  backup; Skip exports without them. */
+    private fun showExportPasswordDialog() {
+        val edit = passwordField("Backup password")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Encrypt API keys?")
+            .setMessage("Set a password to include your API keys " +
+                "encrypted in the backup. You will need the same " +
+                "password to restore them. Skip to export without keys.")
+            .setView(edit)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Skip", null)
+            .setPositiveButton("Export", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener {
+                    dialog.dismiss()
+                    pendingExportPassword = null
+                    startExportPicker()
+                }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val password = edit.text.toString()
+                    if (password.length < 8) {
+                        toast("Use at least 8 characters, or Skip")
+                        return@setOnClickListener
+                    }
+                    dialog.dismiss()
+                    pendingExportPassword = password
+                    startExportPicker()
+                }
+        }
+        dialog.show()
+    }
+
+    /** Import popup, shown only for backups with encrypted keys.
+     *  Wrong password or Skip restores everything except the keys. */
+    private fun showImportPasswordDialog(text: String) {
+        val edit = passwordField("Backup password")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Encrypted API keys")
+            .setMessage("This backup contains API keys encrypted " +
+                "with a password. Enter it to restore them, or " +
+                "Skip to restore everything else.")
+            .setView(edit)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Skip keys", null)
+            .setPositiveButton("Import", null)
+            .create()
+        fun runImport(password: String?) {
+            Thread {
+                try {
+                    val summary = Backup.import(this, text, password)
+                    runOnUiThread { toast(summary); buildUi() }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Import failed: ${e.message}") }
+                }
+            }.start()
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener { dialog.dismiss(); runImport(null) }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val password = edit.text.toString()
+                    if (password.isEmpty()) {
+                        toast("Enter the password, or Skip keys")
+                        return@setOnClickListener
+                    }
+                    dialog.dismiss()
+                    runImport(password)
+                }
+        }
+        dialog.show()
     }
 
     private fun stickersCard(): View = cardView {

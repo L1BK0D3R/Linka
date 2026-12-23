@@ -22,12 +22,37 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 
-/** Export/import of user data: saved text, shortcuts, learned words. */
+/**
+ * Export/import of user data (backup v2): saved text, shortcuts,
+ * notes, learned words, emoji recents, all settings/user
+ * adjustments (allowlist, see BackupLogic), and — only with a
+ * password — the secret API keys, AES-GCM encrypted.
+ * Clipboard history is deliberately not included.
+ * v1 backups (no settings/secrets) still import.
+ */
 object Backup {
-    fun export(context: Context): String {
+    /** True when the user has any secret key worth encrypting. */
+    fun hasSecrets(context: Context): Boolean {
+        val sp = context.getSharedPreferences("linka", Context.MODE_PRIVATE)
+        return BackupLogic.SECRET_KEYS.any {
+            !sp.getString(it, "").isNullOrBlank()
+        }
+    }
+
+    /** True when [json] carries an encrypted secrets section. */
+    fun hasEncryptedSecrets(json: String): Boolean = try {
+        JSONObject(json).has("secretsEncrypted")
+    } catch (e: Exception) { false }
+
+    /**
+     * [password] null/blank = secrets excluded (Skip). A password
+     * encrypts the secret keys into the file; settings and data
+     * stay plain either way.
+     */
+    fun export(context: Context, password: String? = null): String {
         val root = JSONObject()
         root.put("app", "keyboard-backup")
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
         val saved = JSONArray()
         for (e in SavedTextStore(context).all()) {
@@ -51,11 +76,47 @@ object Backup {
             bigrams.put(k, arr)
         }
         root.put("nextWords", bigrams)
+        val emojiRecents = JSONArray()
+        EmojiRecents(context).all().forEach { emojiRecents.put(it) }
+        root.put("emojiRecents", emojiRecents)
+
+        val sp = context.getSharedPreferences("linka", Context.MODE_PRIVATE)
+        val settings = JSONObject()
+        for ((key, value) in BackupLogic.filterSettings(sp.all)) {
+            settings.put(key, JSONObject()
+                .put("t", BackupLogic.SETTINGS_ALLOWLIST[key].toString())
+                .put("v", value))
+        }
+        root.put("settings", settings)
+
+        if (!password.isNullOrBlank()) {
+            val secrets = JSONObject()
+            for (key in BackupLogic.SECRET_KEYS) {
+                val value = sp.getString(key, "") ?: ""
+                if (value.isNotBlank()) secrets.put(key, value)
+            }
+            if (secrets.length() > 0) {
+                val enc = BackupLogic.encrypt(password, secrets.toString())
+                root.put("secretsEncrypted", JSONObject()
+                    .put("kdf", "PBKDF2WithHmacSHA256")
+                    .put("iterations", enc.iterations)
+                    .put("salt", enc.salt)
+                    .put("iv", enc.iv)
+                    .put("data", enc.data))
+            }
+        }
         return root.toString(2)
     }
 
-    /** Merges a backup into current data. Returns a summary line. */
-    fun import(context: Context, json: String): String {
+    /**
+     * Merges data (saved/shortcuts/notes/words/bigrams/emoji) with
+     * current data; settings replace current settings. Secrets
+     * restore only when [password] decrypts them — a wrong or
+     * skipped password skips the keys and restores everything else.
+     * Returns a summary line.
+     */
+    fun import(context: Context, json: String,
+               password: String? = null): String {
         val root = JSONObject(json)
         if (root.optString("app") != "keyboard-backup" &&
             !root.has("savedText") && !root.has("shortcuts")) {
@@ -134,8 +195,88 @@ object Backup {
                 }
             }
         }
-        return "Imported $savedCount saved text, $shortcutCount shortcuts, "
-            "$noteCount notes, $wordCount learned words"
+
+        // Emoji recents: restored order first, then current extras.
+        val emojiArr = root.optJSONArray("emojiRecents")
+        if (emojiArr != null) {
+            val imported = (0 until emojiArr.length())
+                .map { emojiArr.optString(it) }.filter { it.isNotEmpty() }
+            val recents = EmojiRecents(context)
+            recents.replaceAll(
+                (imported + recents.all()).distinct().take(40))
+        }
+
+        // Settings replace (v2 only; v1 files have no settings and
+        // leave current settings untouched). Allowlist keys absent
+        // from the backup reset to defaults; secrets, floating
+        // frame and debug keys are never touched here.
+        var settingsCount = -1
+        val settingsObj = root.optJSONObject("settings")
+        if (settingsObj != null) {
+            val raw = HashMap<String, Any?>()
+            val keys = settingsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val o = settingsObj.optJSONObject(k) ?: continue
+                raw[k] = when (o.optString("t")) {
+                    "b" -> if (o.has("v")) o.optBoolean("v") else null
+                    "i" -> if (o.has("v")) o.optInt("v") else null
+                    "s" -> o.optString("v")
+                    else -> null
+                }
+            }
+            val clean = BackupLogic.filterSettings(raw)
+            val sp = context.getSharedPreferences(
+                "linka", Context.MODE_PRIVATE)
+            val edit = sp.edit()
+            for (key in BackupLogic.SETTINGS_ALLOWLIST.keys) {
+                edit.remove(key)
+            }
+            for ((key, value) in clean) {
+                when (value) {
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Int -> edit.putInt(key, value)
+                    is String -> edit.putString(key, value)
+                }
+            }
+            edit.apply()
+            settingsCount = clean.size
+        }
+
+        // Secrets: only with the right password.
+        var secretsNote = ""
+        val encObj = root.optJSONObject("secretsEncrypted")
+        if (encObj != null) {
+            val plain = if (password.isNullOrBlank()) null else
+                BackupLogic.decrypt(password, BackupLogic.Encrypted(
+                    encObj.optString("salt"), encObj.optString("iv"),
+                    encObj.optString("data"),
+                    encObj.optInt("iterations", 0)))
+            val secrets = plain?.let {
+                try { JSONObject(it) } catch (e: Exception) { null }
+            }
+            if (secrets != null) {
+                val sp = context.getSharedPreferences(
+                    "linka", Context.MODE_PRIVATE)
+                val edit = sp.edit()
+                var restored = 0
+                for (key in BackupLogic.SECRET_KEYS) {
+                    val value = secrets.optString(key)
+                    if (value.isNotBlank()) {
+                        edit.putString(key, value); restored++
+                    }
+                }
+                edit.apply()
+                secretsNote = ", $restored API keys restored"
+            } else {
+                secretsNote = ", API keys skipped (wrong/no password)"
+            }
+        }
+        val settingsNote = if (settingsCount >= 0)
+            ", $settingsCount settings" else ""
+        return "Imported $savedCount saved text, $shortcutCount shortcuts, " +
+            "$noteCount notes, $wordCount learned words" +
+            settingsNote + secretsNote
     }
 }
 

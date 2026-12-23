@@ -242,6 +242,11 @@ class EmojiRecents(context: Context) {
         val arr = JSONArray(); next.forEach { arr.put(it) }
         sp.edit().putString("recent", arr.toString()).apply()
     }
+    fun replaceAll(emojis: List<String>) {
+        val arr = JSONArray()
+        emojis.distinct().take(40).forEach { arr.put(it) }
+        sp.edit().putString("recent", arr.toString()).apply()
+    }
 }
 
 /**
