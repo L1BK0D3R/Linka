@@ -13,9 +13,10 @@ object SmartSuggestionLogic {
 
     /**
      * Re-rank [candidates] for the typed [prefix]:
-     * learned words matching the prefix first (recency order as
-     * given), then completions the context predicts after the
-     * previous word, then the dictionary order. Deduped
+     * context-predicted completions first, then learned words
+     * matching the prefix (recency order as given), then dictionary
+     * order. Context wins when the current phrase strongly points
+     * to a completion; personal vocabulary remains the next signal.
      * case-insensitively, typed word itself dropped.
      */
     fun rank(
@@ -39,8 +40,8 @@ object SmartSuggestionLogic {
                 if (out.size < limit) out.add(hit)
             }
         }
-        take(learned.filter { it.lowercase().startsWith(lower) })
         take(contextNext)
+        take(learned.filter { it.lowercase().startsWith(lower) })
         for (c in byLower.values) {
             if (out.size >= limit) break
             out.add(c)
