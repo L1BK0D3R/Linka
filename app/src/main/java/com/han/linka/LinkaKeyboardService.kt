@@ -2104,6 +2104,10 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("clipboard", "Clipboard", Icon.CLIPBOARD, Panel.CLIPBOARD),
         ToolbarTool("edit", "Text editing", Icon.EDIT, Panel.EDIT),
         ToolbarTool("ai", "AI", Icon.SPARKLE, Panel.AI),
+        // One-tap prompt enhancement is also available as its own pinnable tool.
+        ToolbarTool("enhance_prompt", "Enhance prompt", Icon.SPARKLE, Panel.AI) {
+            runAi("enhance_prompt")
+        },
         ToolbarTool("voice", "Voice input", Icon.MIC, null) { startVoice() },
         ToolbarTool("saved", "Saved", Icon.BOOKMARK, Panel.SAVED),
         ToolbarTool("translate", "Translate", Icon.GLOBE, Panel.TRANSLATE),
