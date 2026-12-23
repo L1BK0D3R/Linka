@@ -1533,14 +1533,12 @@ class SettingsActivity : Activity() {
             prefs.keyBorders = it; previewView?.invalidate()
         })
         addView(dividerView())
-        addView(dividerView())
         addView(sliderRow("Suggestion text size",
             "${prefs.suggestionTextSizeSp} sp",
             prefs.suggestionTextSizeSp - 12, 10) { value, label ->
             prefs.suggestionTextSizeSp = 12 + value
             label.text = "${prefs.suggestionTextSizeSp} sp"
         })
-        addView(dividerView())
         addView(dividerView())
         addView(switchRow("Suggestion animation",
             "Soft wave when suggestions change", prefs.suggestionAnimation) {
