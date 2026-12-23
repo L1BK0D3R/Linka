@@ -191,14 +191,17 @@ object AiClient {
             "Keep the same language as the original unless the style above says " +
             "otherwise, and preserve the meaning, names, and numbers. " +
             "Reply with only the rewritten text, no explanation:\n\n$text"
-        "enhance_prompt" -> "You are an expert prompt engineer. Improve the user's draft prompt " +
-            "so it is clear, specific, actionable, and likely to produce a high-quality result. " +
-            "Preserve the user's original goal, intent, language, and every stated constraint. " +
-            "Organize it into a logical structure such as role, objective, context, requirements, " +
-            "and desired output format when useful. Add helpful precision, but do not invent " +
-            "facts, requirements, sources, tools, or personal details. If essential information " +
-            "is missing, use a short [placeholder] instead of guessing. Keep the prompt concise " +
-            "and practical. Return only the improved prompt, with no introduction or explanation:\n\n$text"
+        "enhance_prompt" -> "Improve the user's draft prompt so it is clearer, more specific, " +
+            "practical, and easier to follow while preserving the original goal, intent, language, " +
+            "meaning, and all stated constraints. Improve the wording and flow naturally. Add only " +
+            "useful details that are directly implied by the original request; never invent facts, " +
+            "requirements, examples, sources, tools, or personal details. Do not assign a role or " +
+            "persona, and do not add phrases such as 'You are...' or 'Act as...'. Do not add headings, " +
+            "bullet points, numbered lists, labels, markdown syntax, or code fences. Keep the result " +
+            "as clean plain text, using normal sentences and paragraphs only. If essential information " +
+            "is missing, use a short [placeholder] only when necessary; otherwise keep the prompt " +
+            "self-contained. Keep it concise and focused. Return only the improved prompt, with no " +
+            "introduction, explanation, or quotation marks:\n\n$text"
         "professional" -> "Rewrite the following text in a clear, polished, " +
             "professional tone suitable for workplace messages and emails. " +
             "Keep it natural, concise, and respectful. Preserve the original " +
