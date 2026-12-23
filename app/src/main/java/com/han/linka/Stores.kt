@@ -262,25 +262,6 @@ class ShortcutStore(context: Context) {
 }
 
 /**
- * Custom shortcut variables: {phone} -> "+974 ..." (Han). Names are
- * stored normalized (see TextVariables.normalizeName); re-adding a
- * name overwrites its value everywhere it is used. Local only.
- */
-class VariableStore(context: Context) {
-    private val sp = context.getSharedPreferences("linka_variables", Context.MODE_PRIVATE)
-    fun all(): Map<String, String> =
-        sp.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-    /** Stores under the normalized name; false when the name is unusable. */
-    fun put(name: String, value: String): Boolean {
-        val key = TextVariables.normalizeName(name) ?: return false
-        if (value.isEmpty()) return false
-        sp.edit().putString(key, value).apply()
-        return true
-    }
-    fun remove(name: String) = sp.edit().remove(name).apply()
-}
-
-/**
  * Mini-notepad notes (Han): written inside the keyboard, kept
  * on-device, available in every app. Rules in NotepadLogic.
  */

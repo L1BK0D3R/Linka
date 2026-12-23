@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **2.06**
+- Package: `com.han.linka` · Current version: **2.07**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -30,8 +30,9 @@ inline password autofill, translate, and optional Gemini AI actions.
 - **Myanmar** — Han's Gboard/Bagan-style arrangement, shift layer,
   Myanmar-only faint hints (digits on the top row, shift counterparts),
   long-press alternates incl. stacked compounds, visual-order typing
-  (ေ then consonant → ကေ), double-tap sign toggles (ါ⇄ွ, ြ⇄ဲ, ျ⇄ှ,
-  ိ⇄ီ, ့⇄ံ, ်⇄္), grapheme-aware delete, **auto ာ/ါ selection**
+  (ေ then consonant → ကေ), double-tap any key for its secondary/hint
+  character (sign toggles ါ⇄ွ, ြ⇄ဲ, ျ⇄ှ included; pause to repeat the
+  base character), grapheme-aware delete, **auto ာ/ါ selection**
   (either aa key inserts tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ
   otherwise incl. medials; same for ော/ေါ; toggle in Settings → Typing).
 - **PC / computer** — full QWERTY in the globe cycle (EN → မြန်မာ → PC),
@@ -59,10 +60,7 @@ inline password autofill, translate, and optional Gemini AI actions.
   forms, prefix/segmentation completion, corrections), learned
   words (shown only while typing a word — before typing the strip
   is empty, tools only), case-sensitive text shortcuts (omw → On my way!; Backspace
-  right after expanding undoes it) with variables inside the
-  expansion — built-in {date} {time} {day} {clipboard} plus custom
-  {name} variables from Settings → Saved & Shortcuts
-  (TextVariables.kt, tested by tests/TextVariablesTest.kt),
+  right after expanding undoes it),
   calculator suggestions (`3×4=`, `1,000+500`, `50,000-10%` → 45000,
   `2^10`; percent after +/− is of the left side, phone-calculator style).
 - **Modes** — incognito (auto in password/no-learning fields + manual),
@@ -86,7 +84,7 @@ jump to start/end, Select all/Cut/Copy/Paste/Delete stack,
 undo/redo/word/line/page row) · saved text with one-tap Undo · mini notepad (notes written
 inside the keyboard, kept on-device across apps; tap to insert,
 edit/copy/delete on the row; NotepadLogic.kt) · quick-paste chip ·
-number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · Duck email
+number pad (MBoard layout: operators left, 1-2-3/4-5-6/7-8-9, ကျပ်, 00, 123 ⇄ ၁၂၃; hold ?123 or ⊞ on symbols) · read aloud (TTS) · Duck email
 (generate private @duck.com addresses with your own
 DuckDuckGo Email token from Settings → Duck email; token
 stored on-device only, tap address to insert or copy) · ⋯ More menu
@@ -190,7 +188,7 @@ stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active h
 **key-sound volume slider** with a test button (built-in clicks
 voiced per key family), vibration
 with **intensity** slider, and **backup/restore** of
-saved text, shortcuts, variables, notes and learned words
+saved text, shortcuts, notes and learned words
 (JSON export, merge import).
 
 ### Updates

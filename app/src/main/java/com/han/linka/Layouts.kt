@@ -216,9 +216,10 @@ object Layouts {
     // -------------------------------------------------------------- Symbols
     fun symbols(spaceLabel: String = "English"): List<List<KeyDef>> = listOf(
         row("1234567890"),
-        rowOf("@", "#", "$", "_", "&", "−", "+", "(", ")", "/"),
-        listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.15f)) +
-            rowOf("*", "\"", "'", ":", ";", "!", "?") +
+        rowOf("@", "#", "$", "%", "&", "−", "+", "(", ")", "/"),
+        listOf(KeyDef("⊞", KeyType.NUMPAD, weight = 1.15f),
+            KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.15f)) +
+            rowOf("*", "\"", "'", ":", ";", "!", "?", "[", "]") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.15f)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
@@ -235,9 +236,9 @@ object Layouts {
      * The calculator/phone numpad remains separate for numeric fields.
      */
     fun numeric(): List<List<KeyDef>> = listOf(
-        listOf(KeyDef("+"), KeyDef("1"), KeyDef("2"), KeyDef("3"), KeyDef("%")),
+        listOf(KeyDef("+"), KeyDef("7"), KeyDef("8"), KeyDef("9"), KeyDef("%")),
         listOf(KeyDef("−"), KeyDef("4"), KeyDef("5"), KeyDef("6"), KeyDef("space", KeyType.SPACE)),
-        listOf(KeyDef("*"), KeyDef("7"), KeyDef("8"), KeyDef("9"), KeyDef("⌫", KeyType.BACKSPACE)),
+        listOf(KeyDef("*"), KeyDef("1"), KeyDef("2"), KeyDef("3"), KeyDef("⌫", KeyType.BACKSPACE)),
         listOf(KeyDef("/"), KeyDef("√"), KeyDef("("), KeyDef(")"), KeyDef("^")),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
@@ -253,9 +254,9 @@ object Layouts {
     /** Second symbols page (Gboard =\\<), MBoard MORE layer. */
     fun moreSymbols(): List<List<KeyDef>> = listOf(
         rowOf("~", "`", "±", "•", "√", "π", "÷", "×", "§", "∆"),
-        rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "—"),
+        rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "_"),
         listOf(KeyDef("1234", KeyType.NUMERIC, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
-            rowOf("%", "©", "®", "™", "✓", "\\", "|", "<", ">") +
+            rowOf("{", "}", "©", "®", "✓", "\\", "|", "<", ">") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.SYMBOLS_BACKSPACE_WEIGHT)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.4f),
@@ -269,21 +270,40 @@ object Layouts {
     )
 
     /**
-     * Number pad (MBoard-style): hold ?123 or tap ⌗ on symbols.
-     * [myanmarDigits] switches 123 <-> ၁၂၃ without changing letters.
+     * Number pad copied from MBoard's Android layout arrangement
+     * (eimg/mboard, MIT): operators down the left column, digits
+     * 1-2-3 / 4-5-6 / 7-8-9, ကျပ် (hold Ks/MMK/$/฿), comma, equals,
+     * then ÷ 00 (hold 000) 0 . ⌫, and a bottom row of
+     * ABC/ကခဂ, !?#, 123/၁၂၃ digit switch, wide space, Enter.
+     * [myanmarDigits] switches digit script; [myanmar] only changes
+     * the letters/space labels. Digit keys are wider (1.55) than the
+     * operator/end columns, as in MBoard.
      */
-    fun numpad(myanmarDigits: Boolean): List<List<KeyDef>> {
+    fun numpad(myanmarDigits: Boolean, myanmar: Boolean = false): List<List<KeyDef>> {
         val d = if (myanmarDigits) listOf("၁","၂","၃","၄","၅","၆","၇","၈","၉","၀")
                 else listOf("1","2","3","4","5","6","7","8","9","0")
+        fun digit(label: String, hold: List<String> = emptyList()) =
+            KeyDef(label, weight = 1.55f, hold = hold)
+        fun row(operator: String, first: Int, end: KeyDef) = listOf(
+            KeyDef(operator), digit(d[first]), digit(d[first + 1]),
+            digit(d[first + 2]), end)
+        val zero = d[9]
         return listOf(
-            listOf(KeyDef(d[0]), KeyDef(d[1]), KeyDef(d[2]), KeyDef("+"), KeyDef("⌫", KeyType.BACKSPACE, weight = 1.2f)),
-            listOf(KeyDef(d[3]), KeyDef(d[4]), KeyDef(d[5]), KeyDef("-"), KeyDef("×")),
-            listOf(KeyDef(d[6]), KeyDef(d[7]), KeyDef(d[8]), KeyDef("÷"), KeyDef("=")),
+            row("+", 0, KeyDef("ကျပ်", hold = listOf("Ks", "MMK", "$", "฿"))),
+            row("-", 3, KeyDef(",")),
+            row("×", 6, KeyDef("=")),
+            listOf(KeyDef("÷"),
+                digit(zero + zero, hold = listOf(zero + zero + zero)),
+                digit(zero), digit("."),
+                KeyDef("⌫", KeyType.BACKSPACE)),
             listOf(
-                KeyDef("!?#", KeyType.SYMBOLS, weight = 1.2f),
-                KeyDef(if (myanmarDigits) "123" else "၁၂၃", KeyType.NUMPAD_LANG, weight = 1.2f),
-                KeyDef(d[9]), KeyDef("00"), KeyDef("."),
-                KeyDef("ကျပ်"), KeyDef("⏎", KeyType.ENTER, weight = 1.2f)
+                KeyDef(if (myanmar) "ကခဂ" else "ABC", KeyType.LETTERS, weight = 1.5f),
+                KeyDef("!?#", KeyType.SYMBOLS, weight = 1.5f),
+                KeyDef(if (myanmarDigits) "123" else "၁၂၃",
+                    KeyType.NUMPAD_LANG, weight = 1.5f),
+                KeyDef(if (myanmar) "မြန်မာ" else "English",
+                    KeyType.SPACE, weight = 4f),
+                KeyDef("⏎", KeyType.ENTER, weight = 1.8f)
             )
         )
     }
@@ -354,13 +374,14 @@ object Layouts {
         "-" to listOf("–", "—", "_"),
         "/" to listOf("\\", "|"),
         "$" to listOf("€", "£", "¥", "₹", "฿"),
+        "©" to listOf("®", "™"),
         "'" to listOf("‘", "’", "`"),
         "\"" to listOf("“", "”", "«", "»"),
         // Myanmar digits on long-press of Latin digits and vice versa.
         "4" to listOf("၄"), "5" to listOf("၅"), "6" to listOf("၆"),
         "7" to listOf("၇"), "8" to listOf("၈"), "9" to listOf("၉"),
         "00" to listOf("000"),
-        "ကျပ်" to listOf("$", "€", "£", "¥", "฿")
+        "ကျပ်" to listOf("Ks", "MMK", "$", "฿")
     )
 }
 

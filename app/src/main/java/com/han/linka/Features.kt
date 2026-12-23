@@ -37,9 +37,6 @@ object Backup {
         val shortcuts = JSONObject()
         for ((k, v) in ShortcutStore(context).all()) shortcuts.put(k, v)
         root.put("shortcuts", shortcuts)
-        val variables = JSONObject()
-        for ((k, v) in VariableStore(context).all()) variables.put(k, v)
-        root.put("variables", variables)
         val notes = JSONArray()
         for (n in NoteStore(context).all()) {
             notes.put(JSONObject().put("id", n.id).put("t", n.text).put("ts", n.updatedAt))
@@ -93,18 +90,6 @@ object Backup {
             }
         }
 
-        var variableCount = 0
-        val variableStore = VariableStore(context)
-        val variables = root.optJSONObject("variables")
-        if (variables != null) {
-            val keys = variables.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = variables.optString(k)
-                if (v.isNotBlank() && variableStore.put(k, v)) variableCount++
-            }
-        }
-
         var noteCount = 0
         val noteStore = NoteStore(context)
         val notesArr = root.optJSONArray("notes")
@@ -150,7 +135,7 @@ object Backup {
             }
         }
         return "Imported $savedCount saved text, $shortcutCount shortcuts, "
-            "$variableCount variables, $noteCount notes, $wordCount learned words"
+            "$noteCount notes, $wordCount learned words"
     }
 }
 

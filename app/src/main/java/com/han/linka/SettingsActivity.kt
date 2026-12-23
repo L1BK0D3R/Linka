@@ -291,9 +291,8 @@ class SettingsActivity : Activity() {
                 "gif giphy api key search trending sticker photo image create crop") { listOf(gifCard(), stickersCard()) },
             Page("Saved & Shortcuts", Icon.BOOKMARK,
                 "${SavedTextStore(this).all().size} saved • " +
-                    "${ShortcutStore(this).all().size} shortcuts • " +
-                    "${VariableStore(this).all().size} variables",
-                "saved text replies address links bookmark shortcuts expand abbreviation omw variables date time clipboard") { listOf(savedTextCard(), shortcutsCard(), variablesCard()) },
+                    "${ShortcutStore(this).all().size} shortcuts",
+                "saved text replies address links bookmark shortcuts expand abbreviation omw") { listOf(savedTextCard(), shortcutsCard()) },
             Page("Permissions", Icon.LOCK,
                 listOf(
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -2435,8 +2434,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(14), dp(16), dp(14))
             addView(body("Type the shortcut then Space to expand it " +
                 "(case-sensitive; Backspace right after undoes it). " +
-                "Example: omw → On my way! Variables work inside: " +
-                "gm → Good morning! {date} {time}"))
+                "Example: omw → On my way!"))
             val trigger = inputField("Shortcut (e.g. omw)")
             addView(trigger.apply { layoutParams = matchWrap(top = 8) })
             val expansion = inputField("Expands to…")
@@ -2470,55 +2468,6 @@ class SettingsActivity : Activity() {
         }
     }
 
-
-    /** Custom variables for shortcut expansions: {phone} -> value. */
-    private fun variablesCard(): View = cardView {
-        val store = VariableStore(this@SettingsActivity)
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            addView(body("Variables you can use inside shortcuts. " +
-                "Built in: {date} {time} {day} {clipboard}. " +
-                "Add your own below, then use it like {phone} in a " +
-                "shortcut. Adding the same name again updates it."))
-            val name = inputField("Name (e.g. phone)")
-            addView(name.apply { layoutParams = matchWrap(top = 8) })
-            val value = inputField("Value (e.g. +974 …)")
-            addView(value.apply { layoutParams = matchWrap(top = 8) })
-            addView(primaryButton("Add variable") {
-                val rawName = name.text.toString()
-                val rawValue = value.text.toString()
-                when {
-                    rawValue.isBlank() -> toast("Enter a value")
-                    TextVariables.isBuiltIn(rawName) ->
-                        toast("{${rawName.trim().lowercase()}} is built in")
-                    !store.put(rawName, rawValue) ->
-                        toast("Use letters, digits and _ (start with a letter)")
-                    else -> buildUi()
-                }
-            }.apply { layoutParams = matchWrap(top = 10) })
-        })
-        for ((k, v) in store.all().entries.sortedBy { it.key }) {
-            addView(dividerView())
-            addView(LinearLayout(this@SettingsActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(8), dp(8), dp(8))
-                addView(TextView(this@SettingsActivity).apply {
-                    text = "{$k} → $v"
-                    textSize = 15f
-                    setTextColor(fg)
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                addView(IconView(this@SettingsActivity, Icon.CLOSE, muted).apply {
-                    contentDescription = "Delete variable"
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                    setOnClickListener { store.remove(k); buildUi() }
-                })
-            })
-        }
-    }
 
     private fun aiCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {

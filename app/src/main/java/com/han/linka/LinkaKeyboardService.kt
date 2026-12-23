@@ -140,7 +140,6 @@ class LinkaKeyboardService : InputMethodService() {
     private lateinit var bigrams: BigramStore
     private lateinit var emojiRecents: EmojiRecents
     private lateinit var shortcuts: ShortcutStore
-    private lateinit var variableStore: VariableStore
     private lateinit var noteStore: NoteStore
     private var incognitoSession = false
     private var fieldIncognito = false
@@ -172,6 +171,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var voiceStopRequested = false
     private var lastSpaceAt = 0L
     private var lastTapOutput = ""
+    private var lastTapSecondary: String? = null
+    private var lastTapPosition = -1
     private var lastTapAt = 0L
     private var suggestionBar: LinearLayout? = null
     // Only the user-pinned tool buttons. The separate Hide/Unhide
@@ -379,7 +380,6 @@ class LinkaKeyboardService : InputMethodService() {
         bigrams = BigramStore(this)
         emojiRecents = EmojiRecents(this)
         shortcuts = ShortcutStore(this)
-        variableStore = VariableStore(this)
         noteStore = NoteStore(this)
         language = prefs.language
         DictionaryAssets.loadAsync(this)
@@ -2570,7 +2570,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun currentRows(): List<List<KeyDef>> = when {
         pcMode() -> Layouts.computer(
             shift != Shift.OFF, capsLock, prefs.pcFunctionRow)
-        numpadLayer -> Layouts.numpad(numpadMyanmar)
+        numpadLayer -> Layouts.numpad(numpadMyanmar, language == "my")
         numericLayer -> Layouts.numeric()
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols(if (language == "my") "မြန်မာ" else "English")
@@ -2617,7 +2617,7 @@ class LinkaKeyboardService : InputMethodService() {
         val rowHeight = (heightDp / rows.size).coerceAtLeast(minimumRowHeight)
         var bottomRowView: LinearLayout? = null
         var bottomRowKeys: List<KeyDef> = emptyList()
-        for (rowKeys in rows) {
+        for ((rowIndex, rowKeys) in rows.withIndex()) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
@@ -2633,7 +2633,8 @@ class LinkaKeyboardService : InputMethodService() {
             if (inset) row.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
             })
-            for (key in rowKeys) row.addView(buildKey(key))
+            for ((colIndex, key) in rowKeys.withIndex())
+                row.addView(buildKey(key, rowIndex * 100 + colIndex))
             if (inset) row.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
             })
@@ -2669,7 +2670,7 @@ class LinkaKeyboardService : InputMethodService() {
         return Color.argb(210, Color.red(m), Color.green(m), Color.blue(m))
     }
 
-    private fun buildKey(key: KeyDef): View {
+    private fun buildKey(key: KeyDef, position: Int = -1): View {
         val pc = pcMode()
         val isSpecial = key.type != KeyType.CHAR
         val label = when {
@@ -2798,7 +2799,7 @@ class LinkaKeyboardService : InputMethodService() {
                 baseColor, if (pc) 6 else KeyboardVisualMetrics.KEY_RADIUS_DP)
             view.elevation = dp(KeyboardVisualMetrics.KEY_ELEVATION_DP.toInt()).toFloat()
             view.layoutParams = params
-            attachKeyHandlers(view, key)
+            attachKeyHandlers(view, key, position)
             keyViews.add(view to key)
             return view
         }
@@ -2832,7 +2833,7 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(0, dp(2), if (pc) dp(3) else dp(6), 0) }
         })
         frame.layoutParams = params
-        attachKeyHandlers(frame, key)
+        attachKeyHandlers(frame, key, position)
         keyViews.add(frame to key)
         return frame
     }
@@ -2844,7 +2845,7 @@ class LinkaKeyboardService : InputMethodService() {
      * - backspace deletes on press, repeats on hold, swipe-left deletes word
      * - Space: hold+drag moves cursor, quick flick switches language
      */
-    private fun attachKeyHandlers(view: View, key: KeyDef) {
+    private fun attachKeyHandlers(view: View, key: KeyDef, position: Int = -1) {
         var downX = 0f; var downY = 0f; var downAt = 0L
         var longPressed = false
         var spaceDragSteps = 0
@@ -2886,7 +2887,15 @@ class LinkaKeyboardService : InputMethodService() {
                     showInputMethodPicker()
                 }
                 KeyType.SYMBOLS -> {
-                    numericLayer = true; numpadLayer = false; symbolsLayer = false; moreSymbolsLayer = false
+                    // Hold ?123 / ?၁၂၃ = MBoard numpad; holding !?#
+                    // (on the numpad / numeric layer) opens the numeric
+                    // layer instead, so both pads stay reachable.
+                    if (key.label.startsWith("?")) {
+                        numpadLayer = true; numericLayer = false
+                    } else {
+                        numericLayer = true; numpadLayer = false
+                    }
+                    symbolsLayer = false; moreSymbolsLayer = false
                     hideOverlay(); rebuildKeyboard()
                 }
                 KeyType.ENTER -> commit("\n")
@@ -3100,64 +3109,76 @@ class LinkaKeyboardService : InputMethodService() {
                         }
                         swipeConsumed -> {}
                         else -> {
-                            // Double-tap for default alternate (MBoard).
-                            // Myanmar medials/vowel signs toggle with their
-                            // pair (ျ⇄ှ, ြ⇄ဲ, ါ⇄ွ, ိ⇄ီ, ့⇄ံ, ်⇄္):
-                            // tap ါ twice and ကာ becomes ကွ. This was
-                            // disabled in v1.22 because the old code deleted
-                            // a whole grapheme cluster (ကျ vanished). Now
-                            // ONLY the exact sign just inserted is removed:
-                            // the text before the cursor must end with that
-                            // sign, and exactly its length is deleted via
-                            // deleteSurroundingText — never deleteOne()'s
-                            // cluster delete, so the base consonant stays.
-                            // Consonants are excluded (မမ must stay မမ), as
-                            // are signs whose alternate is a consonant
-                            // (ေ→ဗ, ု→ဒ). English keeps the opt-in setting
-                            // (double letters are common there); the Myanmar
-                            // sign toggle is always on, like MBoard.
+                            // Double-tap = secondary (Han): EVERY
+                            // Myanmar-layout key with a hint swaps to
+                            // that hint on a quick second tap at the
+                            // same position — consonants/digits too
+                            // (ဈဈ -> ၁, မမ quick -> အ), not just the
+                            // sign toggles (ါ⇄ွ, ြ⇄ဲ, ျ⇄ှ …). A pause
+                            // over the window repeats the base char
+                            // normally. Only the exact text the first
+                            // tap inserted is deleted (never a whole
+                            // grapheme cluster), then the secondary
+                            // goes through commitChar so Smart Input
+                            // held-ေ / auto ာါ / suggestions all see
+                            // it. English/PC and capture panels
+                            // (note/translate/search) never swap.
                             val now = System.currentTimeMillis()
-                            val alts = if (key.type == KeyType.CHAR) alternatesFor(key)
-                                else emptyList()
-                            val mySigns = setOf(
-                                "ျ", "ှ", "ြ", "ဲ", "ါ", "ွ",
-                                "ိ", "ီ", "့", "ံ", "်", "္"
-                            )
-                            val mySignSwap = language == "my" &&
-                                key.output in mySigns &&
-                                alts.firstOrNull() in mySigns
-                            // Phone English keys must always repeat their base
-                            // character on a quick second tap. Alternate characters
-                            // are selected only through the long-press popup.
-                            // Myanmar sign double-tap swapping remains supported.
-
+                            val replacement = if (key.type == KeyType.CHAR &&
+                                language == "my" && !pcMode() &&
+                                !symbolsLayer && !moreSymbolsLayer &&
+                                !numericLayer && !numpadLayer &&
+                                !captureActive())
+                                KeyDoubleTapLogic.replacementFor(
+                                    key.output, lastTapOutput,
+                                    lastTapSecondary,
+                                    samePosition = position >= 0 &&
+                                        position == lastTapPosition)
+                            else null
                             val ic = currentInputConnection
                             val before = ic?.getTextBeforeCursor(
-                                key.output.length, 0)?.toString()
-                            // Auto ာ/ါ may have inserted the other form
-                            // (က + ါ key -> ကာ); the ါ⇄ွ double-tap
-                            // must still recognise it as its own sign.
-                            val beforeMatches = if (key.output == "ါ" &&
-                                prefs.autoAa) before == "ါ" || before == "ာ"
-                                else before == key.output
-                            if (!pcMode() &&
-                                KeyDoubleTapLogic.shouldSwap(
-                                    isMyanmarSign = mySignSwap,
-                                    hasAlternate = alts.isNotEmpty(),
-                                    previousMatches = beforeMatches &&
-                                        lastTapOutput == key.output,
-                                    withinWindow = now - lastTapAt < 320
+                                lastTapOutput.length, 0)?.toString()
+                            // Held-ေ preview is composing text, not a
+                            // committed character: clear it instead of
+                            // deleting, then insert the secondary (ဗ).
+                            val heldPreview = myanmarEPreviewActive &&
+                                lastTapOutput == "\u1031"
+                            val previousMatches = heldPreview ||
+                                KeyDoubleTapLogic.insertedMatches(
+                                    before, lastTapOutput, prefs.autoAa)
+                            if (KeyDoubleTapLogic.shouldSwap(
+                                    isMyanmarLayout = language == "my" &&
+                                        !pcMode() && !captureActive(),
+                                    hasSecondary = replacement != null,
+                                    previousMatches = previousMatches,
+                                    withinWindow = now - lastTapAt <
+                                        KeyDoubleTapLogic.WINDOW_MS
                                 )) {
-                                ic?.deleteSurroundingText(key.output.length, 0)
-                                commitChar(alts[0])
+                                if (heldPreview) resolveMyanmarEPending()
+                                else ic?.deleteSurroundingText(
+                                    lastTapOutput.length, 0)
+                                commitChar(replacement!!)
                                 afterCharCommitted()
-                                lastTapOutput = ""; lastTapAt = 0
+                                lastTapOutput = ""; lastTapSecondary = null
+                                lastTapPosition = -1; lastTapAt = 0
                             } else {
                                 onKey(key)
-                                if (key.type == KeyType.CHAR && mySignSwap) {
-                                    lastTapOutput = key.output; lastTapAt = now
+                                val secondary = key.secondary
+                                if (key.type == KeyType.CHAR &&
+                                    language == "my" && !pcMode() &&
+                                    !symbolsLayer && !moreSymbolsLayer &&
+                                    !numericLayer && !numpadLayer &&
+                                    !captureActive() &&
+                                    !secondary.isNullOrEmpty() &&
+                                    secondary != key.output) {
+                                    lastTapOutput = key.output
+                                    lastTapSecondary = secondary
+                                    lastTapPosition = position
+                                    lastTapAt = now
                                 } else {
-                                    lastTapOutput = ""; lastTapAt = 0
+                                    lastTapOutput = ""
+                                    lastTapSecondary = null
+                                    lastTapPosition = -1; lastTapAt = 0
                                 }
                             }
                         }
@@ -3217,7 +3238,7 @@ class LinkaKeyboardService : InputMethodService() {
         // only — drop anything that is not purely Myanmar-block text
         // (English letters, ASCII digits/symbols like ! [ ] , . / ?,
         // and ÷ × from the shared alternates map).
-        if (language == "my") {
+        if (language == "my" && !numpadLayer) {
             out.removeAll { s ->
                 s.isEmpty() || !s.all { c -> c.code in 0x1000..0x109F }
             }
@@ -3449,6 +3470,10 @@ class LinkaKeyboardService : InputMethodService() {
                     } else commit(" ")
                     consumePcLatch()
                     updateSuggestionsSoon()
+                } else if (numpadLayer) {
+                    // MBoard pad: space is a plain space and the
+                    // pad stays up (no shortcut/autocorrect).
+                    commit(" "); updateSuggestionsSoon()
                 } else handleSpace()
             }
             KeyType.ENTER -> {
@@ -3602,12 +3627,7 @@ class LinkaKeyboardService : InputMethodService() {
         val expansion = if (wordAction && !incognito() &&
             !shortcutExemptNow) shortcuts.get(word) else null
         if (expansion != null) {
-            // {date} {time} {day} {clipboard} + custom {name}
-            // variables resolve now, at expansion time (Han).
-            val expanded = TextVariables.expand(expansion,
-                variableStore.all(),
-                TextVariables.builtInValues(
-                    System.currentTimeMillis(), clipboardText()))
+            val expanded = expansion
             ic.deleteSurroundingText(word.length, 0)
             commit("$expanded ")
             // Backspace right after reverts to the trigger (same
@@ -5501,13 +5521,6 @@ class LinkaKeyboardService : InputMethodService() {
 
 
     // ------------------------------------------------------------ notepad
-    /** Current clipboard text for the {clipboard} variable ("" if none). */
-    private fun clipboardText(): String = try {
-        val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
-        if (clip == null || clip.itemCount == 0) ""
-        else clip.getItemAt(0).coerceToText(this)?.toString() ?: ""
-    } catch (e: Exception) { "" }
-
     private fun appendNoteDraft(value: String) {
         if (value.isEmpty()) return
         val remaining = NotepadLogic.MAX_LENGTH - noteDraft.length

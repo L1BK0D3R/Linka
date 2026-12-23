@@ -1,16 +1,61 @@
 package com.han.linka
 
-/** Double-tap alternate policy for phone keyboard keys. */
+/** Double-tap secondary policy for Myanmar layout keys. */
 object KeyDoubleTapLogic {
+    /** Quick second tap window; a pause longer than this repeats the
+     *  base character normally (မမ typed slowly stays မမ). */
+    const val WINDOW_MS = 320L
+
     /**
-     * Only Myanmar combining/sign keys may swap to their alternate on a
-     * quick double tap. Latin letters always repeat; their alternates are
-     * available through the long-press popup.
+     * Every Myanmar-layout key with a secondary (hint) character swaps
+     * to that secondary on a quick double tap — consonants and digits
+     * included, not just combining signs. English/PC keys always
+     * repeat their base character; their alternates stay on the
+     * long-press popup.
      */
     fun shouldSwap(
-        isMyanmarSign: Boolean,
-        hasAlternate: Boolean,
+        isMyanmarLayout: Boolean,
+        hasSecondary: Boolean,
         previousMatches: Boolean,
         withinWindow: Boolean
-    ): Boolean = isMyanmarSign && hasAlternate && previousMatches && withinWindow
+    ): Boolean = isMyanmarLayout && hasSecondary && previousMatches && withinWindow
+
+    /**
+     * The secondary to swap to for a second tap at the same physical
+     * key position, or null. Same-position matters because Shift
+     * turns off after the first tap: the key under the finger then
+     * shows the normal-layer character, which is exactly the shifted
+     * key's secondary (tap ဍ twice -> ဈ, not ဍဈ). A different key
+     * whose output merely equals the previous secondary (မ then အ)
+     * must never swap.
+     */
+    fun replacementFor(
+        keyOutput: String,
+        lastOutput: String,
+        lastSecondary: String?,
+        samePosition: Boolean
+    ): String? {
+        if (!samePosition || lastSecondary.isNullOrEmpty()) return null
+        if (lastSecondary == lastOutput) return null
+        return if (keyOutput == lastOutput || keyOutput == lastSecondary)
+            lastSecondary else null
+    }
+
+    /**
+     * Whether the text before the cursor ends with what the first tap
+     * inserted. Auto ာ/ါ (and ော/ေါ) may have inserted the other
+     * form, which still counts as that key's own character.
+     */
+    fun insertedMatches(before: String?, output: String, autoAa: Boolean): Boolean {
+        if (before == null || output.isEmpty()) return false
+        if (before == output) return true
+        if (!autoAa) return false
+        return when (output) {
+            "ါ" -> before == "ာ"
+            "ာ" -> before == "ါ"
+            "ေါ" -> before == "ော"
+            "ော" -> before == "ေါ"
+            else -> false
+        }
+    }
 }
