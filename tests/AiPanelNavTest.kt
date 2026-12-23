@@ -81,7 +81,7 @@ fun main() {
     val panel = svc.substringAfter("private fun buildAiPanel()")
         .substringBefore("private fun runAi")
     check("dedicated dark assistant surface",
-        panel.contains("val aiBg = Color.rgb(14, 17, 23)") &&
+        panel.contains("val aiBg = if (palette.dark) palette.background") &&
         panel.contains("setBackgroundColor(aiBg)"))
     check("compact header with settings and close",
         panel.contains("AI_HEADER_H_DP") &&
@@ -125,8 +125,8 @@ fun main() {
     check("AI tone header metric", constInt("AI_TONE_HEADER_H_DP") == 40)
 
     // --- Version / docs ---
-    check("versionName 2.04", gradle.contains("versionName = \"2.04\""))
-    check("README version 2.04", readme.contains("Current version: **2.04**"))
+    check("versionName 2.06", gradle.contains("versionName = \"2.06\""))
+    check("README version 2.06", readme.contains("Current version: **2.06**"))
     check("README no Formal action",
         !readme.contains("Translate / Formal / Shorten"))
     check("README seamless nav note",

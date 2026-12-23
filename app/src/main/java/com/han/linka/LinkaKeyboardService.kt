@@ -116,7 +116,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 class LinkaKeyboardService : InputMethodService() {
 
     private enum class Shift { OFF, ONCE, CAPS }
-    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK }
+    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK, NOTEPAD }
 
     private lateinit var prefs: Prefs
     private lateinit var clipboardStore: ClipboardStore
@@ -140,6 +140,8 @@ class LinkaKeyboardService : InputMethodService() {
     private lateinit var bigrams: BigramStore
     private lateinit var emojiRecents: EmojiRecents
     private lateinit var shortcuts: ShortcutStore
+    private lateinit var variableStore: VariableStore
+    private lateinit var noteStore: NoteStore
     private var incognitoSession = false
     private var fieldIncognito = false
     private var fieldNoCorrect = false
@@ -231,6 +233,11 @@ class LinkaKeyboardService : InputMethodService() {
     private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
     private var generatedPassword = ""
     private var translateCapture = false
+    // Mini notepad (Han): list panel + capture editor over the keys.
+    private var noteCapture = false
+    private var noteDraft = ""
+    private var noteEditingId: Long? = null
+    private var notePreview: TextView? = null
     private var translateInput = ""
     private var translateCapturePreview: TextView? = null
     private var translateCaptureCount: TextView? = null
@@ -372,6 +379,8 @@ class LinkaKeyboardService : InputMethodService() {
         bigrams = BigramStore(this)
         emojiRecents = EmojiRecents(this)
         shortcuts = ShortcutStore(this)
+        variableStore = VariableStore(this)
+        noteStore = NoteStore(this)
         language = prefs.language
         DictionaryAssets.loadAsync(this)
         val cm = getSystemService(ClipboardManager::class.java)
@@ -427,6 +436,10 @@ class LinkaKeyboardService : InputMethodService() {
                     translateCapture = false
                     refreshToolbar()
                     showPanel(Panel.KEYBOARD)
+                }
+                noteCapture -> {
+                    saveNoteDraft()
+                    showPanel(Panel.NOTEPAD)
                 }
                 (overlay?.childCount ?: 0) > 0 -> hideOverlay()
                 panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
@@ -1152,6 +1165,7 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchMode = false; emojiSearchCapture = false
         langPickerSide = null; langQuery = ""
         panel = Panel.KEYBOARD
+        if (noteCapture) saveNoteDraft()
         translateCapture = false
         translateCapturePreview = null
         translateCaptureCount = null
@@ -1673,6 +1687,7 @@ class LinkaKeyboardService : InputMethodService() {
         // keyboard; no capture mode survives switching to/from it.
         emojiSearchMode = false; emojiSearchCapture = false
         gifSearchMode = false; gifSearchCapture = false; translateCapture = false
+        if (noteCapture) saveNoteDraft()
         langPickerSide = null; langQuery = ""
         splitPrevLanguage = null
         selecting = false
@@ -1803,6 +1818,8 @@ class LinkaKeyboardService : InputMethodService() {
         panel == Panel.TRANSLATE && translateCapture ->
             translateCaptureKeyboardHeightDp() + 340
         panel == Panel.EMOJI -> emojiPanelHeightDp()
+        // Notepad editor: header + preview + actions above the keys.
+        panel == Panel.NOTEPAD && noteCapture -> panelHeightDp() + 176
         else -> panelHeightDp()
     }
 
@@ -1904,7 +1921,7 @@ class LinkaKeyboardService : InputMethodService() {
         // The live Translate editor has its own Done/Cancel controls.
         // Hide the normal toolbar while composing so the editor and
         // keyboard can fit inside the docked safe display area.
-        if (translateCapture) return View(this).apply {
+        if (translateCapture || noteCapture) return View(this).apply {
             tag = toolbarTag
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0)
@@ -2099,6 +2116,7 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("ai", "AI", Icon.SPARKLE, Panel.AI),
         ToolbarTool("voice", "Voice input", Icon.MIC, null) { startVoice() },
         ToolbarTool("saved", "Saved", Icon.BOOKMARK, Panel.SAVED),
+        ToolbarTool("notepad", "Notepad", Icon.NOTE, Panel.NOTEPAD),
         ToolbarTool("translate", "Translate", Icon.GLOBE, Panel.TRANSLATE),
         ToolbarTool("password", "Password", Icon.LOCK, Panel.PASSWORD) { openPasswordPanel() },
                 ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
@@ -2397,7 +2415,8 @@ class LinkaKeyboardService : InputMethodService() {
             voiceActive = voiceActive,
             suggestionsEnabled = prefs.suggestions,
             captureActive = emojiSearchMode || langPickerSide != null ||
-                gifSearchCapture || emojiSearchCapture || translateCapture,
+                gifSearchCapture || emojiSearchCapture || translateCapture ||
+                noteCapture,
             // A selection means the user is editing, not composing:
             // keep every tool visible (Edit/Copy/Cut one tap away).
             hasSelection =
@@ -2486,6 +2505,10 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun showPanel(target: Panel) {
         if (target != Panel.AI) aiToneExpanded = false
+        // Leaving the notepad editor any other way (header ✕, tool
+        // tap) saves the draft first — capture must never stay on
+        // over the plain keyboard, swallowing typing invisibly.
+        if (target != Panel.NOTEPAD && noteCapture) saveNoteDraft()
         val changed = panel != target
         if (changed && target == Panel.EMOJI && !emojiSearchMode) {
             emojiQuery = ""
@@ -2521,6 +2544,7 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.STICKER -> buildStickerPanel()
                 Panel.PASSWORD -> buildPasswordPanel()
                 Panel.DUCK -> buildDuckPanel()
+                Panel.NOTEPAD -> buildNotepadPanel()
             }
         )
     }
@@ -3415,6 +3439,7 @@ class LinkaKeyboardService : InputMethodService() {
                             if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
                         langPickerSide != null ->
                             if (langQuery.isNotEmpty() && !langQuery.endsWith(" ")) langQuery += " "
+                        noteCapture -> appendNoteDraft(" ")
                         else -> appendTranslateInput(" ")
                     }
                     onCaptureChanged()
@@ -3456,6 +3481,10 @@ class LinkaKeyboardService : InputMethodService() {
                     // Enter inserts a line break while composing; translation is
                     // started only from the explicit Translate action.
                     appendTranslateInput("\n")
+                    return
+                }
+                if (noteCapture) {
+                    appendNoteDraft("\n")
                     return
                 }
                 if (pcMode() && (ctrlState > 0 || altState > 0)) {
@@ -3573,11 +3602,17 @@ class LinkaKeyboardService : InputMethodService() {
         val expansion = if (wordAction && !incognito() &&
             !shortcutExemptNow) shortcuts.get(word) else null
         if (expansion != null) {
+            // {date} {time} {day} {clipboard} + custom {name}
+            // variables resolve now, at expansion time (Han).
+            val expanded = TextVariables.expand(expansion,
+                variableStore.all(),
+                TextVariables.builtInValues(
+                    System.currentTimeMillis(), clipboardText()))
             ic.deleteSurroundingText(word.length, 0)
-            commit("$expansion ")
+            commit("$expanded ")
             // Backspace right after reverts to the trigger (same
             // mechanism as the autocorrect revert below).
-            autocorrectRevert = expansion to word
+            autocorrectRevert = expanded to word
             updateSuggestionsSoon()
             return
         }
@@ -3810,7 +3845,7 @@ class LinkaKeyboardService : InputMethodService() {
     /** Typing is being captured by a search/translate field. */
     private fun captureActive(): Boolean =
         gifSearchCapture || emojiSearchCapture || translateCapture ||
-            langPickerSide != null
+            noteCapture || langPickerSide != null
 
     /** A captured field changed: live-update its UI in place. */
     private fun onCaptureChanged() {
@@ -3825,6 +3860,10 @@ class LinkaKeyboardService : InputMethodService() {
                 updateLangSearchField()
                 handler.removeCallbacks(langSearchDebounce)
                 handler.postDelayed(langSearchDebounce, 80)
+            }
+            noteCapture -> {
+                notePreview?.text = noteDraft.ifEmpty { "Type your note…" }
+                updateSuggestionsSoon()
             }
             translateCapture -> {
                 translateCapturePreview?.text = translateInput.ifEmpty {
@@ -3855,6 +3894,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += text.trim()
                 emojiSearchCapture -> emojiQuery += text.trim()
                 langPickerSide != null -> langQuery += text.trim()
+                noteCapture -> { appendNoteDraft(text); return }
                 else -> {
                     appendTranslateInput(text)
                     return
@@ -3878,6 +3918,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery += output
                 emojiSearchCapture -> emojiQuery += output
                 langPickerSide != null -> langQuery += output
+                noteCapture -> { appendNoteDraft(output); return }
                 else -> {
                     appendTranslateInput(output)
                     return
@@ -4080,6 +4121,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
                 emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
                 langPickerSide != null -> if (langQuery.isNotEmpty()) langQuery = langQuery.dropLast(1)
+                noteCapture -> if (noteDraft.isNotEmpty()) noteDraft = noteDraft.dropLast(1)
                 else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
             }
             onCaptureChanged()
@@ -4157,6 +4199,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> gifQuery = trimWord(gifQuery)
                 emojiSearchCapture -> emojiQuery = trimWord(emojiQuery)
                 langPickerSide != null -> langQuery = trimWord(langQuery)
+                noteCapture -> noteDraft = trimWord(noteDraft)
                 else -> translateInput = trimWord(translateInput)
             }
             onCaptureChanged()
@@ -4274,7 +4317,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         // Translation has its own visible editor and Done/Cancel actions
         // above the keyboard. Do not show the legacy one-line toolbar editor.
-        if (translateCapture) return
+        if (translateCapture || noteCapture) return
 
         if (gifSearchCapture || emojiSearchCapture) {
             bar.addView(TextView(this).apply {
@@ -5453,6 +5496,185 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(list)
         })
+        return container
+    }
+
+
+    // ------------------------------------------------------------ notepad
+    /** Current clipboard text for the {clipboard} variable ("" if none). */
+    private fun clipboardText(): String = try {
+        val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+        if (clip == null || clip.itemCount == 0) ""
+        else clip.getItemAt(0).coerceToText(this)?.toString() ?: ""
+    } catch (e: Exception) { "" }
+
+    private fun appendNoteDraft(value: String) {
+        if (value.isEmpty()) return
+        val remaining = NotepadLogic.MAX_LENGTH - noteDraft.length
+        if (remaining <= 0) return
+        noteDraft += value.take(remaining)
+        onCaptureChanged()
+    }
+
+    /** Saves the editor draft (blank drafts store nothing) and exits capture. */
+    private fun saveNoteDraft() {
+        if (noteDraft.isNotBlank()) noteStore.upsert(noteEditingId, noteDraft)
+        noteCapture = false
+        noteDraft = ""
+        noteEditingId = null
+        notePreview = null
+    }
+
+    private fun openNoteEditor(note: Note?) {
+        noteEditingId = note?.id
+        noteDraft = note?.text ?: ""
+        noteCapture = true
+        toolbarExpanded = false
+        refreshToolbar()
+        showPanel(Panel.NOTEPAD)
+    }
+
+    /**
+     * Mini notepad (Han): notes written inside the keyboard, kept
+     * on-device across apps. List: tap inserts, pencil edits, copy
+     * and delete on the row. Editor captures typing over the keys
+     * (same mechanism as Translate); Save/Back/✕ keep the draft,
+     * Insert also drops it into the current field.
+     */
+    private fun buildNotepadPanel(): View {
+        if (noteCapture) return buildNoteEditor()
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        container.addView(panelHeader("Notepad", Icon.NOTE, Icon.PLUS,
+            "New note") { openNoteEditor(null) })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val notes = noteStore.all()
+        if (notes.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "Notes you write here stay on this phone and are " +
+                    "available in every app. Tap + to write one; tap a " +
+                    "note to insert it."
+                textSize = 14f
+                setTextColor(palette.mutedText)
+                setPadding(dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP),
+                    dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP))
+            })
+        }
+        for (note in notes) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(palette.keyBackground,
+                    PanelMetrics.LIST_ROW_RADIUS_DP, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP)) }
+                setPadding(dp(PanelMetrics.LIST_ROW_PAD_L_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_R_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP))
+            }
+            row.addView(TextView(this).apply {
+                text = note.text
+                contentDescription = "Note. Tap to insert."
+                textSize = PanelMetrics.LIST_TEXT_SP
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(palette.keyText)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                attachPressEffect(this)
+                setOnClickListener {
+                    feedback()
+                    insertWithUndo(note.text)
+                    showPanel(Panel.KEYBOARD)
+                }
+            })
+            row.addView(iconButton(Icon.EDIT, "Edit note",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
+                openNoteEditor(note)
+            })
+            row.addView(iconButton(Icon.COPY, "Copy note",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("note", note.text))
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Note copied", Toast.LENGTH_SHORT).show()
+            })
+            row.addView(iconButton(Icon.TRASH, "Delete note",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
+                noteStore.remove(note.id)
+                showPanel(Panel.NOTEPAD)
+            })
+            list.addView(row)
+        }
+        container.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(list)
+        })
+        return container
+    }
+
+    private fun buildNoteEditor(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader(
+            if (noteEditingId == null) "New note" else "Edit note",
+            Icon.NOTE, null, "") {})
+        val preview = TextView(this).apply {
+            text = noteDraft.ifEmpty { "Type your note…" }
+            textSize = 15f
+            setLineSpacing(0f, 1.15f)
+            setTextColor(palette.keyText)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        notePreview = preview
+        container.addView(ScrollView(this).apply {
+            background = rounded(palette.keyBackground, 13, palette.outline)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply { setMargins(dp(8), dp(2), dp(8), dp(6)) }
+            addView(preview)
+        })
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(dp(8), 0, dp(8), dp(6))
+        }
+        actions.addView(smallButton("Cancel") {
+            noteCapture = false
+            noteDraft = ""
+            noteEditingId = null
+            notePreview = null
+            refreshToolbar()
+            showPanel(Panel.NOTEPAD)
+        })
+        actions.addView(smallButton("Copy") {
+            if (noteDraft.isNotBlank()) {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("note", noteDraft))
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Note copied", Toast.LENGTH_SHORT).show()
+            }
+        })
+        actions.addView(smallButton("Save") {
+            saveNoteDraft()
+            refreshToolbar()
+            showPanel(Panel.NOTEPAD)
+        })
+        actions.addView(smallButton("Insert") {
+            val text = noteDraft.trim()
+            saveNoteDraft()
+            refreshToolbar()
+            if (text.isNotEmpty()) insertWithUndo(text)
+            showPanel(Panel.KEYBOARD)
+        })
+        container.addView(actions)
+        container.addView(buildKeyboard())
         return container
     }
 

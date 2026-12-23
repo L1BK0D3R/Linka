@@ -260,3 +260,66 @@ class ShortcutStore(context: Context) {
         sp.edit().putString(trigger.trim(), expansion).apply()
     fun remove(trigger: String) = sp.edit().remove(trigger).apply()
 }
+
+/**
+ * Custom shortcut variables: {phone} -> "+974 ..." (Han). Names are
+ * stored normalized (see TextVariables.normalizeName); re-adding a
+ * name overwrites its value everywhere it is used. Local only.
+ */
+class VariableStore(context: Context) {
+    private val sp = context.getSharedPreferences("linka_variables", Context.MODE_PRIVATE)
+    fun all(): Map<String, String> =
+        sp.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+    /** Stores under the normalized name; false when the name is unusable. */
+    fun put(name: String, value: String): Boolean {
+        val key = TextVariables.normalizeName(name) ?: return false
+        if (value.isEmpty()) return false
+        sp.edit().putString(key, value).apply()
+        return true
+    }
+    fun remove(name: String) = sp.edit().remove(name).apply()
+}
+
+/**
+ * Mini-notepad notes (Han): written inside the keyboard, kept
+ * on-device, available in every app. Rules in NotepadLogic.
+ */
+class NoteStore(context: Context) {
+    private val sp = context.getSharedPreferences("linka_notes", Context.MODE_PRIVATE)
+
+    fun all(): List<Note> {
+        val raw = sp.getString(KEY, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val out = ArrayList<Note>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val text = o.optString("t")
+            if (text.isNotEmpty()) {
+                out.add(Note(o.optLong("id"), text, o.optLong("ts")))
+            }
+        }
+        return NotepadLogic.sorted(out)
+    }
+
+    /** Creates ([id] null) or updates a note; returns the saved list. */
+    fun upsert(id: Long?, text: String): List<Note> {
+        val next = NotepadLogic.upsert(all(), id, text, System.currentTimeMillis())
+        save(next)
+        return next
+    }
+
+    fun remove(id: Long) = save(NotepadLogic.delete(all(), id))
+
+    fun replaceAll(notes: List<Note>) =
+        save(NotepadLogic.sorted(notes).take(NotepadLogic.MAX_NOTES))
+
+    private fun save(notes: List<Note>) {
+        val arr = JSONArray()
+        for (n in notes) {
+            arr.put(JSONObject().put("id", n.id).put("t", n.text).put("ts", n.updatedAt))
+        }
+        sp.edit().putString(KEY, arr.toString()).apply()
+    }
+
+    companion object { private const val KEY = "notes" }
+}

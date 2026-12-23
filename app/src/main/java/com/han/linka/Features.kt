@@ -37,6 +37,14 @@ object Backup {
         val shortcuts = JSONObject()
         for ((k, v) in ShortcutStore(context).all()) shortcuts.put(k, v)
         root.put("shortcuts", shortcuts)
+        val variables = JSONObject()
+        for ((k, v) in VariableStore(context).all()) variables.put(k, v)
+        root.put("variables", variables)
+        val notes = JSONArray()
+        for (n in NoteStore(context).all()) {
+            notes.put(JSONObject().put("id", n.id).put("t", n.text).put("ts", n.updatedAt))
+        }
+        root.put("notes", notes)
         val words = JSONArray()
         RecentWords(context).all().forEach { words.put(it) }
         root.put("learnedWords", words)
@@ -85,6 +93,37 @@ object Backup {
             }
         }
 
+        var variableCount = 0
+        val variableStore = VariableStore(context)
+        val variables = root.optJSONObject("variables")
+        if (variables != null) {
+            val keys = variables.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = variables.optString(k)
+                if (v.isNotBlank() && variableStore.put(k, v)) variableCount++
+            }
+        }
+
+        var noteCount = 0
+        val noteStore = NoteStore(context)
+        val notesArr = root.optJSONArray("notes")
+        if (notesArr != null) {
+            val existing = noteStore.all()
+            val knownIds = existing.map { it.id }.toSet()
+            val merged = existing.toMutableList()
+            for (i in 0 until notesArr.length()) {
+                val o = notesArr.optJSONObject(i) ?: continue
+                val text = o.optString("t").trim()
+                val id = o.optLong("id")
+                if (text.isEmpty() || id in knownIds) continue
+                merged.add(Note(id, text,
+                    o.optLong("ts", System.currentTimeMillis())))
+                noteCount++
+            }
+            noteStore.replaceAll(merged)
+        }
+
         var wordCount = 0
         val words = RecentWords(context)
         val mergedWords = words.all().toMutableList()
@@ -110,7 +149,8 @@ object Backup {
                 }
             }
         }
-        return "Imported $savedCount saved text, $shortcutCount shortcuts, $wordCount learned words"
+        return "Imported $savedCount saved text, $shortcutCount shortcuts, "
+            "$variableCount variables, $noteCount notes, $wordCount learned words"
     }
 }
 

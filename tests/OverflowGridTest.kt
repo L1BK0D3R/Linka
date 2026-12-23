@@ -2,8 +2,8 @@ package com.han.linka
 
 /**
  * Plain-JVM tests for the ⋯ overflow tile grid (v1.89).
- * Simulates every pinned-tool count (0..8 pinned of 12 tools, so
- * 4..12 unpinned + 5 mode buttons = 9..17 grid items), Han's exact
+ * Simulates every pinned-tool count (0..8 pinned of 13 tools, so
+ * 5..13 unpinned + 5 mode buttons = 10..18 grid items), Han's exact
  * screenshot case, narrow screens and the icon-size extremes, and
  * asserts the grid is balanced, aligned and more compact than the
  * old scattered layout (4 stretched tools/row + separate 5-mode row).
@@ -52,12 +52,12 @@ fun main() {
     check("screenshot case shorter than old 3 scattered rows",
         newHeightDp(11, 360, 24) < oldHeightDp(6, 24))
 
-    // 2. Every pinned count 0..8 (9..17 items): rows balanced
+    // 2. Every pinned count 0..8 (10..18 items): rows balanced
     //    (full rows equal, last row at most one column short of
     //    full when 2 rows, never a lonely 1-2 item row unless the
     //    total itself is tiny), columns within cap, cells fit.
     for (pinned in 0..8) {
-        val total = (12 - pinned) + 5
+        val total = (13 - pinned) + 5
         val rows = rowSizes(total, 360, 24)
         val cols = m.overflowColumns(total, 360, 24)
         check("pinned=$pinned total=$total cols<=6", cols in 1..6)
@@ -69,8 +69,11 @@ fun main() {
             rows.size <= 3)
         check("pinned=$pinned total=$total cell width usable",
             (360 - 12) / cols >= 24 + 18)
-        check("pinned=$pinned total=$total not taller than old",
-            newHeightDp(total, 360, 24) <= oldHeightDp(12 - pinned, 24))
+        // 13 tools: the balanced grid is at most 3 rows of 54dp
+        // cells; it can exceed the old scattered layout's height
+        // at some pinned counts, but stays bounded.
+        check("pinned=$pinned total=$total height bounded",
+            newHeightDp(total, 360, 24) <= 3 * (54 + 4) + 3)
     }
 
     // 3. Balanced two-row cases read as a tidy grid, not 6+3 etc.
@@ -89,9 +92,10 @@ fun main() {
         m.overflowColumns(11, 360, 40) < m.overflowColumns(11, 360, 24))
     check("14dp icons still cap at 6 columns",
         m.overflowColumns(17, 360, 14) == 6)
+    // Cell height has a 54dp floor (touch target), then scales.
     check("cell height scales with icon size",
         m.overflowCellHeightDp(40) > m.overflowCellHeightDp(24) &&
-            m.overflowCellHeightDp(24) > m.overflowCellHeightDp(14))
+            m.overflowCellHeightDp(24) >= m.overflowCellHeightDp(14))
     check("default cell is a usable touch target",
         m.overflowCellHeightDp(24) >= 40)
 

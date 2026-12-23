@@ -4,7 +4,7 @@ An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode)
 layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
 inline password autofill, translate, and optional Gemini AI actions.
 
-- Package: `com.han.linka` · Current version: **2.05**
+- Package: `com.han.linka` · Current version: **2.06**
 - Language: Kotlin, classic Views inside an `InputMethodService`
   (no Compose; small, IME-friendly)
 - Min Android: 8.0 (API 26) · Target/compile SDK: 34
@@ -59,7 +59,10 @@ inline password autofill, translate, and optional Gemini AI actions.
   forms, prefix/segmentation completion, corrections), learned
   words (shown only while typing a word — before typing the strip
   is empty, tools only), case-sensitive text shortcuts (omw → On my way!; Backspace
-  right after expanding undoes it),
+  right after expanding undoes it) with variables inside the
+  expansion — built-in {date} {time} {day} {clipboard} plus custom
+  {name} variables from Settings → Saved & Shortcuts
+  (TextVariables.kt, tested by tests/TextVariablesTest.kt),
   calculator suggestions (`3×4=`, `1,000+500`, `50,000-10%` → 45000,
   `2^10`; percent after +/− is of the left side, phone-calculator style).
 - **Modes** — incognito (auto in password/no-learning fields + manual),
@@ -80,7 +83,9 @@ into the app (commitContent, clipboard fallback where rich
 content is refused; decision logic in PastePhotoLogic.kt, tested
 by tests/PastePhotoLogicTest.kt) · text editing (Gboard-style D-pad cross with centre Select,
 jump to start/end, Select all/Cut/Copy/Paste/Delete stack,
-undo/redo/word/line/page row) · saved text with one-tap Undo · quick-paste chip ·
+undo/redo/word/line/page row) · saved text with one-tap Undo · mini notepad (notes written
+inside the keyboard, kept on-device across apps; tap to insert,
+edit/copy/delete on the row; NotepadLogic.kt) · quick-paste chip ·
 number pad (123 ⇄ ၁၂၃) · read aloud (TTS) · Duck email
 (generate private @duck.com addresses with your own
 DuckDuckGo Email token from Settings → Duck email; token
@@ -185,7 +190,8 @@ stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active h
 **key-sound volume slider** with a test button (built-in clicks
 voiced per key family), vibration
 with **intensity** slider, and **backup/restore** of
-saved text, shortcuts and learned words (JSON export, merge import).
+saved text, shortcuts, variables, notes and learned words
+(JSON export, merge import).
 
 ### Updates
 

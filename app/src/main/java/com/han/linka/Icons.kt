@@ -20,7 +20,7 @@ enum class Icon {
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
     TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL, FLOATING,
-    DRAG_HANDLE
+    DRAG_HANDLE, NOTE
 }
 
 class IconView(
@@ -92,6 +92,18 @@ class IconView(
                 line(c, 9.5f, 11.5f, 14.5f, 11.5f)
                 line(c, 9.5f, 15f, 14.5f, 15f)
                 line(c, 9.5f, 18.5f, 12.5f, 18.5f)
+            }
+            Icon.NOTE -> {
+                // Notepad page with a folded corner + writing lines.
+                path(c, close = true) {
+                    moveTo(6f, 3.5f); lineTo(14.5f, 3.5f); lineTo(18.5f, 7.5f)
+                    lineTo(18.5f, 20.5f); lineTo(6f, 20.5f)
+                }
+                path(c) {
+                    moveTo(14.5f, 3.5f); lineTo(14.5f, 7.5f); lineTo(18.5f, 7.5f)
+                }
+                line(c, 9f, 12f, 15.5f, 12f)
+                line(c, 9f, 15.5f, 13.5f, 15.5f)
             }
             Icon.BOOKMARK -> path(c, close = true) {
                 moveTo(7f, 3.5f); lineTo(17f, 3.5f); lineTo(17f, 20.5f)
