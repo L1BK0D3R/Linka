@@ -326,20 +326,10 @@ class LinkaKeyboardService : InputMethodService() {
     private var inlineInflatedFor = -1
     private var inlineShownLoggedFor = -1
     private var inlineResponseAtMs = 0L
-    // Re-selection after a fill (v1.48): a chip surface and its
-    // PendingIntent are single-use — once one is picked the system
-    // ends the autofill session and sends an empty response, and
-    // re-inflating the cached chips only shows blank/dead surfaces
-    // (v1.45-v1.47). The only way to get working data chips again
-    // is a brand-new autofill session, which the host app starts
-    // when a login field gains focus. So after a fill we cycle
-    // focus away and back (Tab, then Shift-Tab): the host sees the
-    // login field focus again and the platform delivers a fresh
-    // chip set that can be picked again. No Autofill button/pill
-    // is shown (Han, v1.48).
-    private var autofillArmed = false
-    private var autofillPackage: String? = null
-    private var autofillCycleAtMs = 0L
+    // Inline suggestion chips are owned by Android's Autofill service.
+    // Never move editor focus or synthesize navigation keys in response
+    // to an Autofill update: an empty response can simply mean that the
+    // typed value no longer matches a saved credential.
     private var aiSourceText = ""
     private var aiHadSelection = false
     private var aiToneExpanded = false
@@ -1214,11 +1204,9 @@ class LinkaKeyboardService : InputMethodService() {
         // Clear stale chips only when moving to a non-login field.
         // Never age-clear here: the autofill response can arrive
         // before onStartInputView for the same field, and wiping a
-        // >3s-old response left the strip empty (v1.40 bug). A new
-        // login field gets a fresh response (empty clears chips).
+        // >3s-old response left the strip empty (v1.40 bug).
         if (!restarting && !fieldLogin && inlineSuggestions.isNotEmpty()) {
             clearInlineChips()
-            autofillArmed = false
         }
         if (fieldLogin) {
             noteAutofillEvent(
@@ -1392,27 +1380,16 @@ class LinkaKeyboardService : InputMethodService() {
             "response: " + inlineSuggestions.size + " chip(s), pinned=" +
                 inlineSuggestions.count { it.info.isPinned })
         if (incoming.isEmpty()) {
-            val wasArmed = autofillArmed
-            autofillArmed = false
+            // Empty responses are normal while the user edits a login
+            // field and no saved credential matches the current value.
+            // Remove only our stale chip row. Never send Tab/Shift+Tab
+            // or otherwise change the editor's selection/focus here.
             removeAutofillRow()
             updateSuggestions()
-            // Empty right after chips were showing = a chip was
-            // picked (fill ends the session) or focus left the
-            // field. If we are still on a login field in the same
-            // app, cycle focus so the host starts a fresh autofill
-            // session and new data chips appear for re-selection.
-            if (wasArmed && isInputViewShown && fieldLogin &&
-                (autofillPackage == null ||
-                    autofillPackage == currentInputEditorInfo?.packageName)
-            ) {
-                handler.postDelayed({ cycleFocusForAutofill() }, 550)
-            }
-            // Returning false lets the system show its dropdown
-            // autofill menu instead (LatinIME/Gboard fallback).
+            // Returning false lets Android show its standard Autofill
+            // dropdown when the service has one.
             return false
         }
-        autofillArmed = true
-        autofillPackage = currentInputEditorInfo?.packageName
         // Dedicated row above the keyboard. Do NOT rebuild the
         // toolbar / suggestion strip around the chips: rebuilding
         // detached and re-attached the chip surfaces, blanking them.
@@ -1424,56 +1401,6 @@ class LinkaKeyboardService : InputMethodService() {
         inflateInlineChips()
         updateSuggestions()
         return true
-    }
-
-    /**
-     * Force a fresh autofill session after a fill by cycling focus
-     * away from and back to the login field (Tab, then Shift-Tab).
-     * The host app starts autofill when the field gains focus, so
-     * the platform delivers brand-new data chips that can be
-     * picked again — cached chips cannot be reused (their surfaces
-     * and PendingIntents die with the session, v1.45-v1.47), and
-     * hiding/showing the IME does not restart the host's session.
-     * Guarded: only on a login field, only while the keyboard is
-     * showing, only if no fresh chips already arrived, and at most
-     * one cycle per fill (re-armed by the next non-empty response),
-     * so it cannot loop or yank focus while the user is elsewhere.
-     */
-    private fun cycleFocusForAutofill() {
-        val now = System.currentTimeMillis()
-        if (!isInputViewShown || !fieldLogin) return
-        if (inlineSuggestions.isNotEmpty()) return
-        if (now - autofillCycleAtMs < 1500) return
-        if (autofillPackage != null &&
-            autofillPackage != currentInputEditorInfo?.packageName) return
-        val ic = currentInputConnection ?: return
-        autofillCycleAtMs = now
-        noteAutofillEvent("fill done, cycling focus for fresh chips")
-        fun key(meta: Int) {
-            val t = System.currentTimeMillis()
-            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN,
-                KeyEvent.KEYCODE_TAB, 0, meta))
-            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP,
-                KeyEvent.KEYCODE_TAB, 0, meta))
-        }
-        key(0)
-        handler.postDelayed({
-            // Only come back if we are still in the same app and no
-            // fresh chips arrived on the field Tab landed on.
-            if (autofillPackage == null ||
-                autofillPackage == currentInputEditorInfo?.packageName) {
-                currentInputConnection?.let { back ->
-                    val t = System.currentTimeMillis()
-                    val meta = KeyEvent.META_SHIFT_ON or
-                        KeyEvent.META_SHIFT_LEFT_ON
-                    back.sendKeyEvent(KeyEvent(t, t,
-                        KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, 0, meta))
-                    back.sendKeyEvent(KeyEvent(t, t,
-                        KeyEvent.ACTION_UP, KeyEvent.KEYCODE_TAB, 0, meta))
-                }
-                noteAutofillEvent("focus cycle done, awaiting fresh chips")
-            }
-        }, 400)
     }
 
     /** Remove chips + row (field change / empty response / finish). */
