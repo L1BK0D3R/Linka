@@ -161,13 +161,9 @@ class Prefs(context: Context) {
     var toolbarTools: List<String>
         get() {
             if (!sp.contains("toolbar_tools")) return DEFAULT_TOOLBAR_TOOLS
-            val saved = stringList("toolbar_tools")
+            return stringList("toolbar_tools")
                 .filter { it in TOOLBAR_TOOL_IDS }.distinct()
-            // Add the new one-tap Enhance Prompt button to existing toolbars
-            // automatically when there is room; never displace user-pinned tools.
-            return if ("enhance_prompt" !in saved && saved.size < MAX_TOOLBAR_TOOLS)
-                (saved + "enhance_prompt").take(MAX_TOOLBAR_TOOLS)
-            else saved.take(MAX_TOOLBAR_TOOLS)
+                .take(MAX_TOOLBAR_TOOLS)
         }
         set(v) = putStringList("toolbar_tools",
             v.filter { it in TOOLBAR_TOOL_IDS }.distinct()
@@ -386,13 +382,13 @@ class Prefs(context: Context) {
         const val DEFAULT_ACCENT: Int = 0xFF91ABFF.toInt() // muted blue
         /** All customizable toolbar tools, in catalog order. */
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
-            "clipboard", "edit", "ai", "enhance_prompt", "voice", "saved", "translate",
+            "clipboard", "edit", "ai", "voice", "saved", "translate",
             "password", "read", "sticker", "emoji", "duck",
             PcToggleLogic.TOOL_ID, "settings")
         // PC is not pinned by default (v1.95): Han pins/moves it
         // himself when he needs it; until then it lives in ⋯.
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
-            listOf("clipboard", "edit", "ai", "enhance_prompt", "voice")
+            listOf("clipboard", "edit", "ai", "voice")
         const val MAX_TOOLBAR_TOOLS = 8
         val ACCENTS: List<Pair<String, Int>> = listOf(
             "Blue" to 0xFF91ABFF.toInt(),
