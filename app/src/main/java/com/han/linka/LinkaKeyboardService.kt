@@ -2077,7 +2077,7 @@ class LinkaKeyboardService : InputMethodService() {
             if (active) palette.onAccentContainer else palette.keyText,
             prefs.toolbarIconSizeDp.toFloat()
         ).apply {
-            contentDescription = if (panel == Panel.TOOLS) "Close tools" else "More tools"
+            contentDescription = if (panel == Panel.TOOLS) "Back to keyboard" else "More tools"
             background = if (active) rounded(palette.accentContainer, toolbarRadius())
                 else if (prefs.toolbarRoundChips)
                     keyBackground(palette.specialKeyBackground, toolbarRadius())
@@ -2110,7 +2110,27 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(palette.background)
         }
-        container.addView(panelHeader("More tools", Icon.MORE, null) {})
+        // Compact section heading; the More toolbar button is the only
+        // way back to the keys, so this panel needs no redundant close control.
+        container.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(IconView(this@LinkaKeyboardService, Icon.MORE, palette.accent, 18f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            })
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = "More tools"
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.keyText)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { leftMargin = dp(7) }
+            })
+        })
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val overflowIds = PcToggleLogic.overflowToolIds(
@@ -2153,17 +2173,19 @@ class LinkaKeyboardService : InputMethodService() {
 
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(6))
+            setPadding(dp(7), dp(3), dp(7), dp(8))
         }
         items.chunked(4).forEach { rowItems ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(70))
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(68))
             }
             rowItems.forEach { item ->
                 row.addView(overflowGridCell(item),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
             }
             repeat(4 - rowItems.size) {
                 row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -2180,7 +2202,7 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
-    /** Full-size tool key matching Linka's regular keyboard surfaces. */
+    /** Compact rounded tool key, styled to feel like part of the keyboard. */
     private fun overflowGridCell(item: OverflowItem): View {
         val tint = if (item.active) palette.onAccentContainer else palette.keyText
         return LinearLayout(this).apply {
@@ -2188,17 +2210,17 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
             contentDescription = item.label
             background = if (item.active)
-                rounded(palette.accentContainer, 14)
-            else keyBackground(palette.specialKeyBackground, 14)
-            setPadding(dp(4), dp(5), dp(4), dp(5))
-            addView(IconView(this@LinkaKeyboardService, item.icon, tint, 25f).apply {
+                rounded(palette.accentContainer, 12, palette.accent)
+            else keyBackground(palette.specialKeyBackground, 12)
+            setPadding(dp(3), dp(4), dp(3), dp(4))
+            addView(IconView(this@LinkaKeyboardService, item.icon, tint, 22f).apply {
                 isClickable = false
                 isFocusable = false
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                layoutParams = LinearLayout.LayoutParams(dp(25), dp(25))
             })
             addView(TextView(this@LinkaKeyboardService).apply {
                 text = item.label
-                textSize = 11.5f
+                textSize = 10.5f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(if (item.active) palette.onAccentContainer else palette.keyText)
                 gravity = Gravity.CENTER
@@ -2206,6 +2228,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(3) }
             })
             isClickable = true
             isFocusable = true
