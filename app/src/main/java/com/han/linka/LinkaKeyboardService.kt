@@ -2451,13 +2451,9 @@ class LinkaKeyboardService : InputMethodService() {
             refreshToolbar()
             return
         }
-        if (typing && toolbarExpanded) {
-            // Overflow rows would keep tools on screen mid-word.
-            toolbarExpanded = false
-            toolbarToolsHidden = true
-            refreshToolbar()
-            return
-        }
+        // Keep the ⋯ overflow grid usable while composing. Pinned toolbar
+        // buttons remain hidden by default, but users must still be able
+        // to open overflow and launch any tool without clearing their text.
         if (!typing) toolbarUserUnhidden = false
         toolbarToolsHidden = typing && !toolbarUserUnhidden
         // Do not re-apply visibility on every suggestion update:
