@@ -1542,7 +1542,6 @@ class SettingsActivity : Activity() {
             "clipboard" to "Clipboard", "edit" to "Text editing",
             "ai" to "AI assistant", "voice" to "Voice input",
             "saved" to "Saved", "translate" to "Translate",
-            "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
             PcToggleLogic.TOOL_ID to "PC layout",
@@ -1611,7 +1610,6 @@ class SettingsActivity : Activity() {
                         "saved" -> Icon.BOOKMARK
                         "translate" -> Icon.TRANSLATE
                         "password" -> Icon.LOCK
-                        "read" -> Icon.SPEAKER
                         "sticker" -> Icon.STICKER
                         "emoji" -> Icon.EMOJI
                         "duck" -> Icon.MAIL
