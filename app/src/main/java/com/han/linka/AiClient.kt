@@ -191,6 +191,13 @@ object AiClient {
             "Keep the same language as the original unless the style above says " +
             "otherwise, and preserve the meaning, names, and numbers. " +
             "Reply with only the rewritten text, no explanation:\n\n$text"
+        "reply_suggestion" -> "Write exactly 3 distinct, natural replies to the message below. " +
+            "Keep each reply concise and suitable for a real conversation. Match the language " +
+            "of the original message. Make the options meaningfully different: one friendly, " +
+            "one casual, and one polite. Do not assume facts, make promises, or add details " +
+            "that the user has not provided. Write replies for the recipient. Return only the " +
+            "3 reply options, each on its own line. Do not use numbering, bullets, labels, " +
+            "markdown, quotation marks, or explanations:\n\n$text"
         "enhance_prompt" -> "Improve the user's draft prompt so it is clearer, more specific, " +
             "practical, and easier to follow while preserving the original goal, intent, language, " +
             "meaning, and all stated constraints. Improve the wording and flow naturally. Add only " +
