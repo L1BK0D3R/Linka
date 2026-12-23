@@ -4347,7 +4347,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
             val trimmedEmailText = emailText.trimEnd()
             val emailPattern = Regex(
-                "(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}"
+                """(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}"""
             )
             val completedEmail = emailPattern.findAll(trimmedEmailText)
                 .lastOrNull()
@@ -4364,7 +4364,7 @@ class LinkaKeyboardService : InputMethodService() {
             // Show previously learned addresses on an empty field, or
             // narrow them as the user starts typing an address.
             val token = trimmedEmailText.takeLastWhile {
-                !it.isWhitespace() && it !in ",;<>\\\"'"
+                !it.isWhitespace() && it !in ",;<>" && it != '"' && it != '\\''
             }
             val emailCandidates = prefs.learnedEmailAddresses
                 .filter {
@@ -4376,7 +4376,7 @@ class LinkaKeyboardService : InputMethodService() {
                     val ic = currentInputConnection ?: return@chip
                     val current = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
                     val currentToken = current.trimEnd().takeLastWhile {
-                        !it.isWhitespace() && it !in ",;<>\\\"'"
+                        !it.isWhitespace() && it !in ",;<>" && it != '"' && it != '\\''
                     }
                     if (currentToken.isNotEmpty()) {
                         ic.deleteSurroundingText(currentToken.length, 0)
