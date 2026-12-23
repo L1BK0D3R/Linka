@@ -1540,8 +1540,7 @@ class SettingsActivity : Activity() {
         // Toolbar tools: clear separation between pinned and available tools.
         val toolLabels = linkedMapOf(
             "clipboard" to "Clipboard", "edit" to "Text editing",
-            "ai" to "AI assistant", "enhance_prompt" to "Enhance prompt",
-            "voice" to "Voice input",
+            "ai" to "AI assistant", "voice" to "Voice input",
             "saved" to "Saved", "translate" to "Translate",
             "password" to "Password", "read" to "Read aloud",
             "sticker" to "Sticker", "emoji" to "Emoji",
@@ -1607,7 +1606,7 @@ class SettingsActivity : Activity() {
                     addView(IconView(this@SettingsActivity, when (id) {
                         "clipboard" -> Icon.CLIPBOARD
                         "edit" -> Icon.EDIT
-                        "ai", "enhance_prompt" -> Icon.SPARKLE
+                        "ai" -> Icon.SPARKLE
                         "voice" -> Icon.MIC
                         "saved" -> Icon.BOOKMARK
                         "translate" -> Icon.TRANSLATE
