@@ -25,7 +25,7 @@ data class KeyDef(
     val weight: Float = 1f,
     /** Small hint at the key's top-right; long-press inserts it. */
     val secondary: String? = null,
-    /** Extra long-press choices (MBoard compounds / accents), after secondary. */
+    /** Extra long-press choices (compounds / accents), after secondary. */
     val hold: List<String> = emptyList(),
     /** Android keycode for PC-layout keys (0 = none). Lets Ctrl+C, Tab,
      *  Esc, arrows etc. go out as real KeyEvents for terminal/remote apps. */
@@ -231,7 +231,7 @@ object Layouts {
     )
 
 
-    /** Second symbols page (Gboard =\\<), MBoard MORE layer. */
+    /** Second symbols page (Gboard =\\<), MORE layer. */
     fun moreSymbols(): List<List<KeyDef>> = listOf(
         rowOf("~", "`", "±", "•", "√", "π", "÷", "×", "§", "∆"),
         rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "_"),
@@ -250,14 +250,14 @@ object Layouts {
     )
 
     /**
-     * Number pad copied from MBoard's Android layout arrangement
-     * (eimg/mboard, MIT): operators down the left column, digits
+     * Number pad layout arrangement adapted from eimg/mboard
+     * (MIT, see README Credits): operators down the left column, digits
      * 1-2-3 / 4-5-6 / 7-8-9, ကျပ် (hold Ks/MMK/$/฿), comma, equals,
      * then ÷ 00 (hold 000) 0 . ⌫, and a bottom row of
      * ABC/ကခဂ, !?#, 123/၁၂၃ digit switch, wide space, Enter.
      * [myanmarDigits] switches digit script; [myanmar] only changes
      * the letters/space labels. Digit keys are wider (1.55) than the
-     * operator/end columns, as in MBoard.
+     * operator/end columns.
      */
     fun numpad(myanmarDigits: Boolean, myanmar: Boolean = false): List<List<KeyDef>> {
         val d = if (myanmarDigits) listOf("၁","၂","၃","၄","၅","၆","၇","၈","၉","၀")
@@ -306,8 +306,8 @@ object Layouts {
         "t" to listOf("5"), "p" to listOf("0"),
         "z" to listOf("{"), "x" to listOf("}"), "v" to listOf("["),
         "b" to listOf("]"), "m" to listOf("="),
-        // MBoard hold choices: shifted char first (default), then stacked
-        // compounds to slide to. Order follows MBoard KeyboardLegends.
+        // Hold choices: shifted char first (default), then stacked
+        // compounds to slide to.
         "ဈ" to listOf("ဍ", "ဍ္ဍ", "!"), "ဝ" to listOf("ွ", "ကျပ်"),
         "ဋ" to listOf("ဋ္ဌ", "ဋ္ဋ"), "ုံ" to listOf("င်္", "ိံ"),
         "ော" to listOf("ေါ", "ော်"), "ဪ" to listOf("ဩ"),

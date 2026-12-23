@@ -84,7 +84,7 @@ jump to start/end, Select all/Cut/Copy/Paste/Delete stack,
 undo/redo/word/line/page row) · saved text with one-tap Undo · mini notepad (notes written
 inside the keyboard, kept on-device across apps; tap to insert,
 edit/copy/delete on the row; NotepadLogic.kt) · quick-paste chip ·
-number pad (MBoard layout: operators left, 1-2-3/4-5-6/7-8-9, ကျပ်, 00, 123 ⇄ ၁၂၃; hold ?123 or 1234 beside space on symbols) · read aloud (TTS) · Duck email
+number pad ( operators left, 1-2-3/4-5-6/7-8-9, ကျပ်, 00, 123 ⇄ ၁၂၃; hold ?123 or 1234 beside space on symbols) · read aloud (TTS) · Duck email
 (generate private @duck.com addresses with your own
 DuckDuckGo Email token from Settings → Duck email; token
 stored on-device only, tap address to insert or copy) · ⋯ More menu
@@ -115,7 +115,7 @@ GIF categories, paste previews.
   otherwise the system font).
 - **Emoji search** — Gboard-style search field on the panel with live
   filtering, clear button, recent/popular chips; searches in
-  **English or Burmese** (ချစ်, ကြောင်, ကျေးဇူး…; MBoard idea).
+  **English or Burmese** (ချစ်, ကြောင်, ကျေးဇူး…).
 - **GIF tab** — GIPHY trending/search/categories (built-in key, works
   out of the box; your own key in Settings overrides). Tap inserts an
   animated GIF (`image/gif` commitContent, verified multi-frame,
@@ -127,8 +127,8 @@ GIF categories, paste previews.
 
 ### Voice
 
-- **Myanmar** — offline dictation with the MBoard/Freococo Myanmar ASR
-  model (MIT, github.com/eimg/mboard): one-time ~18 MB download in
+- **Myanmar** — offline dictation with an offline Myanmar ASR
+  model (MIT; see Credits): one-time ~18 MB download in
   Settings → Voice, stored privately, audio stays on the device,
   gain normalisation + VAD, live waveform toolbar with the Stop
   button pinned at the right.
@@ -285,9 +285,9 @@ suggestion-strip animation, toolbar round chips, key-press effects, emoji size /
 inspired by
 [GboardSamsung](https://github.com/vortexnode/GboardSamsung)
 (GPL-3.0 Morphe patches for Gboard; ideas only, no code taken).
-Feature ideas and the offline Myanmar speech model also come from
-[MBoard](https://github.com/eimg/mboard) (MIT License); Linka's
-implementation is its own. Emoji font: Noto Color Emoji (SIL OFL
+The offline Myanmar speech model and number-pad layout
+arrangement are adapted from [eimg/mboard](https://github.com/eimg/mboard)
+(MIT License); Linka's implementation is its own. Emoji font: Noto Color Emoji (SIL OFL
 1.1). GIFs: GIPHY.
 
 ## Known limitations
