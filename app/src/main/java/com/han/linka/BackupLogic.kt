@@ -40,6 +40,7 @@ object BackupLogic {
         "auto_capitalize" to 'b', "double_space" to 'b',
         "auto_space_after_punctuation" to 'b', "auto_aa" to 'b',
         "myanmar_smart_input" to 'b', "long_press_ms" to 'i',
+        "double_tap_window_ms" to 'i',
         "whatsapp_enter_newline" to 'b', "quick_paste" to 'b',
         "language" to 's',
         // Floating: mode only, never the frame geometry
@@ -89,7 +90,10 @@ object BackupLogic {
                 's' -> value is String
                 else -> false
             }
-            if (ok && value != null) out[key] = value
+            if (ok && value != null) {
+                out[key] = if (key == "double_tap_window_ms" && value is Int)
+                    value.coerceIn(200, 600) else value
+            }
         }
         return out
     }
