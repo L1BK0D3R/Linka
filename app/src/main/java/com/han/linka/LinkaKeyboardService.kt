@@ -309,6 +309,7 @@ class LinkaKeyboardService : InputMethodService() {
     // keyboard only renders the opaque suggestion chips it is handed
     // and can never read the credentials inside them.
     private var fieldLogin = false
+    private var fieldEmail = false
     private var inlineSuggestions: List<InlineSuggestion> = emptyList()
     private var inlineGeneration = 0
     // Inflated chip views. A chip is a SurfaceControlViewHost
@@ -1182,6 +1183,10 @@ class LinkaKeyboardService : InputMethodService() {
         ).joinToString(" ").lowercase()
         val emailOrUrlField = Regex("e-?mail|url|web.?address|website")
             .containsMatchIn(fieldText)
+        fieldEmail =
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            Regex("e-?mail").containsMatchIn(fieldText)
         fieldNoCorrect = fieldIncognito ||
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
@@ -1248,6 +1253,7 @@ class LinkaKeyboardService : InputMethodService() {
         offlineVoice?.cancel()
         clearInlineChips()
         fieldLogin = false
+        fieldEmail = false
         voiceActive = false
         voicePartial = ""
         super.onFinishInputView(finishingInput)
@@ -4332,6 +4338,53 @@ class LinkaKeyboardService : InputMethodService() {
         if (inlineSuggestions.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
             ensureAutofillRow()
             inflateInlineChips()
+            return
+        }
+        if (fieldEmail) {
+            // Learn only a complete address typed into an email field.
+            // Password/no-learning fields are excluded by incognito().
+            val emailText = currentInputConnection
+                ?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+            val trimmedEmailText = emailText.trimEnd()
+            val emailPattern = Regex(
+                "(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}"
+            )
+            val completedEmail = emailPattern.findAll(trimmedEmailText)
+                .lastOrNull()
+                ?.takeIf {
+                    it.range.last == trimmedEmailText.lastIndex &&
+                        (it.range.first == 0 ||
+                            !trimmedEmailText[it.range.first - 1].isLetterOrDigit())
+                }?.value
+            if (completedEmail != null && !incognito()) {
+                prefs.rememberEmailAddress(completedEmail)
+            }
+            if (incognito() || !prefs.suggestions) return
+
+            // Show previously learned addresses on an empty field, or
+            // narrow them as the user starts typing an address.
+            val token = trimmedEmailText.takeLastWhile {
+                !it.isWhitespace() && it !in ",;<>\\\"'"
+            }
+            val emailCandidates = prefs.learnedEmailAddresses
+                .filter {
+                    it.startsWith(token, ignoreCase = true) &&
+                        !it.equals(token, ignoreCase = true)
+                }.take(4)
+            emailCandidates.forEach { address ->
+                bar.addView(chip(address) {
+                    val ic = currentInputConnection ?: return@chip
+                    val current = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+                    val currentToken = current.trimEnd().takeLastWhile {
+                        !it.isWhitespace() && it !in ",;<>\\\"'"
+                    }
+                    if (currentToken.isNotEmpty()) {
+                        ic.deleteSurroundingText(currentToken.length, 0)
+                    }
+                    ic.commitText(address, 1)
+                    updateSuggestionsSoon()
+                })
+            }
             return
         }
         if (pcMode()) {
