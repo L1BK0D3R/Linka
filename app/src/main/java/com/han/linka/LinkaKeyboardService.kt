@@ -4364,7 +4364,7 @@ class LinkaKeyboardService : InputMethodService() {
             // Show previously learned addresses on an empty field, or
             // narrow them as the user starts typing an address.
             val token = trimmedEmailText.takeLastWhile {
-                !it.isWhitespace() && it !in ",;<>" && it != '"' && it != '\\''
+                !it.isWhitespace() && it !in ",;<>" && it != '"' && it != 39.toChar()
             }
             val emailCandidates = prefs.learnedEmailAddresses
                 .filter {
@@ -4376,7 +4376,7 @@ class LinkaKeyboardService : InputMethodService() {
                     val ic = currentInputConnection ?: return@chip
                     val current = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
                     val currentToken = current.trimEnd().takeLastWhile {
-                        !it.isWhitespace() && it !in ",;<>" && it != '"' && it != '\\''
+                        !it.isWhitespace() && it !in ",;<>" && it != '"' && it != 39.toChar()
                     }
                     if (currentToken.isNotEmpty()) {
                         ic.deleteSurroundingText(currentToken.length, 0)
