@@ -2115,19 +2115,14 @@ class LinkaKeyboardService : InputMethodService() {
         val action: () -> Unit)
 
     /**
-     * ⋯ overflow as one compact, professional tile grid (v1.89,
-     * Han: the old panel looked scattered). Unpinned tools and the
-     * mode buttons (incognito / height −/+ / hide) share the
-     * same columns instead of 4 stretched tools, a half-empty row,
-     * then the modes on different columns. Columns are balanced via
-     * PanelMetrics (Han's 6 unpinned + modes = 11 -> 6+5 in two
-     * rows, was three), every cell is a rounded tile like the main
-     * toolbar chips, and the short last row is padded with invisible
-     * spacers so columns stay aligned. Icon-only, as Han c    private fun buildOverflowStrip(tools: List<ToolbarTool>): View {
+     * Compact overflow strip: unpinned tools and keyboard modes share
+     * the existing suggestion area. The parent HorizontalScrollView
+     * handles narrow screens without adding a second toolbar row.
+     */
+    private fun buildOverflowStrip(tools: List<ToolbarTool>): View {
         val items = mutableListOf<OverflowItem>()
         for (tool in tools) {
-            items.add(OverflowItem(
-                tool.icon, tool.label, tool.isActive(panel)) {
+            items.add(OverflowItem(tool.icon, tool.label, tool.isActive(panel)) {
                 toolbarExpanded = false
                 if (tool.action != null) tool.action.invoke()
                 else if (tool.panel == Panel.TRANSLATE) openTranslateComposer()
@@ -2140,14 +2135,12 @@ class LinkaKeyboardService : InputMethodService() {
             incognitoSession = !incognitoSession
             refresh()
         })
-        items.add(OverflowItem(
-            Icon.COMPRESS_VERTICAL, "Keyboard height smaller", false) {
+        items.add(OverflowItem(Icon.COMPRESS_VERTICAL, "Keyboard height smaller", false) {
             toolbarExpanded = false
             prefs.keyHeightDp -= 4
             refresh()
         })
-        items.add(OverflowItem(
-            Icon.EXPAND_VERTICAL, "Keyboard height bigger", false) {
+        items.add(OverflowItem(Icon.EXPAND_VERTICAL, "Keyboard height bigger", false) {
             toolbarExpanded = false
             prefs.keyHeightDp += 4
             refresh()
@@ -2161,8 +2154,6 @@ class LinkaKeyboardService : InputMethodService() {
             requestHideSelf(0)
         })
 
-        // The parent HorizontalScrollView scrolls this single row. Fixed
-        // width tiles keep touch targets consistent even with many tools.
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2173,7 +2164,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Compact overflow tile sized to the existing toolbar strip. */
+    /** Compact, accessible overflow tile sized to the existing toolbar strip. */
     private fun overflowStripCell(item: OverflowItem): View {
         val tint = if (item.active) palette.onAccentContainer else palette.keyText
         val widthDp = maxOf(48, minOf(64, toolbarButtonDp))
@@ -2203,53 +2194,6 @@ class LinkaKeyboardService : InputMethodService() {
                 gravity = Gravity.CENTER
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            })
-            isClickable = true
-            attachPressEffect(this)
-            setOnClickListener { feedback(); item.action() }
-        }
-    }
-
- grid.addView(row)
-        }
-        return grid
-    }
-
-    /** One overflow tile: rounded chip, centred icon, press effect. */
-    private fun overflowCell(item: OverflowItem, cellH: Int): View {
-        val tint = if (item.active) palette.onAccentContainer
-            else palette.keyText
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            contentDescription = item.label
-            background = if (item.active)
-                rounded(palette.accentContainer, toolbarRadius())
-            else keyBackground(palette.specialKeyBackground, toolbarRadius())
-            layoutParams = LinearLayout.LayoutParams(0, dp(cellH), 1f).apply {
-                setMargins(dp(PanelMetrics.OVERFLOW_CELL_MARGIN_DP), dp(2),
-                    dp(PanelMetrics.OVERFLOW_CELL_MARGIN_DP), dp(2))
-            }
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-            addView(IconView(this@LinkaKeyboardService, item.icon, tint,
-                minOf(20, prefs.toolbarIconSizeDp).toFloat()).apply {
-                // Icon is decoration only: it must never eat the
-                // tile's tap (v1.92).
-                isClickable = false; isFocusable = false
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-            })
-            addView(TextView(this@LinkaKeyboardService).apply {
-                text = item.label
-                textSize = 9.5f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (item.active) palette.onAccentContainer else palette.mutedText)
-                gravity = Gravity.CENTER
-                isSingleLine = false
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(2), 0, dp(2), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             })
