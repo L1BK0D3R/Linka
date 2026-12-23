@@ -1,88 +1,241 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="my">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Linka လင်္ကာ — Myanmar + English Android Keyboard</title>
-<meta name="description" content="Linka (လင်္ကာ) is an all-in-one Android keyboard: Myanmar, English and PC layouts, offline Myanmar voice, translate, AI actions, clipboard, emoji/GIF and more.">
+<title>လင်္ကာ Linka — မြန်မာ + English Android Keyboard</title>
+<meta name="description" content="လင်္ကာ (Linka) သည် မြန်မာ၊ English နှင့် PC layout ပါသော Android keyboard ဖြစ်သည်။ Offline မြန်မာ voice၊ ဘာသာပြန်၊ AI၊ clipboard၊ emoji/GIF စသည်တို့ ပါဝင်သည်။">
 <style>
-:root{--bg:#fafafa;--surface:#fff;--text:#1a1d1a;--muted:#5c665e;--border:#dde3dd;--accent:#0f766e;--accent-text:#fff;--key:#fff;--key-border:#cfd8cf}
-@media(prefers-color-scheme:dark){:root{--bg:#101312;--surface:#171b19;--text:#ecefec;--muted:#9aa79d;--border:#2a322c;--accent:#2dd4bf;--accent-text:#06231f;--key:#222825;--key-border:#333d36}}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Myanmar",sans-serif;background:var(--bg);color:var(--text);line-height:1.55}
+:root{--bg:#fafafa;--surface:#fff;--text:#1a1d1a;--muted:#5c665e;--border:#dde3dd;--accent:#0f766e;--accent-text:#fff;--key:#fff;--key-border:#cfd8cf;--key-press:#d9efe9}
+@media(prefers-color-scheme:dark){:root{--bg:#101312;--surface:#171b19;--text:#ecefec;--muted:#9aa79d;--border:#2a322c;--accent:#2dd4bf;--accent-text:#06231f;--key:#222825;--key-border:#333d36;--key-press:#134e45}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Myanmar",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
 .wrap{max-width:880px;margin:0 auto;padding:0 20px}
-header{padding:64px 0 40px;text-align:center}
-.mark{width:72px;height:72px;margin:0 auto 20px;border:1px solid var(--border);border-radius:18px;background:var(--surface);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;color:var(--accent)}
+.langbar{display:flex;justify-content:flex-end;padding:18px 0 0}
+.langtoggle{position:relative;display:flex;border:1px solid var(--border);border-radius:999px;background:var(--surface);padding:3px}
+.langtoggle button{position:relative;z-index:1;border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:5px 16px;border-radius:999px;cursor:pointer;transition:color .25s}
+.langtoggle button.active{color:var(--accent-text)}
+.langtoggle .pill{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);background:var(--accent);border-radius:999px;transition:transform .3s cubic-bezier(.4,0,.2,1)}
+.langtoggle.en .pill{transform:translateX(100%)}
+header{padding:44px 0 40px;text-align:center}
+.mark{width:72px;height:72px;margin:0 auto 20px;border:1px solid var(--border);border-radius:18px;background:var(--surface);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;color:var(--accent);animation:pop .6s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
 h1{font-size:44px;margin:0;letter-spacing:-.5px}h1 .my{color:var(--accent)}
 .tagline{color:var(--muted);font-size:18px;margin:12px auto 28px;max-width:560px}
-.btn{display:inline-block;background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:600;padding:13px 28px;border-radius:10px;font-size:16px}
+.btn{display:inline-block;background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:600;padding:13px 28px;border-radius:10px;font-size:16px;transition:transform .2s,box-shadow .2s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(0,0,0,.14)}
+.btn:active{transform:translateY(0)}
 .btn.secondary{background:transparent;color:var(--text);border:1px solid var(--border);margin-left:8px}
 .meta{color:var(--muted);font-size:14px;margin-top:16px}
-.kb{max-width:520px;margin:44px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px}
+.typed{min-height:34px;font-size:22px;font-weight:600;margin:36px auto 10px}
+.typed .caret{display:inline-block;width:2px;height:1em;background:var(--accent);vertical-align:-.12em;margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.kb{max-width:520px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px}
 .kb .row{display:flex;gap:6px;margin-bottom:6px}.kb .row:last-child{margin:0}
-.key{flex:1;background:var(--key);border:1px solid var(--key-border);border-radius:8px;padding:12px 0;text-align:center;font-size:16px;position:relative}
+.key{flex:1;background:var(--key);border:1px solid var(--key-border);border-radius:8px;padding:12px 0;text-align:center;font-size:16px;position:relative;animation:press 6s ease-in-out infinite;animation-delay:calc(var(--i,0)*.28s)}
 .key small{position:absolute;top:2px;right:5px;font-size:9px;color:var(--muted)}
 .key.wide{flex:2.2}.key.space{flex:4;color:var(--muted);font-size:13px}
+@keyframes press{0%,7%,100%{background:var(--key);transform:translateY(0)}3%{background:var(--key-press);transform:translateY(2px)}}
 section{padding:40px 0 8px}h2{font-size:24px;margin:0 0 18px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;transition:transform .25s,border-color .25s}
+.card:hover{transform:translateY(-3px);border-color:var(--accent)}
 .card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14.5px}
 ol.steps{margin:0;padding-left:22px}ol.steps li{margin-bottom:10px}
 .note{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;color:var(--muted);font-size:14.5px}
 .note strong{color:var(--text)}
 footer{padding:48px 0 56px;text-align:center;color:var(--muted);font-size:14px}
 footer a{color:var(--accent)}
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease;transition-delay:var(--d,0s)}
+.reveal.in{opacity:1;transform:none}
+.fade-swap{transition:opacity .18s ease}
+body.switching .fade-swap{opacity:0}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important}
+ .reveal{opacity:1;transform:none}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
+<div class="langbar">
+  <div class="langtoggle" id="langtoggle" role="group" aria-label="Language / ဘာသာစကား">
+    <span class="pill"></span>
+    <button type="button" id="btn-my" class="active">မြန်မာ</button>
+    <button type="button" id="btn-en">EN</button>
+  </div>
+</div>
 <header>
   <div class="mark">လ</div>
-  <h1>Linka <span class="my">လင်္ကာ</span></h1>
-  <p class="tagline">An all-in-one Android keyboard — Myanmar, English and a full PC layout in one place.</p>
-  <a class="btn" href="https://github.com/L1BK0D3R/Linka/releases">Download APK</a>
+  <h1><span class="my">လင်္ကာ</span> Linka</h1>
+  <p class="tagline fade-swap" data-i18n="tagline"></p>
+  <a class="btn fade-swap" href="https://github.com/L1BK0D3R/Linka/releases" data-i18n="download"></a>
   <a class="btn secondary" href="https://github.com/L1BK0D3R/Linka">GitHub</a>
-  <p class="meta">Free · Android 8.0+ · Latest build on GitHub Releases</p>
+  <p class="meta fade-swap" data-i18n="meta"></p>
+  <div class="typed" aria-hidden="true"><span id="typed-text"></span><span class="caret"></span></div>
   <div class="kb" aria-hidden="true">
-    <div class="row"><div class="key">ဆ<small>ဍ</small></div><div class="key">တ<small>ဝ</small></div><div class="key">န<small>ည</small></div><div class="key">မ<small>အ</small></div><div class="key">အ<small>ဗ</small></div><div class="key">ပ<small>ဖ</small></div><div class="key">က<small>ခ</small></div><div class="key">င<small>စ</small></div><div class="key">သ<small>ဟ</small></div><div class="key">စ<small>ဈ</small></div></div>
-    <div class="row"><div class="key">ေ</div><div class="key">ျ</div><div class="key">ိ</div><div class="key">်</div><div class="key">ာ</div><div class="key">့</div><div class="key">ြ</div><div class="key">ု</div><div class="key">ူ</div></div>
-    <div class="row"><div class="key wide">⇧</div><div class="key">ထ</div><div class="key">ခ</div><div class="key">လ</div><div class="key">ဘ</div><div class="key">ည</div><div class="key">၊</div><div class="key wide">⌫</div></div>
-    <div class="row"><div class="key wide">?၁၂၃</div><div class="key">🌐</div><div class="key space">မြန်မာ</div><div class="key">။</div><div class="key wide">⏎</div></div>
+    <div class="row"><div class="key" style="--i:0">ဆ<small>ဍ</small></div><div class="key" style="--i:1">တ<small>ဝ</small></div><div class="key" style="--i:2">န<small>ည</small></div><div class="key" style="--i:3">မ<small>အ</small></div><div class="key" style="--i:4">အ<small>ဗ</small></div><div class="key" style="--i:5">ပ<small>ဖ</small></div><div class="key" style="--i:6">က<small>ခ</small></div><div class="key" style="--i:7">င<small>စ</small></div><div class="key" style="--i:8">သ<small>ဟ</small></div><div class="key" style="--i:9">စ<small>ဈ</small></div></div>
+    <div class="row"><div class="key" style="--i:10">ေ</div><div class="key" style="--i:11">ျ</div><div class="key" style="--i:12">ိ</div><div class="key" style="--i:13">်</div><div class="key" style="--i:14">ာ</div><div class="key" style="--i:15">့</div><div class="key" style="--i:16">ြ</div><div class="key" style="--i:17">ု</div><div class="key" style="--i:18">ူ</div></div>
+    <div class="row"><div class="key wide" style="--i:19">⇧</div><div class="key" style="--i:20">ထ</div><div class="key" style="--i:21">ခ</div><div class="key" style="--i:22">လ</div><div class="key" style="--i:23">ဘ</div><div class="key" style="--i:24">ည</div><div class="key" style="--i:25">၊</div><div class="key wide" style="--i:26">⌫</div></div>
+    <div class="row"><div class="key wide" style="--i:27">?၁၂၃</div><div class="key" style="--i:28">🌐</div><div class="key space" style="--i:29">မြန်မာ</div><div class="key" style="--i:30">။</div><div class="key wide" style="--i:31">⏎</div></div>
   </div>
 </header>
 
-<section>
-  <h2>Features</h2>
+<section class="reveal">
+  <h2 class="fade-swap" data-i18n="features"></h2>
   <div class="grid">
-    <div class="card"><h3>Myanmar + English + PC</h3><p>Gboard-style English, a Myanmar layout with faint hints and auto ာ/ါ, and a full PC layout with F1–F12, Ctrl/Alt and arrows for terminal and remote apps.</p></div>
-    <div class="card"><h3>Double-tap secondary keys</h3><p>Double-tap any Myanmar key for its secondary character — မ → အ, ၊ → ။ — no long-press needed. Pause between taps to repeat normally.</p></div>
-    <div class="card"><h3>MBoard number pad</h3><p>Operators on the left, 1-2-3 rows, ကျပ် and 00 keys, 123 ⇄ ၁၂၃ switch. Hold ?123, or tap 1234 beside space on the symbols page.</p></div>
-    <div class="card"><h3>Voice typing</h3><p>Offline Myanmar dictation with a one-time ~18 MB model download — audio stays on your phone. English voice via Gemini with your own key.</p></div>
-    <div class="card"><h3>Translate</h3><p>Gboard-style translate panel with 180+ languages, offline NLLB-200 translation, and online translation via your own Gemini key.</p></div>
-    <div class="card"><h3>AI actions</h3><p>Rewrite, fix grammar, translate, shorten and summarize with 26 tones — using your own Gemini API key, never built into the app.</p></div>
-    <div class="card"><h3>Clipboard &amp; notepad</h3><p>Clipboard history with pin and photo paste, saved text, text shortcuts, and a mini notepad that lives inside the keyboard across apps.</p></div>
-    <div class="card"><h3>Emoji, GIF &amp; stickers</h3><p>Full Unicode Emoji 18 set with English/Burmese search, GIPHY GIFs, kaomoji, and a sticker maker from your photos.</p></div>
-    <div class="card"><h3>Floating keyboard</h3><p>A smaller movable card you can drag and resize, or keep it docked. Themes include System, Light, Dark and AMOLED.</p></div>
+    <div class="card reveal" style="--d:0s"><h3 class="fade-swap" data-i18n="f1t"></h3><p class="fade-swap" data-i18n="f1"></p></div>
+    <div class="card reveal" style="--d:.06s"><h3 class="fade-swap" data-i18n="f2t"></h3><p class="fade-swap" data-i18n="f2"></p></div>
+    <div class="card reveal" style="--d:.12s"><h3 class="fade-swap" data-i18n="f3t"></h3><p class="fade-swap" data-i18n="f3"></p></div>
+    <div class="card reveal" style="--d:0s"><h3 class="fade-swap" data-i18n="f4t"></h3><p class="fade-swap" data-i18n="f4"></p></div>
+    <div class="card reveal" style="--d:.06s"><h3 class="fade-swap" data-i18n="f5t"></h3><p class="fade-swap" data-i18n="f5"></p></div>
+    <div class="card reveal" style="--d:.12s"><h3 class="fade-swap" data-i18n="f6t"></h3><p class="fade-swap" data-i18n="f6"></p></div>
+    <div class="card reveal" style="--d:0s"><h3 class="fade-swap" data-i18n="f7t"></h3><p class="fade-swap" data-i18n="f7"></p></div>
+    <div class="card reveal" style="--d:.06s"><h3 class="fade-swap" data-i18n="f8t"></h3><p class="fade-swap" data-i18n="f8"></p></div>
+    <div class="card reveal" style="--d:.12s"><h3 class="fade-swap" data-i18n="f9t"></h3><p class="fade-swap" data-i18n="f9"></p></div>
   </div>
 </section>
 
-<section>
-  <h2>Install</h2>
+<section class="reveal">
+  <h2 class="fade-swap" data-i18n="install"></h2>
   <ol class="steps">
-    <li>Download <strong>Linka.apk</strong> from the <a href="https://github.com/L1BK0D3R/Linka/releases">latest Release</a>.</li>
-    <li>Open the APK and allow installation from your browser/files app if Android asks.</li>
-    <li>Open Linka and follow the setup: enable the keyboard, then select it as your input method.</li>
-    <li>Optional: download the Myanmar voice model and add your own Gemini key in Settings.</li>
+    <li class="fade-swap" data-i18n="s1"></li>
+    <li class="fade-swap" data-i18n="s2"></li>
+    <li class="fade-swap" data-i18n="s3"></li>
+    <li class="fade-swap" data-i18n="s4"></li>
   </ol>
 </section>
 
-<section>
-  <h2>Privacy</h2>
-  <div class="note"><strong>Your typing stays on your phone.</strong> Clipboard history, learned words, notes and settings are stored in app-private storage. Network is used only when you use a feature that needs it — Gemini AI/translate/English voice (with your own API key), GIF search, the one-time voice-model download, offline-translate model download, and update checks. No account, no tracking.</div>
+<section class="reveal">
+  <h2 class="fade-swap" data-i18n="privacy"></h2>
+  <div class="note fade-swap" data-i18n="privacyBody"></div>
 </section>
 
-<footer>
-  Linka လင်္ကာ · <a href="https://github.com/L1BK0D3R/Linka">Source on GitHub</a> · <a href="https://github.com/L1BK0D3R/Linka/releases">Releases</a>
-</footer>
+<footer class="fade-swap" data-i18n="footer"></footer>
 </div>
+
+<script>
+const STRINGS={
+my:{
+ title:"လင်္ကာ Linka — မြန်မာ + English Android Keyboard",
+ desc:"လင်္ကာ (Linka) သည် မြန်မာ၊ English နှင့် PC layout ပါသော Android keyboard ဖြစ်သည်။ Offline မြန်မာ voice၊ ဘာသာပြန်၊ AI၊ clipboard၊ emoji/GIF စသည်တို့ ပါဝင်သည်။",
+ tagline:"မြန်မာ၊ English နှင့် PC layout အပြည့်အစုံ တစ်နေရာတည်းမှာ — Android အတွက် all-in-one keyboard။",
+ download:"APK ဒေါင်းလုဒ်လုပ်ရန်",
+ meta:"အခမဲ့ · Android 8.0+ · နောက်ဆုံး build ကို GitHub Releases မှာ ရနိုင်သည်",
+ features:"ပါဝင်သော လုပ်ဆောင်ချက်များ",
+ f1t:"မြန်မာ + English + PC",
+ f1:"Gboard ပုံစံ English၊ faint hint နှင့် auto ာ/ါ ပါသော မြန်မာ layout၊ F1–F12၊ Ctrl/Alt နှင့် မြှားခလုတ်များ ပါသော PC layout အပြည့်အစုံ — terminal နှင့် remote app များအတွက်။",
+ f2t:"Double-tap secondary key",
+ f2:"မြန်မာ key တိုင်းကို နှစ်ခါ မြန်မြန် နှိပ်ရင် secondary စာလုံး ရသည် — မ → အ၊ ၊ → ။။ Long-press မလိုတော့ပါ။ ဖြည်းဖြည်း နှိပ်ရင် ပုံမှန်အတိုင်း ထပ်ရိုက်နိုင်သည်။",
+ f3t:"MBoard ဂဏန်းကွက် (numpad)",
+ f3:"Operator များ ဘယ်ဘက်မှာ၊ 1-2-3 အတန်းလိုက်၊ ကျပ် နှင့် 00 ခလုတ်၊ 123 ⇄ ၁၂၃ ပြောင်းနိုင်သည်။ ?123 ကို hold လုပ်ပါ၊ သို့မဟုတ် symbols page မှာ space ဘေးက 1234 ကို နှိပ်ပါ။",
+ f4t:"အသံဖြင့် ရိုက်ခြင်း (voice)",
+ f4:"Offline မြန်မာ dictation — ~18 MB model ကို တစ်ခါတည်း ဒေါင်းလုဒ်လုပ်ရုံဖြင့် အသံသည် ဖုန်းထဲမှာပဲ ကျန်သည်။ English voice ကို ကိုယ့် Gemini key ဖြင့် သုံးနိုင်သည်။",
+ f5t:"ဘာသာပြန်",
+ f5:"ဘာသာစကား 180+ ပါသော Gboard ပုံစံ translate panel၊ offline NLLB-200 ဘာသာပြန်နှင့် ကိုယ့် Gemini key ဖြင့် online ဘာသာပြန်။",
+ f6t:"AI လုပ်ဆောင်ချက်များ",
+ f6:"Rewrite၊ grammar ပြင်၊ ဘာသာပြန်၊ အတိုချုံး၊ အနှစ်ချုပ် — tone 26 မျိုးဖြင့်။ ကိုယ့် Gemini API key ကိုသာ သုံးသည်၊ app ထဲ key ထည့်သွင်းထားခြင်း မရှိပါ။",
+ f7t:"Clipboard နှင့် မှတ်စု",
+ f7:"Pin လုပ်နိုင်သော clipboard history နှင့် photo paste၊ သိမ်းထားသော စာသားများ၊ text shortcut များ၊ app ပြောင်းလည်း ကျန်နေသော keyboard ထဲက mini notepad။",
+ f8t:"Emoji, GIF နှင့် sticker",
+ f8:"Unicode Emoji 18 အပြည့်အစုံ၊ မြန်မာ/English ဖြင့် ရှာနိုင်သည်။ GIPHY GIF၊ kaomoji နှင့် ကိုယ့် photo မှ sticker လုပ်နိုင်သည်။",
+ f9t:"Floating keyboard",
+ f9:"ဆွဲရွှေ့၊ အရွယ်ပြောင်းနိုင်သော သေးငယ်သည့် card ပုံစံ၊ သို့မဟုတ် ပုံမှန် docked ပုံစံ။ Theme များ — System၊ Light၊ Dark နှင့် AMOLED။",
+ install:"တပ်ဆင်နည်း",
+ s1:'<a href="https://github.com/L1BK0D3R/Linka/releases">နောက်ဆုံး Release</a> မှ <strong>Linka.apk</strong> ကို ဒေါင်းလုဒ်လုပ်ပါ။',
+ s2:"APK ကို ဖွင့်ပါ။ Android က မေးလာရင် browser/files app မှ တပ်ဆင်ခွင့် ပြုပါ။",
+ s3:"Linka ကို ဖွင့်ပြီး setup အတိုင်း လုပ်ပါ — keyboard ကို enable လုပ်ပြီး input method အဖြစ် ရွေးပါ။",
+ s4:"ရွေးချယ်နိုင်သည် — မြန်မာ voice model ဒေါင်းလုဒ်လုပ်ပြီး Settings မှာ ကိုယ့် Gemini key ထည့်ပါ။",
+ privacy:"ကိုယ်ရေးကိုယ်တာ လုံခြုံမှု",
+ privacyBody:"<strong>ရိုက်သမျှ စာသည် ဖုန်းထဲမှာပဲ ကျန်သည်။</strong> Clipboard history၊ မှတ်သားထားသော စကားလုံးများ၊ မှတ်စုများနှင့် setting များကို app-private storage မှာ သိမ်းသည်။ Internet ကို လိုအပ်သော လုပ်ဆောင်ချက် သုံးမှသာ သုံးသည် — Gemini AI/ဘာသာပြန်/English voice (ကိုယ့် API key ဖြင့်)၊ GIF ရှာဖွေမှု၊ တစ်ခါတည်း voice-model ဒေါင်းလုဒ်၊ offline-translate model ဒေါင်းလုဒ်နှင့် update စစ်ဆေးမှု။ Account မလို၊ tracking မရှိပါ။",
+ footer:'လင်္ကာ Linka · <a href="https://github.com/L1BK0D3R/Linka">GitHub မှာ source code</a> · <a href="https://github.com/L1BK0D3R/Linka/releases">Releases</a>',
+ typed:["မင်္ဂလာပါ 🙏","ကျေးဇူးတင်ပါတယ်","နေကောင်းလား"]
+},
+en:{
+ title:"Linka လင်္ကာ — Myanmar + English Android Keyboard",
+ desc:"Linka (လင်္ကာ) is an all-in-one Android keyboard: Myanmar, English and PC layouts, offline Myanmar voice, translate, AI actions, clipboard, emoji/GIF and more.",
+ tagline:"An all-in-one Android keyboard — Myanmar, English and a full PC layout in one place.",
+ download:"Download APK",
+ meta:"Free · Android 8.0+ · Latest build on GitHub Releases",
+ features:"Features",
+ f1t:"Myanmar + English + PC",
+ f1:"Gboard-style English, a Myanmar layout with faint hints and auto ာ/ါ, and a full PC layout with F1–F12, Ctrl/Alt and arrows for terminal and remote apps.",
+ f2t:"Double-tap secondary keys",
+ f2:"Double-tap any Myanmar key for its secondary character — မ → အ, ၊ → ။ — no long-press needed. Pause between taps to repeat normally.",
+ f3t:"MBoard number pad",
+ f3:"Operators on the left, 1-2-3 rows, ကျပ် and 00 keys, 123 ⇄ ၁၂၃ switch. Hold ?123, or tap 1234 beside space on the symbols page.",
+ f4t:"Voice typing",
+ f4:"Offline Myanmar dictation with a one-time ~18 MB model download — audio stays on your phone. English voice via Gemini with your own key.",
+ f5t:"Translate",
+ f5:"Gboard-style translate panel with 180+ languages, offline NLLB-200 translation, and online translation via your own Gemini key.",
+ f6t:"AI actions",
+ f6:"Rewrite, fix grammar, translate, shorten and summarize with 26 tones — using your own Gemini API key, never built into the app.",
+ f7t:"Clipboard & notepad",
+ f7:"Clipboard history with pin and photo paste, saved text, text shortcuts, and a mini notepad that lives inside the keyboard across apps.",
+ f8t:"Emoji, GIF & stickers",
+ f8:"Full Unicode Emoji 18 set with English/Burmese search, GIPHY GIFs, kaomoji, and a sticker maker from your photos.",
+ f9t:"Floating keyboard",
+ f9:"A smaller movable card you can drag and resize, or keep it docked. Themes include System, Light, Dark and AMOLED.",
+ install:"Install",
+ s1:'Download <strong>Linka.apk</strong> from the <a href="https://github.com/L1BK0D3R/Linka/releases">latest Release</a>.',
+ s2:"Open the APK and allow installation from your browser/files app if Android asks.",
+ s3:"Open Linka and follow the setup: enable the keyboard, then select it as your input method.",
+ s4:"Optional: download the Myanmar voice model and add your own Gemini key in Settings.",
+ privacy:"Privacy",
+ privacyBody:"<strong>Your typing stays on your phone.</strong> Clipboard history, learned words, notes and settings are stored in app-private storage. Network is used only when you use a feature that needs it — Gemini AI/translate/English voice (with your own API key), GIF search, the one-time voice-model download, offline-translate model download, and update checks. No account, no tracking.",
+ footer:'Linka လင်္ကာ · <a href="https://github.com/L1BK0D3R/Linka">Source on GitHub</a> · <a href="https://github.com/L1BK0D3R/Linka/releases">Releases</a>',
+ typed:["Hello 👋","Thank you","How are you?"]
+}};
+let lang=localStorage.getItem("linka-lang")||"my";
+if(lang!=="en")lang="my";
+const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function apply(l){
+ lang=l;
+ document.documentElement.lang=l;
+ document.title=STRINGS[l].title;
+ document.querySelector('meta[name="description"]').content=STRINGS[l].desc;
+ document.querySelectorAll("[data-i18n]").forEach(el=>{el.innerHTML=STRINGS[l][el.dataset.i18n]||""});
+ document.getElementById("langtoggle").classList.toggle("en",l==="en");
+ document.getElementById("btn-my").classList.toggle("active",l==="my");
+ document.getElementById("btn-en").classList.toggle("active",l==="en");
+ localStorage.setItem("linka-lang",l);
+ restartTyping();
+}
+function setLang(l){
+ if(l===lang)return;
+ if(reduced){apply(l);return}
+ document.body.classList.add("switching");
+ setTimeout(()=>{apply(l);document.body.classList.remove("switching")},180);
+}
+document.getElementById("btn-my").addEventListener("click",()=>setLang("my"));
+document.getElementById("btn-en").addEventListener("click",()=>setLang("en"));
+
+/* typing demo */
+let typeTimer=null;
+function restartTyping(){
+ clearTimeout(typeTimer);
+ const el=document.getElementById("typed-text");
+ const words=STRINGS[lang].typed;
+ if(reduced){el.textContent=words[0];return}
+ let wi=0,ci=0,del=false;
+ (function tick(){
+  const word=words[wi];
+  if(!del){ci++;el.textContent=word.slice(0,ci);
+   if(ci>=word.length){del=true;typeTimer=setTimeout(tick,1600);return}
+   typeTimer=setTimeout(tick,90);
+  }else{ci--;el.textContent=word.slice(0,ci);
+   if(ci<=0){del=false;wi=(wi+1)%words.length;typeTimer=setTimeout(tick,350);return}
+   typeTimer=setTimeout(tick,40);
+  }
+ })();
+}
+
+/* scroll reveal */
+const io=new IntersectionObserver(es=>es.forEach(e=>{
+ if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}
+}),{threshold:.12});
+document.querySelectorAll(".reveal").forEach(el=>io.observe(el));
+
+apply(lang);
+</script>
 </body>
 </html>
