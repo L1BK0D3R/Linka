@@ -35,7 +35,7 @@ fun main() {
         "floating_mode" to true, "ai_tone" to "casual",
         "gemini_model" to "gemini-3.5-flash-lite",
         "translate_pinned" to "my\u0001en",
-        "password_length" to 20,
+        "password_length" to 20, "double_tap_window_ms" to 250,
         // must be dropped:
         "gemini_api_key" to "secret", "duck_email_token" to "secret",
         "gif_api_key" to "secret", "floating_x_dp" to 10,
@@ -43,8 +43,15 @@ fun main() {
         "mic_asked" to true, "setup_wizard_completed" to true,
         "pc_event" to "x", "autofill_log" to "x",
         "github_token" to "x", "unknown_key" to "x"))
-    check("allowlisted kept", filtered.size == 9 &&
-        filtered["theme_mode"] == "dark" && filtered["accent"] == 123)
+    check("allowlisted kept", filtered.size == 10 &&
+        filtered["theme_mode"] == "dark" && filtered["accent"] == 123 &&
+        filtered["double_tap_window_ms"] == 250)
+    check("double-tap window included in backup allowlist",
+        BackupLogic.SETTINGS_ALLOWLIST["double_tap_window_ms"] == 'i' &&
+            filtered["double_tap_window_ms"] == 250)
+    check("double-tap window import is range-limited",
+        BackupLogic.filterSettings(mapOf("double_tap_window_ms" to 999))[
+            "double_tap_window_ms"] == 600)
     check("secrets dropped", BackupLogic.SECRET_KEYS.none { it in filtered })
     check("excluded dropped",
         BackupLogic.EXCLUDED_KEYS.none { it in filtered })
