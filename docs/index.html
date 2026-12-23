@@ -42,6 +42,14 @@ section{padding:40px 0 8px}h2{font-size:24px;margin:0 0 18px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;transition:transform .25s,border-color .25s}
 .card:hover{transform:translateY(-3px);border-color:var(--accent)}
 .card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14.5px}
+.unique{background:var(--surface);border:1px solid var(--accent);border-radius:16px;padding:26px 24px 18px;margin-top:8px}
+.unique h2{margin-bottom:6px}
+.unique .sub{color:var(--muted);margin:0 0 18px;font-size:15px}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 22px}
+.uitem{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--border)}
+.uitem .n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.uitem h3{margin:0;font-size:15.5px}
+.uitem p{margin:2px 0 0;color:var(--muted);font-size:14px}
 ol.steps{margin:0;padding-left:22px}ol.steps li{margin-bottom:10px}
 .note{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;color:var(--muted);font-size:14.5px}
 .note strong{color:var(--text)}
@@ -81,6 +89,25 @@ body.switching .fade-swap{opacity:0}
     <div class="row"><div class="key wide" style="--i:27">?၁၂၃</div><div class="key" style="--i:28">🌐</div><div class="key space" style="--i:29">မြန်မာ</div><div class="key" style="--i:30">။</div><div class="key wide" style="--i:31">⏎</div></div>
   </div>
 </header>
+
+<section class="reveal">
+  <div class="unique">
+    <h2 class="fade-swap" data-i18n="unique"></h2>
+    <p class="sub fade-swap" data-i18n="uniqueSub"></p>
+    <div class="ugrid">
+      <div class="uitem reveal" style="--d:0s"><span class="n">1</span><div><h3 class="fade-swap" data-i18n="u1t"></h3><p class="fade-swap" data-i18n="u1"></p></div></div>
+      <div class="uitem reveal" style="--d:0.06s"><span class="n">2</span><div><h3 class="fade-swap" data-i18n="u2t"></h3><p class="fade-swap" data-i18n="u2"></p></div></div>
+      <div class="uitem reveal" style="--d:0.12s"><span class="n">3</span><div><h3 class="fade-swap" data-i18n="u3t"></h3><p class="fade-swap" data-i18n="u3"></p></div></div>
+      <div class="uitem reveal" style="--d:0.18s"><span class="n">4</span><div><h3 class="fade-swap" data-i18n="u4t"></h3><p class="fade-swap" data-i18n="u4"></p></div></div>
+      <div class="uitem reveal" style="--d:0.24s"><span class="n">5</span><div><h3 class="fade-swap" data-i18n="u5t"></h3><p class="fade-swap" data-i18n="u5"></p></div></div>
+      <div class="uitem reveal" style="--d:0s"><span class="n">6</span><div><h3 class="fade-swap" data-i18n="u6t"></h3><p class="fade-swap" data-i18n="u6"></p></div></div>
+      <div class="uitem reveal" style="--d:0.06s"><span class="n">7</span><div><h3 class="fade-swap" data-i18n="u7t"></h3><p class="fade-swap" data-i18n="u7"></p></div></div>
+      <div class="uitem reveal" style="--d:0.12s"><span class="n">8</span><div><h3 class="fade-swap" data-i18n="u8t"></h3><p class="fade-swap" data-i18n="u8"></p></div></div>
+      <div class="uitem reveal" style="--d:0.18s"><span class="n">9</span><div><h3 class="fade-swap" data-i18n="u9t"></h3><p class="fade-swap" data-i18n="u9"></p></div></div>
+      <div class="uitem reveal" style="--d:0.24s"><span class="n">10</span><div><h3 class="fade-swap" data-i18n="u10t"></h3><p class="fade-swap" data-i18n="u10"></p></div></div>
+    </div>
+  </div>
+</section>
 
 <section class="reveal">
   <h2 class="fade-swap" data-i18n="features"></h2>
@@ -123,6 +150,28 @@ my:{
  tagline:"မြန်မာ၊ English နှင့် PC layout အပြည့်အစုံ တစ်နေရာတည်းမှာ — Android အတွက် all-in-one keyboard။",
  download:"APK ဒေါင်းလုဒ်လုပ်ရန်",
  meta:"အခမဲ့ · Android 8.0+ · နောက်ဆုံး build ကို GitHub Releases မှာ ရနိုင်သည်",
+ unique:"ထူးခြားချက်များ",
+ uniqueSub:"တခြား keyboard တွေမှာ မရနိုင်တဲ့ လင်္ကာ ရဲ့ အထူးလုပ်ဆောင်ချက်များ —",
+ u1t:"Double-tap secondary key",
+ u1:"မြန်မာ key တိုင်းကို နှစ်ခါ မြန်မြန် နှိပ်ရုံနဲ့ secondary စာလုံး ရသည် — မ → အ၊ ၊ → ။။ Long-press စောင့်စရာ မလိုပါ။",
+ u2t:"Myanmar Smart Input",
+ u2:"ေ ကို အသံထွက်အတိုင်း အရင်ရိုက်လို့ရသည် — ေ + က = ကေ။ စာလုံးအစီအစဉ် မှားရိုက်မိလည်း အလိုအလျောက် ပြင်ပေးသည်။",
+ u3t:"Offline မြန်မာ voice",
+ u3:"Internet မလိုဘဲ မြန်မာလို ပြောပြီး ရိုက်နိုင်သည်။ အသံသည် ဖုန်းထဲမှာပဲ ကျန်သည်၊ ဘယ်ကိုမှ မပို့ပါ။",
+ u4t:"Offline ဘာသာပြန် (NLLB)",
+ u4:"NLLB-200 model ဖြင့် internet မရှိလည်း ဘာသာပြန်နိုင်သည်။ Online ဆိုရင် ကိုယ့် Gemini key ဖြင့် ပိုတိကျသည်။",
+ u5t:"AI panel — tone 26 မျိုး",
+ u5:"Rewrite၊ grammar ပြင်၊ အတိုချုံး၊ အနှစ်ချုပ် — Gen Z၊ Flirty၊ Social အပါအဝင် tone 26 မျိုး။ ကိုယ့် API key ကိုသာ သုံးသည်။",
+ u6t:"ကျပ် ပါသော numpad",
+ u6:"ကျပ် နှင့် 00 ခလုတ်၊ operator များ ဘယ်ဘက်မှာ၊ 123 ⇄ ၁၂၃ — ငွေပမာဏ ရိုက်ဖို့ အထူးလုပ်ထားသည်။",
+ u7t:"PC layout အပြည့်အစုံ",
+ u7:"F1–F12၊ Tab၊ Caps၊ Ctrl/Alt၊ Esc၊ မြှားခလုတ်များ — terminal နှင့် remote app တွေမှာ ကွန်ပျူတာလိုပဲ သုံးနိုင်သည်။",
+ u8t:"Encrypted backup",
+ u8:"Setting နှင့် user adjustment အားလုံး backup လုပ်နိုင်သည်။ API key တွေကို password ဖြင့် encrypt လုပ်ထားလို့ လုံခြုံသည်။",
+ u9t:"Floating keyboard",
+ u9:"ဆွဲရွှေ့၊ အရွယ်ပြောင်းနိုင်သော card ပုံစံ — မျက်နှာပြင်ပေါ် ကြိုက်တဲ့နေရာမှာ ထားရိုက်နိုင်သည်။",
+ u10t:"Keyboard ထဲက notepad",
+ u10:"App မပြောင်းဘဲ မှတ်စုရေး၊ သိမ်း၊ တစ်ချက်နှိပ်ပြီး insert လုပ်နိုင်သည်။ မှတ်စုသည် app ပြောင်းလည်း ကျန်နေသည်။",
  features:"ပါဝင်သော လုပ်ဆောင်ချက်များ",
  f1t:"မြန်မာ + English + PC",
  f1:"Gboard ပုံစံ English၊ faint hint နှင့် auto ာ/ါ ပါသော မြန်မာ layout၊ F1–F12၊ Ctrl/Alt နှင့် မြှားခလုတ်များ ပါသော PC layout အပြည့်အစုံ — terminal နှင့် remote app များအတွက်။",
@@ -158,6 +207,28 @@ en:{
  tagline:"An all-in-one Android keyboard — Myanmar, English and a full PC layout in one place.",
  download:"Download APK",
  meta:"Free · Android 8.0+ · Latest build on GitHub Releases",
+ unique:"What makes Linka different",
+ uniqueSub:"The things you won't find in other keyboards —",
+ u1t:"Double-tap secondary keys",
+ u1:"Double-tap any Myanmar key for its secondary character — မ → အ, ၊ → ။. No waiting on a long-press.",
+ u2t:"Myanmar Smart Input",
+ u2:"Type ေ first, the way it sounds — ေ + က = ကေ. Letters typed out of order are reordered for you.",
+ u3t:"Offline Myanmar voice",
+ u3:"Dictate in Myanmar with no internet. Your voice stays on your phone and is never sent anywhere.",
+ u4t:"Offline translate (NLLB)",
+ u4:"Translate without a connection using the NLLB-200 model, or go online with your own Gemini key for more accuracy.",
+ u5t:"AI panel — 26 tones",
+ u5:"Rewrite, fix grammar, shorten and summarize in 26 tones — including Gen Z, Flirty and Social — with your own API key.",
+ u6t:"Numpad with ကျပ်",
+ u6:"A dedicated ကျပ် and 00 key, operators on the left, 123 ⇄ ၁၂၃ — made for typing money amounts fast.",
+ u7t:"Full PC layout",
+ u7:"F1–F12, Tab, Caps, Ctrl/Alt, Esc and arrows — a real computer keyboard for terminal and remote apps.",
+ u8t:"Encrypted backup",
+ u8:"Back up every setting and adjustment. Your API keys are encrypted with a password, so the file is safe to keep.",
+ u9t:"Floating keyboard",
+ u9:"A movable, resizable card you can place anywhere on screen — or keep it docked as usual.",
+ u10t:"Notepad inside the keyboard",
+ u10:"Write and save notes without switching apps, then insert them with one tap. Notes stay put across apps.",
  features:"Features",
  f1t:"Myanmar + English + PC",
  f1:"Gboard-style English, a Myanmar layout with faint hints and auto ာ/ါ, and a full PC layout with F1–F12, Ctrl/Alt and arrows for terminal and remote apps.",
