@@ -1999,6 +1999,13 @@ class SettingsActivity : Activity() {
             prefs.longPressMs = 200 + value * 10
             label.text = "${prefs.longPressMs} ms"
         })
+        addView(dividerView())
+        addView(sliderRow("Myanmar key double-tap window",
+            "${prefs.doubleTapWindowMs} ms",
+            (prefs.doubleTapWindowMs - 200) / 10, 40) { value, label ->
+            prefs.doubleTapWindowMs = 200 + value * 10
+            label.text = "${prefs.doubleTapWindowMs} ms"
+        })
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(16))
