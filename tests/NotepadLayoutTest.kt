@@ -52,14 +52,11 @@ fun main() {
         "Panel.NOTEPAD" in service && "\"notepad\"" in prefs &&
         "class NoteStore" in stores && "\"notes\"" in features)
 
-    // Numeric layer keeps calculator order; the numpad itself is
-    // MBoard's arrangement (operators left, 1-2-3 on top).
-    val numeric = layouts.substringAfter("fun numeric()")
-        .substringBefore("fun moreSymbols()")
-    check("numeric calculator order",
-        numeric.indexOf("\"7\"") < numeric.indexOf("\"4\"") &&
-        numeric.indexOf("\"4\"") < numeric.indexOf("\"1\"") &&
-        "\"0\"" in numeric && "BACKSPACE" in numeric && "ENTER" in numeric)
+    // Old numeric layer is gone: 1234 beside space opens the MBoard
+    // numpad; its unique keys (√ ^ %) live on the symbols pages.
+    check("numeric layer removed",
+        "fun numeric()" !in layouts && "numericLayer" !in service &&
+        "KeyType.NUMERIC" !in layouts && "KeyType.NUMERIC" !in service)
     val numpad = layouts.substringAfter("fun numpad(")
         .substringBefore("private fun bottomRow")
     check("numpad MBoard digit order 123/456/789",
@@ -73,14 +70,15 @@ fun main() {
         "KeyType.BACKSPACE" in numpad && "KeyType.ENTER" in numpad &&
         "KeyType.NUMPAD_LANG" in numpad && "KeyType.LETTERS" in numpad &&
         "KeyType.SPACE" in numpad && "weight = 1.55f" in numpad)
-    check("numpad access: hold ?123 + symbols grid",
+    check("numpad access: hold ?123 + 1234 beside space, no grid",
         "key.label.startsWith(\"?\")" in service &&
-        "numpadLayer = true; numericLayer = false" in service &&
-        "KeyType.NUMPAD" in layouts.substringAfter("fun symbols(")
-            .substringBefore("fun numeric()"))
+        "numpadLayer = true" in service &&
+        "\"1234\", KeyType.NUMPAD" in layouts &&
+        "⊞" !in layouts.substringAfter("fun symbols(")
+            .substringBefore("fun moreSymbols()"))
 
     val symbols = layouts.substringAfter("fun symbols(")
-        .substringBefore("fun numeric()")
+        .substringBefore("fun moreSymbols()")
     val more = layouts.substringAfter("fun moreSymbols()")
         .substringBefore("fun numpad(")
     check("symbols page1 brackets + percent",
@@ -89,6 +87,10 @@ fun main() {
         listOf("\"{\"", "\"}\"", "\"\\\\\"", "\"|\"", "\"<\"", "\">\"",
             "\"~\"", "\"`\"", "\"^\"", "\"=\"", "\"_\"",
             "\"$\"", "\"£\"", "\"€\"", "\"¥\"")
+            .all { it in symbols + more })
+    check("old numeric keys reachable on symbols",
+        listOf("\"√\"", "\"^\"", "\"%\"", "\"(\"", "\")\"", "\"+\"",
+            "\"−\"", "\"*\"", "\"/\"", "\"=\"")
             .all { it in symbols + more })
     check("pc braces present",
         "dual(\"[\", \"{\"" in layouts && "dual(\"]\", \"}\"" in layouts)

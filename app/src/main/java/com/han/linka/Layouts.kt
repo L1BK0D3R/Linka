@@ -3,7 +3,7 @@ package com.han.linka
 import android.view.KeyEvent
 
 enum class KeyType {
-    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, NUMERIC, MORE_SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG,
+    CHAR, SHIFT, BACKSPACE, SPACE, ENTER, SWITCH_LANG, SYMBOLS, MORE_SYMBOLS, LETTERS, EMOJI, NUMPAD, NUMPAD_LANG,
     /** PC layout: sends a real KeyEvent ([KeyDef.keyCode]) with modifiers. */
     FUNCTION,
     /** PC layout: sticky Ctrl / Alt modifier keys. */
@@ -217,45 +217,25 @@ object Layouts {
     fun symbols(spaceLabel: String = "English"): List<List<KeyDef>> = listOf(
         row("1234567890"),
         rowOf("@", "#", "$", "%", "&", "−", "+", "(", ")", "/"),
-        listOf(KeyDef("⊞", KeyType.NUMPAD, weight = 1.15f),
-            KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.15f)) +
+        listOf(KeyDef("=\\<", KeyType.MORE_SYMBOLS, weight = 1.5f)) +
             rowOf("*", "\"", "'", ":", ";", "!", "?", "[", "]") +
-            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.15f)),
+            listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = 1.5f)),
         listOf(
             KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
             KeyDef(",", weight = 0.8f),
-            KeyDef("1234", KeyType.NUMERIC, weight = 1.0f),
+            KeyDef("1234", KeyType.NUMPAD, weight = 1.0f),
             KeyDef(spaceLabel, KeyType.SPACE, weight = 3.2f),
             KeyDef(".", weight = 0.8f),
             KeyDef("↵", KeyType.ENTER, weight = 1.0f)
         )
     )
 
-    /**
-     * Dedicated Gboard-inspired numeric layer opened by ?123.
-     * The calculator/phone numpad remains separate for numeric fields.
-     */
-    fun numeric(): List<List<KeyDef>> = listOf(
-        listOf(KeyDef("+"), KeyDef("7"), KeyDef("8"), KeyDef("9"), KeyDef("%")),
-        listOf(KeyDef("−"), KeyDef("4"), KeyDef("5"), KeyDef("6"), KeyDef("space", KeyType.SPACE)),
-        listOf(KeyDef("*"), KeyDef("1"), KeyDef("2"), KeyDef("3"), KeyDef("⌫", KeyType.BACKSPACE)),
-        listOf(KeyDef("/"), KeyDef("√"), KeyDef("("), KeyDef(")"), KeyDef("^")),
-        listOf(
-            KeyDef("ABC", KeyType.LETTERS, weight = 1.0f),
-            KeyDef(",", weight = 0.8f),
-            KeyDef("!?#", KeyType.SYMBOLS, weight = 1.0f),
-            KeyDef("0", weight = 1.7f),
-            KeyDef("=", weight = 0.9f),
-            KeyDef(".", weight = 0.8f),
-            KeyDef("↵", KeyType.ENTER, weight = 1.0f)
-        )
-    )
 
     /** Second symbols page (Gboard =\\<), MBoard MORE layer. */
     fun moreSymbols(): List<List<KeyDef>> = listOf(
         rowOf("~", "`", "±", "•", "√", "π", "÷", "×", "§", "∆"),
         rowOf("£", "¢", "€", "¥", "^", "°", "=", "≠", "…", "_"),
-        listOf(KeyDef("1234", KeyType.NUMERIC, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
+        listOf(KeyDef("1234", KeyType.NUMPAD, weight = BottomRowLogic.SYMBOLS_LEFT_WEIGHT)) +
             rowOf("{", "}", "©", "®", "✓", "\\", "|", "<", ">") +
             listOf(KeyDef("⌫", KeyType.BACKSPACE, weight = BottomRowLogic.SYMBOLS_BACKSPACE_WEIGHT)),
         listOf(

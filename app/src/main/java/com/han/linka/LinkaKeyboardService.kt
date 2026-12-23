@@ -259,7 +259,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (language != "en") {
             splitPrevLanguage = language
             language = "en"
-            symbolsLayer = false; numpadLayer = false; numericLayer = false; moreSymbolsLayer = false
+            symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
             shift = Shift.OFF
         }
     }
@@ -274,7 +274,6 @@ class LinkaKeyboardService : InputMethodService() {
     }
     private val gifPreviewCache = LinkedHashMap<String, ByteArray>()
     private var numpadLayer = false
-    private var numericLayer = false
     private var moreSymbolsLayer = false
     private var numpadMyanmar = false
     private var quickPasteText: String? = null
@@ -2571,7 +2570,6 @@ class LinkaKeyboardService : InputMethodService() {
         pcMode() -> Layouts.computer(
             shift != Shift.OFF, capsLock, prefs.pcFunctionRow)
         numpadLayer -> Layouts.numpad(numpadMyanmar, language == "my")
-        numericLayer -> Layouts.numeric()
         moreSymbolsLayer -> Layouts.moreSymbols()
         symbolsLayer -> Layouts.symbols(if (language == "my") "မြန်မာ" else "English")
         language == "my" -> Layouts.myanmar(shift != Shift.OFF, numberRow = false) // Myanmar: no number row (English keeps prefs.numberRow)
@@ -2691,7 +2689,6 @@ class LinkaKeyboardService : InputMethodService() {
             else -> 0
         }
         val baseColor = when {
-            key.type == KeyType.ENTER && !pc && numericLayer -> palette.accentContainer
             key.type == KeyType.ENTER && !pc -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.accentContainer
@@ -2702,7 +2699,6 @@ class LinkaKeyboardService : InputMethodService() {
             else -> palette.keyBackground
         }
         val fgColor = when {
-            key.type == KeyType.ENTER && !pc && numericLayer -> palette.onAccentContainer
             key.type == KeyType.ENTER && !pc -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.onAccentContainer
@@ -2887,16 +2883,13 @@ class LinkaKeyboardService : InputMethodService() {
                     showInputMethodPicker()
                 }
                 KeyType.SYMBOLS -> {
-                    // Hold ?123 / ?၁၂၃ = MBoard numpad; holding !?#
-                    // (on the numpad / numeric layer) opens the numeric
-                    // layer instead, so both pads stay reachable.
+                    // Hold ?123 / ?၁၂၃ = MBoard numpad (same pad as
+                    // the 1234 key beside space on symbols).
                     if (key.label.startsWith("?")) {
-                        numpadLayer = true; numericLayer = false
-                    } else {
-                        numericLayer = true; numpadLayer = false
+                        numpadLayer = true
+                        symbolsLayer = false; moreSymbolsLayer = false
+                        hideOverlay(); rebuildKeyboard()
                     }
-                    symbolsLayer = false; moreSymbolsLayer = false
-                    hideOverlay(); rebuildKeyboard()
                 }
                 KeyType.ENTER -> commit("\n")
                 KeyType.CHAR -> {
@@ -3127,7 +3120,7 @@ class LinkaKeyboardService : InputMethodService() {
                             val replacement = if (key.type == KeyType.CHAR &&
                                 language == "my" && !pcMode() &&
                                 !symbolsLayer && !moreSymbolsLayer &&
-                                !numericLayer && !numpadLayer &&
+                                !numpadLayer &&
                                 !captureActive())
                                 KeyDoubleTapLogic.replacementFor(
                                     key.output, lastTapOutput,
@@ -3167,7 +3160,7 @@ class LinkaKeyboardService : InputMethodService() {
                                 if (key.type == KeyType.CHAR &&
                                     language == "my" && !pcMode() &&
                                     !symbolsLayer && !moreSymbolsLayer &&
-                                    !numericLayer && !numpadLayer &&
+                                    !numpadLayer &&
                                     !captureActive() &&
                                     !secondary.isNullOrEmpty() &&
                                     secondary != key.output) {
@@ -3442,9 +3435,11 @@ class LinkaKeyboardService : InputMethodService() {
                 refresh() // keyboard height changes with the F-row
             }
             KeyType.NUMPAD -> {
+                // 1234 beside space (symbols / more-symbols) opens
+                // the MBoard numpad.
                 numpadLayer = true
-                numericLayer = false
                 symbolsLayer = false
+                moreSymbolsLayer = false
                 rebuildKeyboard()
             }
             KeyType.NUMPAD_LANG -> {
@@ -3564,28 +3559,18 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.SYMBOLS -> {
                 symbolsLayer = true
                 moreSymbolsLayer = false
-                numericLayer = false
-                numpadLayer = false
-                rebuildKeyboard()
-            }
-            KeyType.NUMERIC -> {
-                numericLayer = true
-                symbolsLayer = false
-                moreSymbolsLayer = false
                 numpadLayer = false
                 rebuildKeyboard()
             }
             KeyType.MORE_SYMBOLS -> {
                 moreSymbolsLayer = true
                 symbolsLayer = false
-                numericLayer = false
                 numpadLayer = false
                 rebuildKeyboard()
             }
             KeyType.LETTERS -> {
                 symbolsLayer = false
                 moreSymbolsLayer = false
-                numericLayer = false
                 numpadLayer = false
                 rebuildKeyboard()
             }
