@@ -231,6 +231,10 @@ class Prefs(context: Context) {
     /** Long-press delay ms (200..600). */
     var longPressMs: Int
         get() = sp.getInt("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v.coerceIn(200, 600)).apply()
+    /** Myanmar key double-tap window in milliseconds (200..600). */
+    var doubleTapWindowMs: Int
+        get() = sp.getInt("double_tap_window_ms", 320)
+        set(v) = sp.edit().putInt("double_tap_window_ms", v.coerceIn(200, 600)).apply()
     /** Selected AI Rewrite tone id (see AiClient.tones). */
     var aiTone: String
         get() = sp.getString("ai_tone", "natural") ?: "natural"
