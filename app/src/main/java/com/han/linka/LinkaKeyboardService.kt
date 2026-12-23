@@ -4347,7 +4347,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
             val trimmedEmailText = emailText.trimEnd()
             val emailPattern = Regex(
-                """(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}"""
+                """(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"""
             )
             val completedEmail = emailPattern.findAll(trimmedEmailText)
                 .lastOrNull()
