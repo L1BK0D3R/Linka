@@ -116,6 +116,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 class LinkaKeyboardService : InputMethodService() {
 
     private enum class Shift { OFF, ONCE, CAPS }
+    private enum class Panel { KEYBOARD, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK }
 
     private lateinit var prefs: Prefs
     private lateinit var clipboardStore: ClipboardStore
