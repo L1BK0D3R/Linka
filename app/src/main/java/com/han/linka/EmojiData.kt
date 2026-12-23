@@ -326,3 +326,21 @@ object SpecialData {
         "👩‍❤️‍👩" to listOf("👩🏻‍❤️‍👩🏻", "👩🏼‍❤️‍👩🏼", "👩🏽‍❤️‍👩🏽", "👩🏾‍❤️‍👩🏾", "👩🏿‍❤️‍👩🏿"),
     )
 }
+
+/**
+ * Display text for the bundled Noto Color Emoji font.
+ *
+ * The bundled COLRv1 build has no U+FE0F (variation selector) in its
+ * cmap and its GSUB ligatures are defined without it. When a cell's
+ * text contains FE0F, Android font fallback splits the shaping run at
+ * FE0F, so ZWJ sequences such as 😶‍🌫️ / 🙂‍↔️ / 🙂‍↕️ render as two
+ * separate glyphs. Stripping FE0F for *display only* (the committed
+ * emoji is unchanged) lets the ligature match; every category emoji
+ * is covered by the font once FE0F is removed. When the bundled font
+ * is not in use (Android < 13, system emoji font), keep FE0F so
+ * text-presentation bases still render as emoji.
+ */
+object EmojiDisplay {
+    fun text(emoji: String, bundledFont: Boolean): String =
+        if (bundledFont) emoji.replace("\uFE0F", "") else emoji
+}

@@ -125,8 +125,8 @@ fun main() {
     check("AI tone header metric", constInt("AI_TONE_HEADER_H_DP") == 40)
 
     // --- Version / docs ---
-    check("versionName 2.08", gradle.contains("versionName = \"2.08\""))
-    check("README version 2.08", readme.contains("Current version: **2.08**"))
+    check("versionName 2.09", gradle.contains("versionName = \"2.09\""))
+    check("README version 2.09", readme.contains("Current version: **2.09**"))
     check("README no Formal action",
         !readme.contains("Translate / Formal / Shorten"))
     check("README seamless nav note",

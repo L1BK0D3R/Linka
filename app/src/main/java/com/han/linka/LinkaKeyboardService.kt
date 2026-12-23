@@ -486,6 +486,10 @@ class LinkaKeyboardService : InputMethodService() {
         return emojiTypeface
     }
 
+    /** Display text matching the bundled emoji font (see EmojiDisplay). */
+    private fun emojiDisplayText(text: String): String =
+        EmojiDisplay.text(text, emojiTypeface() != null)
+
     /** True for emoji / symbol text that should use the emoji font. */
     private fun isEmojiText(text: String): Boolean =
         text.codePoints().anyMatch { cp ->
@@ -3279,11 +3283,11 @@ class LinkaKeyboardService : InputMethodService() {
         val w = dp(54); val h = dp(64)
         val (x, y) = overlayPos(anchor, w, h)
         over.addView(TextView(this).apply {
-            text = displayLabel(label)
-            if (isEmojiText(label)) emojiTypeface()?.let { typeface = it }
+            text = emojiDisplayText(displayLabel(label))
             textSize = 27f
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            if (isEmojiText(label)) emojiTypeface()?.let { typeface = it }
             setTextColor(palette.keyText)
             background = rounded(palette.keyBackground, 14, palette.outline)
             elevation = dp(6).toFloat()
@@ -3330,7 +3334,7 @@ class LinkaKeyboardService : InputMethodService() {
             for (j in 0 until perRow) {
                 val alt = alternates.getOrNull(i + j) ?: break
                 val tv = TextView(this).apply {
-                    text = displayLabel(alt)
+                    text = emojiDisplayText(displayLabel(alt))
                     if (isEmojiText(alt)) emojiTypeface()?.let { typeface = it }
                     textSize = if (alt.length > 2 && !isEmojiText(alt)) 15f else 19f
                     gravity = Gravity.CENTER
@@ -6105,7 +6109,7 @@ class LinkaKeyboardService : InputMethodService() {
         // GIF + recent emoji + kaomoji + special tabs before categories.
         for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
             tabs.addView(TextView(this).apply {
-                text = icon
+                text = emojiDisplayText(icon)
                 contentDescription = when (index) {
                     -4 -> "GIFs"
                     -1 -> "Recent emoji"
@@ -6131,7 +6135,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         EmojiData.categories.forEachIndexed { index, (icon, _) ->
             tabs.addView(TextView(this).apply {
-                text = icon
+                text = emojiDisplayText(icon)
                 contentDescription = EmojiData.categories[index].first
                 emojiTypeface()?.let { typeface = it }
                 textSize = 20f
@@ -6204,7 +6208,11 @@ class LinkaKeyboardService : InputMethodService() {
     /** One emoji grid cell (category -2 kaomoji / -3 special differ). */
     private fun emojiCell(emoji: String?, category: Int): TextView =
         TextView(this).apply {
-            text = emoji ?: ""
+            text = when {
+                emoji == null -> ""
+                category == -2 || category == -3 -> emoji
+                else -> emojiDisplayText(emoji)
+            }
             contentDescription = emoji?.let {
                 "Emoji $it. Tap to insert; long-press for variants."
             }
@@ -8459,7 +8467,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             for (emoji in aiEmojis) {
                 emojiRail.addView(TextView(this).apply {
-                    text = emoji
+                    text = emojiDisplayText(emoji)
                     textSize = 23f
                     typeface = emojiTypeface() ?: Typeface.DEFAULT
                     gravity = Gravity.CENTER
