@@ -345,6 +345,18 @@ class Prefs(context: Context) {
         translateRecent = listOf(code) + translateRecent.filter { it != code }
     }
 
+    /** Email addresses learned only from completed email fields; kept locally. */
+    var learnedEmailAddresses: List<String>
+        get() = stringList("learned_email_addresses")
+        private set(v) = putStringList("learned_email_addresses", v.take(5))
+
+    fun rememberEmailAddress(address: String) {
+        val normalized = address.trim().lowercase(java.util.Locale.ROOT)
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(normalized).matches()) return
+        learnedEmailAddresses = listOf(normalized) +
+            learnedEmailAddresses.filterNot { it.equals(normalized, ignoreCase = true) }
+    }
+
     private fun stringList(key: String): List<String> =
         (sp.getString(key, "") ?: "").split("\u0001").filter { it.isNotEmpty() }
 
