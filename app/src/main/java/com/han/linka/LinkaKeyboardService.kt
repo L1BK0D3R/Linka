@@ -3955,7 +3955,13 @@ class LinkaKeyboardService : InputMethodService() {
                     return
                 }
                 else -> {
-                    appendTranslateInput(appendCaptureChar("", output))
+                    if (!translateBusy && translateInput.length < 2_000) {
+                        translateInput = appendCaptureChar(translateInput, output)
+                            .take(2_000)
+                        translateResult = null
+                        translateStatus = ""
+                        onCaptureChanged()
+                    }
                     return
                 }
             }
