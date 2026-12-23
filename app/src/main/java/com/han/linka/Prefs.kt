@@ -236,9 +236,12 @@ class Prefs(context: Context) {
         get() = sp.getString("ai_tone", "natural") ?: "natural"
         set(v) = sp.edit().putString("ai_tone", v).apply()
 
-    /** Computer (PC) layout included in the globe-key cycle EN/မြန်မာ/PC. */
+    /** Computer (PC) layout included in the globe-key cycle EN/မြန်မာ/PC.
+     *  Default OFF on fresh install (Han, v2.12); a stored value from
+     *  an existing install is kept. Toolbar PC button / Settings can
+     *  turn it on, which stores true. */
     var pcLayoutEnabled: Boolean
-        get() = sp.getBoolean("pc_layout", true); set(v) = sp.edit().putBoolean("pc_layout", v).apply()
+        get() = sp.getBoolean("pc_layout", false); set(v) = sp.edit().putBoolean("pc_layout", v).apply()
     /** Language the toolbar PC button returns to when toggled off
      *  ("en" or "my"; anything else reads back as "en"). */
     var pcReturnLanguage: String

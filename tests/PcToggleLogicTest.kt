@@ -129,7 +129,7 @@ fun main() {
         service.contains("active = { pcMode() }"))
     check("Settings list labels PC layout on/off (no always-on)",
         settings.contains(
-            "PcToggleLogic.TOOL_ID to \"PC layout (on/off)\"") &&
+            "PcToggleLogic.TOOL_ID to \"PC layout\"") &&
             !settings.contains("always on toolbar"))
     check("no duplicate PC overflow mode tile",
         !service.contains("OverflowItem(Icon.MONITOR"))
@@ -287,6 +287,12 @@ fun main() {
     check("default toolbar does not pin pc",
         prefs.contains("listOf(\"clipboard\", \"edit\", \"ai\", \"voice\")") &&
             prefs.contains("DEFAULT_TOOLBAR_TOOLS"))
+    // v2.12 (Han): PC layout default OFF on fresh install; stored
+    // value kept for existing users; globe skips PC while off.
+    check("pc_layout default false (fresh install off)",
+        prefs.contains("sp.getBoolean(\"pc_layout\", false)"))
+    check("globe cycle skips pc when disabled",
+        service.contains("\"my\" -> if (prefs.pcLayoutEnabled) \"pc\" else \"en\""))
     check("no always-pinned wording left in service/settings",
         !service.contains("always on the") &&
             !settings.contains("always on the"))
