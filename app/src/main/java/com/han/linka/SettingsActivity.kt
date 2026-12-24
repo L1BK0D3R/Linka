@@ -1940,6 +1940,28 @@ class SettingsActivity : Activity() {
     }
 
     private fun typingCard(): View = cardView {
+        if (!getSharedPreferences("linka", MODE_PRIVATE)
+                .getBoolean("gesture_guide_dismissed", false)) {
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                addView(rowLabel("Keyboard gestures"))
+                addView(body(
+                    "• Drag on the spacebar to move the cursor\n" +
+                    "• Swipe left on Backspace to delete a word\n" +
+                    "• Double-tap Myanmar keys for hints\n" +
+                    "• Press Backspace after auto-correct to undo"
+                ).apply { layoutParams = matchWrap(top = 6) })
+                addView(secondaryButton("Dismiss") {
+                    getSharedPreferences("linka", MODE_PRIVATE).edit()
+                        .putBoolean("gesture_guide_dismissed", true).apply()
+                    buildUi()
+                }.apply {
+                    layoutParams = matchWrap(top = 8)
+                })
+            })
+            addView(dividerView())
+        }
         addView(switchRow("Auto-correct", "English", prefs.autoCorrect) {
             prefs.autoCorrect = it
         })
