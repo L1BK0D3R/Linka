@@ -2879,6 +2879,18 @@ class SettingsActivity : Activity() {
                 "On-device learning data: ${RecentWords(this@SettingsActivity).all().size} words and " +
                     "${BigramStore(this@SettingsActivity).allMap().size} context groups."
             ).apply { layoutParams = matchWrap(top = 12) })
+            addView(rowLabel("Auto-expire unpinned clipboard items").apply {
+                layoutParams = matchWrap(top = 14)
+            })
+            addView(segmented(
+                listOf("0" to "Never", "1" to "1 hour", "24" to "24 hours"),
+                prefs.clipboardExpiryHours.toString()
+            ) {
+                prefs.clipboardExpiryHours = it.toIntOrNull() ?: 0
+                toast(if (prefs.clipboardExpiryHours == 0)
+                    "Clipboard expiry disabled"
+                else "Unpinned clips expire after ${prefs.clipboardExpiryHours} hours")
+            }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Clear learned typing data") {
                 AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Clear typing data?")
