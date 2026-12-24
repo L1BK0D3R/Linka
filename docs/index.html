@@ -233,6 +233,42 @@ details[open]{border-color:rgba(157,143,255,.45)}
  .float-chip{transform:translateZ(34px)}
 }
 @media(prefers-reduced-motion:reduce){.brand img,.btn.primary{animation:none!important}.hero-copy,.demo-wrap,.feature,.diff-item,.step,.difference,.privacy-box,.final-cta{transform:none!important;transition:none!important}.reveal.in .feature,.reveal.in .step,.reveal.in details,.reveal.in .diff-item{animation:none!important}}
+
+/* --- more animations v2 (2026-12-24) --- */
+#letter-field{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+#letter-field span{position:absolute;bottom:-8vh;color:rgba(154,140,255,.13);font-weight:700;line-height:1;animation:letter-rise linear infinite;will-change:transform,opacity}
+@keyframes letter-rise{0%{transform:translate3d(0,0,0) rotate(0deg);opacity:0}8%{opacity:1}88%{opacity:1}100%{transform:translate3d(var(--drift,30px),-118vh,0) rotate(var(--spin,40deg));opacity:0}}
+.wrap{position:relative;z-index:1}
+#cursor-glow{position:fixed;z-index:2;width:340px;height:340px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(129,111,255,.14),rgba(80,180,255,.05) 45%,transparent 68%);transform:translate(-50%,-50%);left:-400px;top:-400px;mix-blend-mode:screen}
+.sparkle{position:fixed;z-index:3;pointer-events:none;color:#b7aaff;font-size:11px;animation:sparkle-pop .75s ease-out forwards;text-shadow:0 0 8px rgba(154,140,255,.9)}
+@keyframes sparkle-pop{0%{transform:translate(-50%,-50%) scale(.4) rotate(0deg);opacity:1}100%{transform:translate(calc(-50% + var(--sx,0px)),calc(-50% - 34px)) scale(1.25) rotate(120deg);opacity:0}}
+.marquee{overflow:hidden;border-block:1px solid rgba(151,137,255,.22);padding:13px 0;margin:6px 0 10px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.marquee-track{display:flex;gap:0;width:max-content;animation:marquee-slide 30s linear infinite}
+.marquee:hover .marquee-track{animation-play-state:paused}
+.marquee-track span{white-space:nowrap;padding:0 18px;color:var(--muted);font-size:14px;font-weight:600}
+.marquee-track b{color:#9a8cff;font-weight:700}
+@keyframes marquee-slide{to{transform:translateX(-50%)}}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:26px 0 4px}
+.stat{text-align:center;padding:18px 8px;border:1px solid rgba(151,137,255,.18);border-radius:18px;background:rgba(255,255,255,.025);transition:transform .25s ease,border-color .25s ease}
+.stat:hover{transform:translateY(-5px) rotate(-1deg);border-color:rgba(154,140,255,.5)}
+.stat b{display:block;font-size:clamp(26px,4vw,38px);line-height:1.1;background:linear-gradient(90deg,#b7aaff,#6fd3ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{color:var(--muted);font-size:13px}
+.section-head h2 .ltr,.difference h2 .ltr{display:inline-block;opacity:0;transform:translateY(16px) rotateX(70deg);transform-origin:50% 100%}
+.reveal.in .section-head h2 .ltr,.reveal.in .difference h2 .ltr{animation:ltr-in .55s cubic-bezier(.2,.8,.3,1.2) forwards;animation-delay:calc(var(--i)*28ms)}
+@keyframes ltr-in{to{opacity:1;transform:translateY(0) rotateX(0)}}
+.btn{position:relative;overflow:hidden}
+.btn .ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.45);transform:translate(-50%,-50%) scale(0);pointer-events:none;animation:ripple-out .65s ease-out forwards}
+@keyframes ripple-out{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+.difference{position:relative}
+.difference::before{content:"";position:absolute;inset:-1px;border-radius:25px;padding:1px;background:conic-gradient(from var(--ga,0deg),transparent 0 62%,#9a8cff 78%,#6fd3ff 88%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;animation:border-spin 5s linear infinite}
+@property --ga{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes border-spin{to{--ga:360deg}}
+.reveal.in .feature-icon{animation:icon-spin-in .8s cubic-bezier(.2,.8,.3,1.25) backwards}
+.reveal.in .feature:nth-child(2) .feature-icon{animation-delay:.07s}.reveal.in .feature:nth-child(3) .feature-icon{animation-delay:.14s}.reveal.in .feature:nth-child(4) .feature-icon{animation-delay:.21s}.reveal.in .feature:nth-child(5) .feature-icon{animation-delay:.28s}.reveal.in .feature:nth-child(6) .feature-icon{animation-delay:.35s}.reveal.in .feature:nth-child(7) .feature-icon{animation-delay:.42s}.reveal.in .feature:nth-child(8) .feature-icon{animation-delay:.49s}.reveal.in .feature:nth-child(9) .feature-icon{animation-delay:.56s}
+@keyframes icon-spin-in{from{transform:translateZ(26px) rotateY(260deg) scale(.5);opacity:0}to{transform:translateZ(26px) rotateY(0) scale(1);opacity:1}}
+.key.seq{filter:brightness(1.55)!important;background:linear-gradient(135deg,#7c6cff,#3fa9e0)!important;color:#fff!important}
+@media(max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}#cursor-glow{display:none}.marquee-track{animation-duration:22s}}
+@media(prefers-reduced-motion:reduce){#letter-field,#cursor-glow,.sparkle{display:none!important}.marquee-track{animation:none!important}.section-head h2 .ltr,.difference h2 .ltr{opacity:1!important;transform:none!important;animation:none!important}.difference::before{animation:none!important}.reveal.in .feature-icon{animation:none!important}}
 </style>
 </head>
 <body>
@@ -289,6 +325,13 @@ details[open]{border-color:rgba(157,143,255,.45)}
  </div>
 </section>
 
+<div class="marquee" aria-hidden="true"><div class="marquee-track"><span>မြန်မာ <b>✦</b></span><span>English <b>✦</b></span><span>PC layout <b>✦</b></span><span>Offline voice <b>✦</b></span><span>Offline ဘာသာပြန် <b>✦</b></span><span>AI tone ၂၆ မျိုး <b>✦</b></span><span>Numpad ကျပ် <b>✦</b></span><span>Emoji · GIF <b>✦</b></span><span>Floating <b>✦</b></span><span>Notepad <b>✦</b></span><span>Encrypted backup <b>✦</b></span><span>Double-tap secondary <b>✦</b></span><span>မြန်မာ <b>✦</b></span><span>English <b>✦</b></span><span>PC layout <b>✦</b></span><span>Offline voice <b>✦</b></span><span>Offline ဘာသာပြန် <b>✦</b></span><span>AI tone ၂၆ မျိုး <b>✦</b></span><span>Numpad ကျပ် <b>✦</b></span><span>Emoji · GIF <b>✦</b></span><span>Floating <b>✦</b></span><span>Notepad <b>✦</b></span><span>Encrypted backup <b>✦</b></span><span>Double-tap secondary <b>✦</b></span></div></div>
+<div class="stats reveal" aria-label="Linka in numbers">
+ <div class="stat"><b data-count="3">0</b><span data-i18n="stat1">Layout သုံးမျိုး</span></div>
+ <div class="stat"><b data-count="26">0</b><span data-i18n="stat2">AI tone</span></div>
+ <div class="stat"><b data-count="180" data-suffix="+">0</b><span data-i18n="stat3">ဘာသာစကား</span></div>
+ <div class="stat"><b data-count="9">0</b><span data-i18n="stat4">အသုံးဝင် feature</span></div>
+</div>
 <section class="section reveal" id="features">
  <div class="section-head"><div class="kicker" data-i18n="featureKicker">ONE KEYBOARD, MANY TOOLS</div><h2 class="fade-swap" data-i18n="featuresTitle">Everything you need to type</h2><p class="fade-swap" data-i18n="featuresSub">Switch layouts, get things done and keep your workflow moving without changing keyboards.</p></div>
  <div class="feature-grid">
@@ -373,7 +416,7 @@ d1t:"Double-tap နဲ့ secondary",d1:"Key ကို နှစ်ချက်�
 installKicker:"စသုံးကြည့်မယ်",installTitle:"ခဏလေးနဲ့ စရိုက်လို့ရပြီ",installSub:"Linka ကို install လုပ်ပြီး app ထဲက လမ်းညွှန်အတိုင်း လုပ်ရုံပဲ။",s1t:"Linka download လုပ်ပါ",s1:"နောက်ဆုံးထွက် APK ကို ဒီကနေ တိုက်ရိုက် download လုပ်ပါ။",s2t:"App သွင်းပါ",s2:"APK ကို ဖွင့်ပြီး install လုပ်ပါ။ Android က ခွင့်တောင်းရင် ခွင့်ပြုပေးပါ။",s3t:"ဖွင့်ပြီး စရိုက်ပါ",s3:"Linka ကို ဖွင့်ပြီး keyboard ကို enable လုပ်ပါ။ ပြီးရင် Linka ကို ရွေးပြီး စရိုက်လို့ရပြီ။",
 faqKicker:"သိထားသင့်တာတွေ",faqTitle:"မေးလေ့ရှိတာတွေ",q1:"Linka က အလကားလား။",a1:"ဟုတ်တယ်၊ အလကား download လုပ်သုံးလို့ရတယ်။ Online AI သုံးချင်ရင်တော့ ကိုယ့် Gemini API key လိုမယ်။",q2:"မြန်မာ voice က offline ရလား။",a2:"ရတယ်။ Voice model ကို တစ်ခါ download လုပ်ထားရင် internet မရှိလည်း အသံနဲ့ ရိုက်လို့ရတယ်။",q3:"Gemini API key လိုလား။",a3:"ပုံမှန်စာရိုက်ဖို့ မလိုဘူး။ Gemini သုံးတဲ့ feature တွေအတွက်ပဲ လိုတာ။",q4:"Offline ဘာသာပြန်လို့ရလား။",a4:"ရတယ်။ Settings ထဲကနေ NLLB-200 model ကို download လုပ်ထားရုံပဲ။",q5:"Android ဘယ်လောက်က စသုံးလို့ရလဲ။",a5:"Android 8.0 နဲ့ အထက် ဆိုရင် ရတယ်။",q6:"အဆင်မပြေတာ တွေ့ရင် ဘယ်ပြောရမလဲ။",a6:"GitHub မှာ issue ဖွင့်ပြီး ဘာဖြစ်တာလဲ၊ ဘယ်လိုလုပ်ရင် ဖြစ်တာလဲ ရေးပေးပါ။",
 privacyKicker:"ကိုယ့်စာ၊ ကိုယ့်သဘော",privacyTitle:"Privacy အကြောင်း",privacyBody:"<strong>ပုံမှန်ရိုက်တဲ့စာတွေက ကိုယ့်ဖုန်းထဲမှာပဲ ရှိတယ်။</strong> Gemini AI၊ online ဘာသာပြန်၊ GIF ရှာတာ၊ model download နဲ့ update စစ်တာတွေကတော့ internet လိုတယ်။ Gemini ကို သုံးရင် ပို့လိုက်တဲ့စာက Google ဆီ ရောက်မယ်။ API key ကလည်း ကိုယ့်ဟာကိုယ် ထည့်ရတာ။",
-ctaTitle:"စာရိုက်ရတာ ပိုလွယ်သွားမယ်။",ctaSub:"မြန်မာ၊ English အကုန်အတွက် keyboard တစ်ခုတည်း။",source:"Source code",releases:"Releases",support:"အကူအညီ"
+stat1:"Layout သုံးမျိုး",stat2:"AI tone",stat3:"ဘာသာစကား",stat4:"အသုံးဝင် feature",ctaTitle:"စာရိုက်ရတာ ပိုလွယ်သွားမယ်။",ctaSub:"မြန်မာ၊ English အကုန်အတွက် keyboard တစ်ခုတည်း။",source:"Source code",releases:"Releases",support:"အကူအညီ"
 },
 en:{
 navFeatures:"Features",navInstall:"Install",navFaq:"FAQ",navPrivacy:"Privacy",
@@ -384,7 +427,7 @@ differenceKicker:"THE LINKA DIFFERENCE",differenceTitle:"Thoughtful details.<br>
 installKicker:"GET STARTED",installTitle:"Up and typing in minutes",installSub:"Install Linka and follow the built-in setup guide.",s1t:"Download Linka",s1:"Get the latest APK from the official GitHub release.",s2t:"Install the app",s2:"Open the APK and allow installation if Android asks.",s3t:"Enable & start typing",s3:"Open Linka, enable the keyboard and select it as your input method.",
 faqKicker:"GOOD TO KNOW",faqTitle:"Frequently asked questions",q1:"Is Linka free?",a1:"Yes. Linka is free to download. Some online AI features require your own Gemini API key.",q2:"Does Myanmar voice typing work offline?",a2:"Yes. Download the Myanmar voice model once, then dictate without an internet connection.",q3:"Do I need a Gemini API key?",a3:"No key is needed for normal typing or offline features. Your own key is needed only for Gemini-powered features.",q4:"Can I translate offline?",a4:"Yes. Download the NLLB-200 translation model from Linka settings to use offline translation.",q5:"Which Android versions are supported?",a5:"Linka supports Android 8.0 and newer.",q6:"Where can I report a problem?",a6:"Open the Linka GitHub repository and create an issue with steps to reproduce the problem.",
 privacyKicker:"YOUR DATA, YOUR CHOICE",privacyTitle:"Privacy matters",privacyBody:"<strong>Your typed text stays on your device</strong> for normal keyboard use. Some optional features need a network connection, such as Gemini AI and online translation, GIF search, model downloads and update checks. Text submitted to Gemini is sent to Google when you choose to use those features. You provide and manage your own Gemini API key.",
-ctaTitle:"Make every keystroke count.",ctaSub:"One keyboard for Myanmar, English and everything in between.",source:"Source code",releases:"Releases",support:"Support"
+stat1:"Layouts",stat2:"AI tones",stat3:"Languages",stat4:"Handy features",ctaTitle:"Make every keystroke count.",ctaSub:"One keyboard for Myanmar, English and everything in between.",source:"Source code",releases:"Releases",support:"Support"
 }};
 let lang="my";
 try{lang=localStorage.getItem("linka-lang")==="en"?"en":"my"}catch(e){}
@@ -510,6 +553,104 @@ if(!reduced){
 }
 
 applyLanguage(lang);
+</script>
+
+<script>
+/* more animations v2 */
+(function(){
+ const reduced2=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const fine=matchMedia("(hover:hover) and (pointer:fine)").matches;
+ /* counter stats (also runs reduced: set final instantly) */
+ const statsObs=new IntersectionObserver(es=>es.forEach(en=>{
+  if(!en.isIntersecting)return;statsObs.unobserve(en.target);
+  en.target.querySelectorAll("[data-count]").forEach(el=>{
+   const end=+el.dataset.count,suf=el.dataset.suffix||"";
+   if(reduced2){el.textContent=end+suf;return}
+   const t0=performance.now();
+   (function step(t){const p=Math.min(1,(t-t0)/1300),e=1-Math.pow(1-p,3);el.textContent=Math.round(end*e)+suf;if(p<1)requestAnimationFrame(step)})(t0);
+  });
+ }),{threshold:.35});
+ document.querySelectorAll(".stats").forEach(el=>statsObs.observe(el));
+ if(reduced2)return;
+ /* floating Myanmar letters */
+ const field=document.createElement("div");field.id="letter-field";field.setAttribute("aria-hidden","true");
+ const letters="ကခဂဃငစဆဇဈဉတထဒဓနပဖဗဘမယရလဝသဟဠအ";
+ const n=innerWidth<640?10:18;
+ for(let i=0;i<n;i++){
+  const sp=document.createElement("span");
+  sp.textContent=letters[Math.floor(Math.random()*letters.length)];
+  sp.style.left=(Math.random()*98)+"vw";
+  sp.style.fontSize=(18+Math.random()*42)+"px";
+  sp.style.animationDuration=(16+Math.random()*20)+"s";
+  sp.style.animationDelay=(-Math.random()*30)+"s";
+  sp.style.setProperty("--drift",((Math.random()-.5)*160)+"px");
+  sp.style.setProperty("--spin",((Math.random()-.5)*160)+"deg");
+  field.appendChild(sp);
+ }
+ document.body.prepend(field);
+ /* cursor glow + sparkle trail (fine pointer only) */
+ if(fine){
+  const glow=document.createElement("div");glow.id="cursor-glow";glow.setAttribute("aria-hidden","true");
+  document.body.appendChild(glow);
+  let gx=-400,gy=-400,tx2=gx,ty2=gy,lastSpark=0;
+  addEventListener("pointermove",e=>{
+   tx2=e.clientX;ty2=e.clientY;
+   const now=performance.now();
+   if(now-lastSpark>90){
+    lastSpark=now;
+    const s=document.createElement("span");s.className="sparkle";s.textContent="✦";
+    s.style.left=e.clientX+"px";s.style.top=e.clientY+"px";
+    s.style.setProperty("--sx",((Math.random()-.5)*36)+"px");
+    document.body.appendChild(s);setTimeout(()=>s.remove(),780);
+   }
+  },{passive:true});
+  (function glowLoop(){gx+=(tx2-gx)*.14;gy+=(ty2-gy)*.14;glow.style.left=gx+"px";glow.style.top=gy+"px";requestAnimationFrame(glowLoop)})();
+ }
+ /* section title letter stagger (re-split on language change) */
+ function splitTitles(){
+  document.querySelectorAll(".section-head h2,.difference h2").forEach(h=>{
+   if(h.dataset.splitting)return;
+   const walk=node=>{
+    [...node.childNodes].forEach(child=>{
+     if(child.nodeType===3){
+      const frag=document.createDocumentFragment();
+      [...child.textContent].forEach(ch=>{
+       if(ch===" "){frag.appendChild(document.createTextNode(" "))}
+       else{const sp=document.createElement("span");sp.className="ltr";sp.textContent=ch;frag.appendChild(sp)}
+      });
+      child.replaceWith(frag);
+     }else if(child.nodeType===1&&child.tagName!=="BR"&&!child.classList.contains("ltr"))walk(child);
+    });
+   };
+   walk(h);
+   h.querySelectorAll(".ltr").forEach((sp,i)=>sp.style.setProperty("--i",i));
+  });
+ }
+ /* language apply overwrites h2 innerHTML; re-split after it settles */
+ const langObs=new MutationObserver(()=>{splitTitles()});
+ document.querySelectorAll(".section-head h2,.difference h2").forEach(h=>langObs.observe(h,{childList:true}));
+ splitTitles();
+ /* button ripple */
+ document.querySelectorAll(".btn").forEach(btn=>{
+  btn.addEventListener("pointerdown",e=>{
+   const r=btn.getBoundingClientRect(),d=Math.max(r.width,r.height)*2.2;
+   const rip=document.createElement("span");rip.className="ripple";
+   rip.style.width=rip.style.height=d+"px";
+   rip.style.left=(e.clientX-r.left)+"px";rip.style.top=(e.clientY-r.top)+"px";
+   btn.appendChild(rip);setTimeout(()=>rip.remove(),680);
+  });
+ });
+ /* keyboard typing sequence sweep synced rows */
+ const rows=[...document.querySelectorAll(".keyrow")];
+ let seqRow=0;
+ setInterval(()=>{
+  if(document.hidden||scrollY>900)return;
+  const row=rows[seqRow%rows.length];seqRow++;
+  [...row.querySelectorAll(".key")].forEach((k,i)=>{
+   setTimeout(()=>{k.classList.add("seq");setTimeout(()=>k.classList.remove("seq"),260)},i*75);
+  });
+ },3400);
+})();
 </script>
 </body>
 </html>
