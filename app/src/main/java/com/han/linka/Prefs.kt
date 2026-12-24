@@ -376,6 +376,15 @@ class Prefs(context: Context) {
     var passwordUppercase: Boolean
         get() = sp.getBoolean("password_uppercase", true)
         set(v) = sp.edit().putBoolean("password_uppercase", v).apply()
+    /** Optional age limit for unpinned clipboard entries: 0, 1 or 24 hours. */
+    var clipboardExpiryHours: Int
+        get() = sp.getInt("clipboard_expiry_hours", 0).let {
+            if (it == 1 || it == 24) it else 0
+        }
+        set(v) = sp.edit().putInt(
+            "clipboard_expiry_hours", v.takeIf { it == 1 || it == 24 } ?: 0
+        ).apply()
+
     /** Last used language/layout: "en", "my", or "pc" (computer). */
     var language: String
         get() = sp.getString(KEY_LANGUAGE, "en") ?: "en"
