@@ -412,8 +412,8 @@ class Prefs(context: Context) {
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
             "clipboard", "edit", "ai", "voice", "saved", "notepad", "translate",
             PcToggleLogic.TOOL_ID, "settings")
-        // PC is not pinned by default (v1.95): the user pins/moves it
-        // himself when he needs it; until then it lives in ⋯.
+        // PC is not pinned by default; it remains in the overflow menu
+        // until the user pins or reorders it.
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
             listOf("clipboard", "edit", "ai", "voice")
         const val MAX_TOOLBAR_TOOLS = 8

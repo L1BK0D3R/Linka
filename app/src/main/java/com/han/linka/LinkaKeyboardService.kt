@@ -185,7 +185,7 @@ class LinkaKeyboardService : InputMethodService() {
     // The ONE toolbar container currently in root (v2.00). Floating
     // mode puts the drag handle at root index 0 and the toolbar at 1,
     // so refreshToolbar() must never assume index 0: removing child 0
-    // deleted the handle and stacked a second toolbar (the user bug).
+    // deleted the handle and stacked a second toolbar.
     private var toolbarView: View? = null
     private val toolbarTag = "linka_toolbar"
     private var toolbarToolsHidden = false
