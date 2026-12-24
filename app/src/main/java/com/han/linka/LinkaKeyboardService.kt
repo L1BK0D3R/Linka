@@ -230,7 +230,7 @@ class LinkaKeyboardService : InputMethodService() {
     // emoji panel; tapping it keeps the panel and shows the keyboard
     // under live results instead of leaving for a capture screen.
     private var emojiSearchMode = false
-    private var emojiSearchField: TextView? = null
+    private var emojiSearchField: EditText? = null
     private var emojiResultsBox: LinearLayout? = null
     private var emojiChipsBox: LinearLayout? = null
     private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
@@ -6454,11 +6454,20 @@ class LinkaKeyboardService : InputMethodService() {
                 setOnClickListener { feedback(); if (forGif) exitGifSearch() else exitEmojiSearch() }
             })
         }
-        val field = TextView(this).apply {
+        val searching = if (forGif) gifSearchMode else emojiSearchMode
+        val field = EditText(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             textSize = 14.5f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            showSoftInputOnFocus = false
+            isFocusable = searching
+            isFocusableInTouchMode = searching
+            isCursorVisible = searching
+            setText(if (forGif) gifQuery else emojiQuery)
+            setSelection(text.length)
             background = rounded(palette.keyBackground, 21, palette.outline)
             setPadding(dp(14), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(
@@ -6493,18 +6502,28 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun updateGifSearchField() {
         emojiSearchField?.apply {
-            text = if (gifQuery.isEmpty()) "Search GIFs" else gifQuery
-            setTextColor(if (gifQuery.isEmpty()) palette.mutedText else palette.keyText)
+            if (text.toString() != gifQuery) {
+                setText(gifQuery)
+                setSelection(gifQuery.length)
+            }
+            hint = "Search GIFs"
+            setHintTextColor(palette.mutedText)
+            setTextColor(palette.keyText)
+            isCursorVisible = gifSearchMode
             (parent as? ViewGroup)?.let { row -> for (i in 0 until row.childCount) { val child = row.getChildAt(i); if (child.tag == "emoji_clear") child.visibility = if (gifQuery.isEmpty()) View.INVISIBLE else View.VISIBLE } }
         }
     }
 
     private fun updateEmojiSearchField() {
         emojiSearchField?.apply {
-            text = if (emojiQuery.isEmpty()) "Search emoji"
-                else emojiQuery
-            setTextColor(
-                if (emojiQuery.isEmpty()) palette.mutedText else palette.keyText)
+            if (text.toString() != emojiQuery) {
+                setText(emojiQuery)
+                setSelection(emojiQuery.length)
+            }
+            hint = "Search emoji"
+            setHintTextColor(palette.mutedText)
+            setTextColor(palette.keyText)
+            isCursorVisible = emojiSearchMode
             // Clear ✕ sibling visibility follows the query.
             (parent as? ViewGroup)?.let { row ->
                 for (i in 0 until row.childCount) {
