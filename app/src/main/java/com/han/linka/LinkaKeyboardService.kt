@@ -3968,8 +3968,7 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchCapture -> emojiQuery = appendCaptureChar(emojiQuery, output)
                 langPickerSide != null -> langQuery = appendCaptureChar(langQuery, output)
                 noteCapture -> {
-                    noteDraft = appendCaptureChar(noteDraft, output)
-                    onCaptureChanged()
+                    appendNoteCaptureChar(output)
                     return
                 }
                 else -> {
@@ -5656,6 +5655,29 @@ class LinkaKeyboardService : InputMethodService() {
 
 
     // ------------------------------------------------------------ notepad
+    /**
+     * Applies Myanmar character-order rules to the text before the
+     * current selection, preserving the text after it and advancing
+     * the editor cursor to the end of the inserted character.
+     */
+    private fun appendNoteCaptureChar(output: String) {
+        if (output.isEmpty()) return
+        val start = notePreview?.selectionStart?.takeIf { it >= 0 }
+            ?: noteDraft.length
+        val end = notePreview?.selectionEnd?.takeIf { it >= 0 } ?: start
+        val from = minOf(start, end).coerceIn(0, noteDraft.length)
+        val to = maxOf(start, end).coerceIn(from, noteDraft.length)
+        val prefix = noteDraft.substring(0, from)
+        val suffix = noteDraft.substring(to)
+        val transformedPrefix = appendCaptureChar(prefix, output)
+        val allowedPrefixLength =
+            (NotepadLogic.MAX_LENGTH - suffix.length).coerceAtLeast(0)
+        val nextPrefix = transformedPrefix.take(allowedPrefixLength)
+        noteDraft = nextPrefix + suffix
+        noteCursorPosition = nextPrefix.length
+        onCaptureChanged()
+    }
+
     private fun appendNoteDraft(value: String) {
         if (value.isEmpty()) return
         val remaining = NotepadLogic.MAX_LENGTH - noteDraft.length
