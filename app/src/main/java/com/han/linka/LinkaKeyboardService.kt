@@ -4119,14 +4119,6 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             }
         }
-        if (prefs.autoCapitalize && language == "en" && !fieldNoCorrect &&
-            shift == Shift.OFF && text.length == 1 && text[0].isLowerCase()
-        ) {
-            val sentenceStart = before.isEmpty() ||
-                Regex("[.!?]\\s$").containsMatchIn(before) ||
-                Regex("\\n\\s*$").containsMatchIn(before)
-            if (sentenceStart) text = text.uppercase()
-        }
         ic.commitText(text, 1)
         // Keep English sentences flowing: after sentence/list punctuation,
         // add one trailing space unless the editor already has whitespace
