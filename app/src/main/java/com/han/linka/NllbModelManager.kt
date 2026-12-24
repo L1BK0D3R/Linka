@@ -67,6 +67,7 @@ object NllbModelManager {
         }
 
         for (asset in assets) {
+            check(!Thread.currentThread().isInterrupted) { "NLLB download cancelled." }
             val destination = File(directory, asset.name)
             if (destination.length() == asset.bytes &&
                 sha256(destination) == asset.sha256) {
@@ -109,6 +110,9 @@ object NllbModelManager {
                 temporary.outputStream().buffered().use { output ->
                     val buffer = ByteArray(256 * 1024)
                     while (true) {
+                        check(!Thread.currentThread().isInterrupted) {
+                            "NLLB download cancelled."
+                        }
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
