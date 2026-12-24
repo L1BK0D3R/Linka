@@ -120,6 +120,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private lateinit var prefs: Prefs
     private lateinit var clipboardStore: ClipboardStore
+    private var clipboardUndoEntries: List<ClipEntry>? = null
     private lateinit var recentWords: RecentWords
     private lateinit var savedStore: SavedTextStore
     private lateinit var palette: Palette
@@ -5265,6 +5266,9 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun buildClipboardPanel(): View {
         captureClipboard()
+        if (prefs.clipboardExpiryHours > 0) {
+            clipboardStore.expireUnpinned(prefs.clipboardExpiryHours * 60L * 60L * 1000L)
+        }
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val entries = clipboardStore.all()
         val hasUnpinned = entries.any { !it.pinned }
@@ -5276,11 +5280,20 @@ class LinkaKeyboardService : InputMethodService() {
             if (entries.isEmpty()) null else Icon.TRASH,
             if (hasUnpinned) "Clear clipboard" else "Clear pinned"
         ) {
+            clipboardUndoEntries = entries
             suppressCurrentClip()
             if (hasUnpinned) clipboardStore.clearUnpinned()
             else clipboardStore.clearAll()
             showPanel(Panel.CLIPBOARD)
         })
+        clipboardUndoEntries?.let { snapshot ->
+            container.addView(smallButton("Undo clear") {
+                clipboardStore.restore(snapshot)
+                clipboardStore.clearSuppression()
+                clipboardUndoEntries = null
+                showPanel(Panel.CLIPBOARD)
+            })
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (entries.isEmpty()) {
             list.addView(TextView(this).apply {
