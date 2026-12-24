@@ -1,4 +1,4 @@
-name: Build debug APK
+name: Build Linka APKs
 
 on:
   push:
@@ -46,16 +46,34 @@ jobs:
           LINKA_KEYSTORE_BASE64: ${{ secrets.LINKA_KEYSTORE_BASE64 }}
         run: echo "$LINKA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/linka.keystore"
 
-      - name: Build debug APK
+      - name: Build debug and release APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           LINKA_KEYSTORE_PATH: ${{ runner.temp }}/linka.keystore
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug assembleRelease --stacktrace
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Linka.apk
+      - name: Verify APK signatures and prepare release APK
+        shell: bash
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Linka-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk Linka.apk
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found"
+            exit 1
+          fi
+          DEBUG_CERT="$("$APKSIGNER" verify --print-certs Linka-debug.apk | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')"
+          RELEASE_CERT="$("$APKSIGNER" verify --print-certs Linka.apk | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')"
+          echo "Debug signer SHA-256: $DEBUG_CERT"
+          echo "Release signer SHA-256: $RELEASE_CERT"
+          if [ -z "$DEBUG_CERT" ] || [ "$DEBUG_CERT" != "$RELEASE_CERT" ]; then
+            echo "Debug and Release signing certificates do not match; update compatibility is not guaranteed."
+            exit 1
+          fi
+          echo "Debug and Release signing certificates match."
 
       - name: Create update manifest
         env:
