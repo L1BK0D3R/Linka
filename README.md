@@ -1,317 +1,368 @@
 # Linka လင်္ကာ
 
-<img src="docs/icon.png" alt="Linka icon" width="96">
+**One keyboard. More possibilities.**  
+**မြန်မာ၊ English နဲ့ PC layout — keyboard တစ်ခုတည်းနဲ့ အလုပ်များစွာလုပ်နိုင်ပါပြီ။**
 
-An all-in-one Android keyboard: **English + မြန်မာ (Myanmar Unicode) + PC**
-layouts, with suggestions, clipboard, emoji/GIF/stickers, voice typing,
-inline password autofill, translate, and optional Gemini AI actions.
+Linka is an all-in-one Android keyboard built for people who switch between Myanmar Unicode, English and PC-style typing. It brings typing tools, on-device features, translation, voice input and optional AI assistance together in one keyboard.
 
-- Package: `com.han.linka` · Current version: **2.12**
-- Language: Kotlin, classic Views inside an `InputMethodService`
-  (no Compose; small, IME-friendly)
-- Min Android: 8.0 (API 26) · Target/compile SDK: 34
-- Input method name in the system picker: **Linka**
+<p align="center">
+  <a href="https://l1bk0d3r.github.io/Linka/"><strong>🌐 Official Website</strong></a>
+  ·
+  <a href="https://github.com/L1BK0D3R/Linka/releases/latest/download/Linka.apk"><strong>⬇ Download APK</strong></a>
+  ·
+  <a href="https://github.com/L1BK0D3R/Linka/releases"><strong>All Releases</strong></a>
+</p>
 
-## Highlights
+<p align="center">
+  <img src="docs/icon.png" alt="Linka app icon" width="104">
+</p>
 
-### Layouts & typing
+---
 
-- **Floating keyboard** — ⋯ menu or Settings → Appearance: smaller
-  movable card (drag pill handle, resize from bottom corners,
-  double-tap handle to reset); docked mode is unchanged v1.97.
-- **Seamless navigation bar** (v1.97) — the keyboard background
-  continues into the phone navigation-bar area in every theme
-  (nav icons flip light/dark to match), with bottom-inset padding
-  so keys never sit under the gesture bar.
+## About Linka
 
-- **English** — Gboard-style QWERTY, optional number row, long-press
-  alternates with faint secondary hints,
-  autocorrect with undo chip, **Backspace immediately after an
-  autocorrection reverts it** to what you typed (next Backspace deletes
-  normally; Space again keeps your spelling).
-- **Myanmar** — Han's Gboard/Bagan-style arrangement, shift layer,
-  Myanmar-only faint hints (digits on the top row, shift counterparts),
-  long-press alternates incl. stacked compounds, visual-order typing
-  (ေ then consonant → ကေ), double-tap any key for its secondary/hint
-  character (sign toggles ါ⇄ွ, ြ⇄ဲ, ျ⇄ှ included; pause to repeat the
-  base character), grapheme-aware delete, **auto ာ/ါ selection**
-  (either aa key inserts tall ါ after ခ ဂ င ဒ ပ ဝ, short ာ
-  otherwise incl. medials; same for ော/ေါ; toggle in Settings → Typing).
-- **PC / computer** — full QWERTY in the globe cycle (EN → မြန်မာ → PC),
-  plus a **PC on/off button** (v1.91; a normal pin-able toolbar
-  tool since v1.95 — in ⋯ until pinned in Settings): **on**
-  (solid accent) shows the PC layout, **off**
-  shows the normal keyboard, one tap flips between them and turning
-  off returns to the language in use before PC and removes the PC
-  layout's active state entirely (v1.94: it leaves the globe cycle
-  and the Settings switch turns off; tapping on re-enables it). Pin,
-  unpin and reorder it like any tool in Settings → Appearance →
-  Toolbar tools (max-8 row); unpinned it lives in ⋯
-  (logic in PcToggleLogic.kt, tested by tests/PcToggleLogicTest.kt):
-  F1–F12, Tab, Caps Lock, sticky/locking Ctrl & Alt, Esc, arrows,
-  Home/End/PgUp/PgDn, Del; function/Ctrl combos are sent as real
-  `KeyEvent`s for terminal/remote apps. Autocorrect is off here.
-- **Typing feel (Gboard/SwiftKey-style)** — touch-down haptic/sound +
-  key preview, three suggestion slots with the best word bold in the
-  centre, accelerating Backspace repeat into word-delete, swipe-left
-  Backspace deletes words, spacebar drag moves the cursor in 2D (left/right/up/down), space flick
-  switches language, punctuation auto-spacing, auto-capitalise,
-  double-space period (. / ။), long-press Shift = Caps Lock,
-  optional WhatsApp Enter = new line (Settings → Typing).
-- **Suggestions** — English dictionary + Myanmar dictionary (~4,200
-  forms, prefix/segmentation completion, corrections), learned
-  words (shown only while typing a word — before typing the strip
-  is empty, tools only), case-sensitive text shortcuts (omw → On my way!; Backspace
-  right after expanding undoes it),
-  calculator suggestions (`3×4=`, `1,000+500`, `50,000-10%` → 45000,
-  `2^10`; percent after +/− is of the left side, phone-calculator style).
-- **Modes** — incognito (auto in password/no-learning fields + manual),
-  adjustable height, field-aware pads
-  (number/phone/email/URL), key borders, per-language label size.
+| Item | Details |
+|---|---|
+| App | Linka (လင်္ကာ) |
+| Android package | `com.han.linka` |
+| Current app version | `2.12` |
+| Platform | Android |
+| Development language | Kotlin |
+| UI technology | Classic Android Views / custom IME views |
+| Minimum Android | Android 8.0 (API 26) |
+| Compile / target SDK | 34 |
+| Supported ABIs | `arm64-v8a`, `x86_64` |
+| Repository | [L1BK0D3R/Linka](https://github.com/L1BK0D3R/Linka) |
+| Website | [l1bk0d3r.github.io/Linka](https://l1bk0d3r.github.io/Linka/) |
 
-### Toolbar & panels
+Linka uses the Android Input Method Framework. The keyboard interface is built with classic Android Views; Jetpack Compose is not used.
 
-Panel lists are compact (v1.87: denser clipboard/saved rows,
-emoji/GIF/sticker grids and language picker via PanelMetrics.kt,
-tested by tests/PanelMetricsTest.kt — more rows per panel,
-buttons still ≥38dp).
-Clipboard history (50, pin/delete/clear, sensitive clips not stored,
-**copied-photo paste** — a copied photo (or a fresh screenshot /
-just-saved photo, with the Photos permission) shows a Paste photo
-chip in the strip and a thumbnail in Clipboard; tap to paste it
-into the app (commitContent, clipboard fallback where rich
-content is refused; decision logic in PastePhotoLogic.kt, tested
-by tests/PastePhotoLogicTest.kt) · text editing (Gboard-style D-pad cross with centre Select,
-jump to start/end, Select all/Cut/Copy/Paste/Delete stack,
-undo/redo/word/line/page row) · saved text with one-tap Undo · mini notepad (notes written
-inside the keyboard, kept on-device across apps; tap to insert,
-edit/copy/delete on the row; NotepadLogic.kt) · quick-paste chip ·
-number pad ( operators left, 1-2-3/4-5-6/7-8-9, ကျပ်, 00, 123 ⇄ ၁၂၃; hold ?123 or 1234 beside space on symbols) · read aloud (TTS) · Duck email
-(generate private @duck.com addresses with your own
-DuckDuckGo Email token from Settings → Duck email; token
-stored on-device only, tap address to insert or copy) · ⋯ More menu
-(Saved / Emoji / Translate / Password / Read / Sticker /
-Settings, then incognito / height modes; the PC on/off button is
-there too until pinned to the main row). Toolbar and panel
-actions are **icon-only** (drawn line icons, no text labels —
-incognito, height −/+, hide, PC, edit/copy/cut/paste,
-insert/copy/discard, …); names remain as accessibility
-descriptions. Text stays where it is content: suggestions,
-language names, AI action buttons (Rewrite / Fix grammar /
-Translate / Shorten / Summarize / Emoji ✨) and AI tones,
-GIF categories, paste previews.
+## Features
 
-- **Password generator** (⋯ → Password) — `SecureRandom`, length
-  8–64 slider, Numbers / Symbols / Uppercase toggles (lowercase
-  always on, every enabled class guaranteed), strength estimate,
-  Insert into the field or Copy. Copies are marked sensitive and
-  are never captured into clipboard history.
+### 1. Three keyboard layouts
 
-### Emoji, GIF & stickers
+- **English QWERTY** — familiar layout, optional number row, autocorrect, word suggestions and punctuation helpers.
+- **Myanmar Unicode** — Myanmar-focused key arrangement, shift layer, alternate characters, visual-order vowel input, grapheme-aware deletion and smart `ာ / ါ` selection.
+- **PC layout** — full computer-style QWERTY with function keys, navigation keys, Caps Lock, Ctrl and Alt support. Enable or disable PC mode from the toolbar or More menu.
+- **Symbols and number pads** — dedicated symbol pages and a separate numeric pad for numbers and common operators.
+- **Language switching** — switch between English, Myanmar and the optional PC layout from the keyboard.
 
-- Full **Unicode Emoji 18.0** set (1,923 base emoji, flags, ZWJ,
-  skin-tone long-press), recents, kaomoji, and a ★ special-characters
-  tab (~820 symbols). Rendered with a bundled **Noto Color Emoji
-  2.055** COLRv1 font (SIL OFL 1.1, `assets/fonts/OFL.txt`; committed
-  gzipped+base64 in `fonts/`, decoded at build; Android 13+,
-  otherwise the system font).
-- **Emoji search** — Gboard-style search field on the panel with live
-  filtering, clear button, recent/popular chips; searches in
-  **English or Burmese** (ချစ်, ကြောင်, ကျေးဇူး…).
-- **GIF tab** — GIPHY trending/search/categories (built-in key, works
-  out of the box; your own key in Settings overrides). Tap inserts an
-  animated GIF (`image/gif` commitContent, verified multi-frame,
-  unique filename, explicit read grant; clipboard fallback),
-  long-press shares. Panel height is drag-adjustable.
-- **Sticker maker** — Settings → GIF & Stickers turns a photo into a
-  square rounded-corner sticker with a white border (no ML background
-  removal); the keyboard sticker panel sends or copies it.
+### 2. Smart typing
 
-### Voice
+- English and Myanmar suggestions, dictionary completion and corrections.
+- Learned words and personal text shortcuts.
+- Autocorrect with an undo option.
+- Automatic capitalization, punctuation spacing and double-space period.
+- Long-press alternate characters and configurable key feedback.
+- Number-aware suggestions for amounts, calculations and mixed text.
+- Incognito mode to avoid saving typing activity in supported fields.
+- Adjustable keyboard height, key size, borders, sounds and vibration.
 
-- **Myanmar** — offline dictation with an offline Myanmar ASR
-  model (MIT; see Credits): one-time ~18 MB download in
-  Settings → Voice, stored privately, audio stays on the device,
-  gain normalisation + VAD, live waveform toolbar with the Stop
-  button pinned at the right.
-- **English** — recorded with the same pipeline and transcribed via
-  **Gemini** with your own key (audio goes to Google while dictating);
-  the system `SpeechRecognizer` is the fallback when no key is set.
-  Diagnostics (model/mic status, Test voice setup, Last voice event)
-  live in Settings → Voice.
+### 3. Customizable toolbar
 
-### AI & translate (your Gemini key)
+- Pin the tools you use most often and reorder them.
+- Keep up to eight tools on the main toolbar; other tools remain in the More menu.
+- Adjust toolbar icon size and appearance.
+- Access clipboard, text editing, AI, voice, translation, saved text, notepad, emoji, stickers and other tools from the keyboard.
+- When typing, the suggestion strip can take priority over toolbar tools; the editing and More controls remain available.
 
-- AI panel (v2.04): a **dark minimal compact action rail** with an
-  expandable tone picker; Rewrite, Fix grammar, EN ⇄ မြန်မာ, Shorten,
-  Summarize, **26 tones** (incl. Gen Z slang, Flirty, Social post),
-  and **Emoji ✨** suggestions (offline keyword fallback without a key).
-- Default model **`gemini-3.5-flash-lite`** (free tier; editable in
-  Settings). The key is stored in private SharedPreferences — use a
-  restricted key; it is never embedded in the APK.
-- **Translate panel** — Gboard-style [source] ⇄ [target] pills,
-  searchable picker over **180+ languages** with native names,
-  📌 pin-to-top, recents, Detect language, and swap.
+### 4. Floating keyboard
 
-### Password autofill (Bitwarden & co.)
+Use Linka as a movable floating keyboard instead of the standard docked layout.
 
-Android 11+ **inline autofill**: on login fields, credential chips
-from your chosen autofill service (Bitwarden, Google Password
-Manager, …) appear in a dedicated row above the keyboard and fill
-the field on tap. The keyboard never sees your vault — Android hands
-it opaque chips. Chips survive language/layout switches, and after
-choosing one, fresh chips reappear so a wrong pick can be replaced.
-Setup: pick Bitwarden as the Android autofill service and set
-Bitwarden → Settings → Autofill → Display autofill suggestions =
-**Inline** (in Chrome, also enable "Autofill using another
-provider"). Settings → Privacy has an autofill log for diagnosis.
+- Drag the handle to reposition the keyboard.
+- Resize it from its resize controls.
+- Double-tap the handle to reset its position and size.
+- Switch between floating and docked modes in the keyboard or Appearance settings.
 
-### Settings
+### 5. Clipboard and text tools
 
-**Material You (Material 3) settings**: dynamic colour from the
-system wallpaper tonal palettes on Android 12+ (accent fallback
-below), M3 components in classic Views — filled/tonal pill buttons,
-M3 switches (whole row toggles) and sliders, segmented buttons,
-outlined text fields, surface-container cards, search bar and
-state-layer ripples. No keyboard preview on top of the app —
-grouped cards of bare-icon rows
-(Setup, Appearance, Typing, Voice, AI, GIF & Stickers, Saved &
-Shortcuts, Permissions, Backup, App update, Privacy)
-with a live value summary;
-tapping opens that section as a preference sub-page, and Back
-returns to the same scroll position. Live keyboard preview inside
-Appearance (like Gboard's Theme page), System/Light/Dark/AMOLED (pure
-black) +
-accent colours, key height/label size/borders, toolbar **round
-chips** toggle, **toolbar icon size** slider (14–40 dp, button/strip scale with it; applies to main-row, ⋯ overflow and mode icons alike), **toolbar customize** (Settings → Appearance:
-choose up to 8 main-row tools and reorder with ↑/↓; the rest
-stay in ⋯ overflow; Gboard-style toolbar strip (bare 24dp icons, pill active highlight, no divider, compact balanced tile grid in ⋯ overflow (v1.89: unpinned tools + mode buttons share aligned columns, e.g. 11 items = 6+5 in two rows)); before typing the strip shows no suggestion text, tools only; while typing a word **or a number** (Latin/Myanmar digits, decimals, amounts, phone numbers, mixed tokens like `abc123` — v1.90) the toolbar buttons disappear (Edit + ⋯ stay) and suggestions take the full strip, Gboard-style, returning when the token ends; numbers show verbatim in the centre slot and are never autocorrected or learned), **suggestion soft-wave animation**, tasteful
-**key-press effect on all keys** (key dip + accent ring; main keys, toolbar, chips, suggestions, emoji and panel keys and held-key repeats), **emoji size** slider,
-**key-sound volume slider** with a test button (built-in clicks
-voiced per key family), vibration
-with **intensity** slider, and **backup/restore** of everything — settings and user adjustments,
-saved text, shortcuts, notes, learned words and emoji recents
-(JSON export; data merges, settings replace on import; API keys
-only inside a password-encrypted section, popup with Skip).
+- Clipboard history with pin, delete and clear controls.
+- Sensitive clipboard entries are excluded from clipboard history.
+- Paste copied photos into compatible apps when the required photo permission is granted.
+- Text editing panel with cursor navigation, selection, cut, copy, paste, delete, undo and redo.
+- Saved text snippets with quick insert and undo.
+- Mini notepad for notes that stay on the device.
+- Password generator with configurable length and character groups. Generated passwords are treated as sensitive clipboard content.
 
-### Updates
+### 6. Emoji, GIFs and stickers
 
-GitHub Actions publishes **Linka.apk** as a Release asset
-(tag `v1.1.<run>`) when an app/build-related change is pushed to
-`main` or `master`. Documentation-only changes do not create a new
-APK release: changes limited to `README.md`, other Markdown files,
-`docs/**`, `LICENSE` / `LICENSE.*`, or this APK workflow file are
-ignored by the APK build trigger. If a commit includes both an
-ignored documentation file and an app/build-related file, the APK
-build still runs. Pull requests use the same path filters; a manual
-build remains available through **Actions → Build Linka APKs →
-Run workflow**.
+- Unicode emoji, recent emoji, skin-tone variants and kaomoji.
+- Search emoji by English or Burmese words.
+- Special-character and symbol collection.
+- GIF search and discovery powered by GIPHY.
+- Create simple stickers from gallery photos with a rounded shape and border.
+- Insert GIFs and stickers into apps that support Android rich-content input.
 
-In-app: **entering the app automatically checks for updates** and
-shows a polished dialog (version pill, release notes, Later/Download);
-the download button itself becomes the progress button (fill + %).
-Downloads verify package, version and signing certificate before
-opening the system installer. The repo is public, so updates need no
-account or token; automatic checks run at most once every 6 hours,
-manual check anytime.
+Some apps accept only static images or do not support rich-content insertion. In those apps, GIF or sticker behavior depends on the receiving app.
+
+### 7. Voice typing
+
+**Myanmar offline voice typing**
+
+- Uses an on-device Myanmar speech-recognition model.
+- Download the model once from Settings → Voice (approximately 18 MB).
+- Audio processing and transcription happen on the device; Myanmar voice audio is not sent to a server.
+- Linka checks that the model is installed before starting offline Myanmar voice typing.
+- Microphone permission is required only when you use voice input.
+
+**English voice typing**
+
+- Uses Gemini speech transcription when configured.
+- Audio is sent to Google for transcription when this online feature is used.
+- An internet connection and your Gemini API key are required for Gemini voice transcription.
+
+### 8. Translation: offline and online are separate
+
+Linka provides two translation modes. They use different engines and have separate model and network requirements.
+
+**Offline translation — NLLB-200**
+
+- Runs on the device with the NLLB-200 distilled 600M INT8 model.
+- Download the model from Settings → Offline Translation (approximately 658 MB).
+- No internet connection is needed after the model has been downloaded.
+- Available language choices are limited to the languages supported by the installed NLLB tokenizer.
+- The lightweight Auto source option distinguishes Burmese from English; it is not a universal language detector.
+
+**Online translation — Gemini**
+
+- Uses Linka's existing Gemini integration.
+- Requires an internet connection and your own Gemini API key.
+- Offers the broader language picker, with 180+ language entries.
+- Text submitted for online translation is sent to Google's Gemini service.
+
+Choosing Offline does not silently switch to Gemini, and choosing Online does not use the downloaded NLLB model.
+
+### 9. AI assistance
+
+Optional AI tools powered by Google Gemini:
+
+- Rewrite text in a selected tone.
+- Fix spelling and grammar.
+- Translate between Burmese and English.
+- Shorten or summarize text.
+- Suggest emoji.
+- Enhance a draft prompt while preserving its original intent and constraints.
+- Generate concise reply suggestions.
+- Choose from 26 writing tones, including natural, formal, friendly, professional and Burmese writing styles.
+
+AI features require your own Gemini API key. Add it in Settings → AI (Gemini). The key is stored in the app's private preferences and is not embedded as your personal key in the APK. Use a restricted API key and review Google's Gemini terms and privacy information before sending text.
+
+### 10. Inline password autofill
+
+On supported Android versions, Linka can display credential suggestions supplied by the Android autofill service, such as Bitwarden or Google Password Manager.
+
+- Android and your selected password manager provide the credential suggestions.
+- Linka displays the opaque suggestions supplied by Android; it does not read your password manager vault.
+- Select a credential chip to fill the relevant field.
+- Configure your preferred autofill service in Android Settings.
+
+Inline suggestions depend on Android version, the password manager and the app or browser where you sign in.
+
+### 11. Settings and personalization
+
+Linka's settings use Material 3 styling implemented with classic Android Views.
+
+- System, light, dark and AMOLED themes.
+- Accent colors and dynamic color support where available.
+- Keyboard height, key size, label size and key borders.
+- Toolbar customization and icon sizing.
+- Typing, suggestions, sounds and vibration controls.
+- Voice and offline translation model management.
+- AI, GIF and sticker settings.
+- Permissions, backup and restore, and update controls.
 
 ## Privacy
 
-Typing, clipboard history, learned words and settings stay on the
-device (app-private storage, backups disabled). Network is used only
-for: Gemini AI/translate/English-voice (your key, only when you use
-them), GIPHY GIF search, the one-time voice-model download, and
-update checks. The Gemini key lives in private
-SharedPreferences (not encrypted) — use restricted credentials.
+Linka is designed to keep ordinary keyboard data on your device.
 
-## Build
+### Stored on your device
 
-### GitHub Actions (recommended)
+- Keyboard preferences and personalization.
+- Clipboard history and saved text.
+- Learned words and text shortcuts.
+- Notepad content and emoji recents.
+- Downloaded offline voice and translation models.
+- API keys and optional service tokens entered in settings.
 
-`.github/workflows/build.yml` runs for app/build-related pushes
-to `main` / `master` and pull requests, using path filters to skip
-documentation-only changes (`README.md`, Markdown files, `docs/**`,
-`LICENSE*`, and edits to this workflow). It uses JDK 17 + Android
-SDK/NDK + Gradle 8.7, builds debug and release APKs, verifies their
-signing certificates, uploads the release artifact, and publishes
-**Linka.apk** to GitHub Releases for non-PR builds. Use
-**Actions → Build Linka APKs → Run workflow** to start a manual build.
-Download the APK from the Releases page and install — no unzip, and
-updates install over the old version (see Signing).
+App data is stored in private app storage. Android backup is disabled for the app.
 
-> If the push is made by the Muse GitHub App it may lack the
-> `workflows` permission; add/edit `.github/workflows/build.yml` in
-> the GitHub web UI in that case.
+### When an internet connection is used
 
-### Android Studio / command line
+Network access is used for features that need it:
 
-Open the folder in Android Studio (Hedgehog+) and Run, or with
-JDK 17 + SDK 34 + Gradle 8.7 on PATH (no wrapper jar is shipped):
+| Feature | Data sent / downloaded |
+|---|---|
+| Gemini AI and online translation | Text you choose to submit to Gemini; your API key is sent in the request header |
+| Gemini English voice typing | Recorded audio submitted for transcription |
+| GIPHY | Search terms and requests needed to find GIFs |
+| Offline model setup | The model files you choose to download |
+| App update check | Public release metadata from GitHub |
+| APK update | The release APK you choose to download |
+
+Myanmar offline voice recognition and NLLB offline translation run locally after their models are installed.
+
+### Permissions
+
+- **Microphone** — requested for voice typing only.
+- **Photos / media** — used for photo paste and sticker creation.
+- **Internet** — used by online features, model downloads and update checks.
+- **Vibration** — used for optional key haptic feedback.
+- **Install unknown apps** — Android may ask you to allow Linka to open a downloaded update APK.
+
+Linka does not need microphone access to type normally. You can leave optional permissions disabled if you do not use the related features.
+
+**Privacy note:** Online AI and voice features send the content you choose to process to Google. GIF search sends requests to GIPHY. Do not submit passwords, private messages or other sensitive information to online services unless you understand and accept their policies.
+
+## Download and install
+
+The official distribution channel is the Linka website and GitHub Releases.
+
+1. Open the [latest Linka APK](https://github.com/L1BK0D3R/Linka/releases/latest/download/Linka.apk).
+2. Download `Linka.apk` to your Android device.
+3. If Android asks, allow your browser or file manager to install unknown apps.
+4. Install the APK and open Linka.
+5. Follow the setup steps:
+   - Enable Linka in Android's keyboard settings.
+   - Select Linka as the current keyboard.
+   - Grant optional permissions only for the features you want.
+6. Open any text field and switch to Linka.
+
+For updates, open Linka and use its update checker, or download the newest APK from [GitHub Releases](https://github.com/L1BK0D3R/Linka/releases). Updates are verified against the installed package, version and signing certificate before Android's installer is opened.
+
+> Android may display a security warning when installing an APK downloaded outside Google Play. Only download Linka from the official website or this repository's Releases page.
+
+## Updating Linka
+
+- Linka checks for updates when the app is opened; automatic checks are limited to once every six hours.
+- You can also check manually in the app.
+- The update dialog displays release information and lets you download the APK.
+- The downloaded APK is checked for package name, version and signing-certificate match before installation.
+- A normal update should install over the existing Linka installation when the signing certificate matches. Do not uninstall Linka first, or Android may remove its local app data.
+
+### GitHub Actions build behavior
+
+The APK workflow runs for app/build-related pushes to `main` or `master`, and for pull requests that include relevant changes.
+
+Documentation-only changes are ignored by the APK workflow when they are limited to:
+- `README.md` and other Markdown files.
+- `docs/**`.
+- `LICENSE` and `LICENSE.*`.
+- `.github/workflows/build.yml` itself.
+
+If the same commit also changes app or build source files, the APK workflow still runs. A manual build is available from **GitHub → Actions → Build Linka APKs → Run workflow**.
+
+Successful non-pull-request builds publish `Linka.apk` and `update.json` to GitHub Releases.
+
+## Build from source
+
+### Requirements
+
+- Android Studio or a compatible Gradle environment.
+- JDK 17.
+- Android SDK 34.
+- Android NDK `27.2.12479018`.
+- Gradle 8.7.
+- GitHub Actions signing secrets or your own local signing configuration.
+
+The repository does not include the Gradle wrapper JAR. The project currently builds the debug and release APKs through the GitHub Actions workflow.
+
+### GitHub Actions
+
+The recommended build method is:
+
+1. Open the [Actions tab](https://github.com/L1BK0D3R/Linka/actions).
+2. Select **Build Linka APKs**.
+3. Select **Run workflow**.
+4. Download the generated APK artifact or use the published release after a successful non-PR build.
+
+The workflow uses JDK 17, Android SDK/NDK and Gradle 8.7. It builds debug and release APKs, verifies that their signing certificates match, uploads the release APK artifact and publishes releases for non-PR builds.
+
+### Local build
+
+Open the repository in Android Studio and configure the signing environment required by `app/build.gradle.kts` before building. The build expects:
+
+- `LINKA_KEYSTORE_PATH`
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+- Android SDK environment variable `ANDROID_SDK_ROOT` or `ANDROID_HOME`
+
+Then run:
 
 ```bash
-export ANDROID_HOME=$HOME/Android/Sdk
 gradle assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+gradle assembleRelease
 ```
 
-### Signing (personal sideloading only)
+Do not commit keystores, signing passwords, API keys or other credentials to the repository. Use GitHub Actions Secrets for CI signing credentials.
 
-All builds sign with one dedicated keystore committed as base64 in
-`signing/linka.keystore.b64` (password in `app/build.gradle.kts`, in
-plain sight on purpose), so every APK has the same signature and
-installs as an update; `versionCode` comes from the Actions run
-number. **Never publish to the Play Store with this key** — generate
-a private key kept out of git for that, and keep the repo private.
+## Distribution status
 
-## Install & enable
-
-1. Install `Linka.apk` (allow installs from your browser/files app).
-2. Open **Linka** → "1. Enable in system settings" → turn Linka on.
-3. "2. Switch keyboard" → pick **Linka**.
-4. Optional: download the Myanmar voice model, add a Gemini key,
-   set Bitwarden autofill to Inline.
+- The current public APK is distributed through the Linka website and GitHub Releases.
+- Google Play distribution is not currently provided.
+- The current Gradle configuration publishes one APK build; separate F-Droid and advertising build variants are not yet configured.
+- The current app build does not include an AdMob integration. Any future advertising build should remain separate from a privacy-focused F-Droid build.
 
 ## Project structure
 
 ```
-app/src/main/
-  AndroidManifest.xml            IME service + settings activity
-  res/xml/method.xml             IME subtypes (en_US, my_MM), inline autofill
-  java/com/han/linka/
-    LinkaKeyboardService.kt      IME: toolbar, panels, keys, voice, autofill
-    Layouts.kt                   EN / MY / PC / symbols layouts, alternates
-    Dictionary.kt, MyDictionary.kt   English + Myanmar suggestions
-    EmojiData.kt                 Emoji 18.0 data + search names
-    GifClient.kt                 GIPHY trending/search
-    OfflineVoice.kt              Offline Myanmar ASR (ONNX)
-    AiClient.kt                  Gemini client (AI, translate, voice)
-    Languages.kt                 180+ translate languages
-    Stores.kt, Prefs.kt          Clipboard/saved/learned, settings/themes
-    Features.kt, Tools.kt        Panels and helper features
-    Updater.kt                   GitHub Releases update check/download
-    SettingsActivity.kt          Settings UI (Material You / M3, dynamic colour)
-    Icons.kt                     Canvas-drawn line icons
-.github/workflows/build.yml      CI: build + publish Linka.apk Release
+app/
+  src/main/
+    AndroidManifest.xml
+    res/
+      xml/method.xml
+    java/com/han/linka/
+      LinkaKeyboardService.kt
+      Layouts.kt
+      SettingsActivity.kt
+      AiClient.kt
+      Languages.kt
+      TranslationLogic.kt
+      NllbOfflineTranslationEngine.kt
+      OfflineVoice.kt
+      Updater.kt
+      Prefs.kt
+      Stores.kt
+      Tools.kt
+      Icons.kt
+.github/workflows/
+  build.yml
+docs/
+  index.html
 ```
 
-## Credits
+## Credits and licenses
 
-Some feature ideas (AMOLED theme, case-sensitive shortcuts,
-2D spacebar cursor, WhatsApp Enter,
-suggestion-strip animation, toolbar round chips, key-press effects, emoji size / vibration intensity) were
-inspired by
-[GboardSamsung](https://github.com/vortexnode/GboardSamsung)
-(GPL-3.0 Morphe patches for Gboard; ideas only, no code taken).
-The offline Myanmar speech model and number-pad layout
-arrangement are adapted from [eimg/mboard](https://github.com/eimg/mboard)
-(MIT License); Linka's implementation is its own. Emoji font: Noto Color Emoji (SIL OFL
-1.1). GIFs: GIPHY.
+- **Myanmar offline speech recognition:** Freococo Myanmar ASR model and the related MBoard approach, from [eimg/mboard](https://github.com/eimg/mboard), MIT License. Linka downloads the model separately; see the upstream project for its license and attribution.
+- **Emoji font:** Noto Color Emoji, SIL Open Font License 1.1. The bundled font license is included in the app assets.
+- **GIF search:** GIPHY.
+- **AI and online voice transcription:** Google Gemini.
+- **Offline translation:** Meta NLLB-200 model. Review the model's upstream license and usage terms before redistributing model files.
+
+Linka's application code and third-party components may have different licenses. Check the relevant license files and upstream terms before redistributing modified builds.
 
 ## Known limitations
 
-- Handwriting recognition and offline translation are not included
-  (they need extra models).
-- Some apps convert inserted GIFs/stickers to static images on their
-  side; the keyboard cannot prevent that.
-- Builds are unminified and use the committed personal signing key
-  (see Signing) — personal use, not Play Store ready.
+- Offline translation requires a large model download (approximately 658 MB); supported languages depend on the installed tokenizer.
+- Offline Myanmar voice typing requires its separate model download (approximately 18 MB).
+- English voice transcription through Gemini requires an internet connection and sends the selected recording to Google.
+- GIF and sticker insertion depends on support in the receiving app.
+- Inline autofill depends on Android's autofill framework and the selected password manager.
+- The public APK is currently distributed as a sideloaded GitHub release, not through Google Play.
+
+## Contributing
+
+Issues and suggestions are welcome. Before submitting a change, please:
+- Preserve existing keyboard features unless the change explicitly requires otherwise.
+- Keep the Android UI on classic Views; do not introduce Jetpack Compose.
+- Keep offline and online translation behavior separate.
+- Do not add gesture typing or handwriting recognition.
+- Avoid adding network access or collecting user data without a clear user-facing need.
+
+---
+
+<p align="center">
+  <strong>Linka လင်္ကာ</strong><br>
+  Made for Myanmar, built for everyday typing.
+</p>
