@@ -18,7 +18,7 @@ object PanelMetrics {
     const val HEADER_ICON_W_DP = 30
     const val HEADER_ICON_H_DP = 34
     const val HEADER_ACTION_W_DP = 42
-    const val HEADER_ACTION_H_DP = 38
+    const val HEADER_ACTION_H_DP = 48
     const val HEADER_TITLE_SP = 14.5f
 
     // Clipboard / Saved text rows (was ~62dp: 44dp buttons +
@@ -30,7 +30,7 @@ object PanelMetrics {
     const val LIST_ROW_PAD_R_DP = 2
     const val LIST_ROW_RADIUS_DP = 10
     const val LIST_TEXT_SP = 13.5f
-    const val LIST_ROW_BUTTON_DP = 40
+    const val LIST_ROW_BUTTON_DP = 48
     const val LIST_PHOTO_THUMB_DP = 44
     const val LIST_EMPTY_PAD_V_DP = 10
 
@@ -65,15 +65,15 @@ object PanelMetrics {
     const val LANG_ROW_DP = 44
     const val LANG_TITLE_SP = 15f
     const val LANG_SUB_SP = 12f
-    const val LANG_PIN_DP = 40
+    const val LANG_PIN_DP = 48
     const val LANG_SECTION_PAD_TOP_DP = 7
 
     // AI assistant (v2.04): fixed dark surface, compact horizontal
     // action rail and collapsed tone picker.
     const val AI_HEADER_H_DP = 52
     const val AI_CONTENT_PAD_DP = 8
-    const val AI_ACTION_H_DP = 38
-    const val AI_ACTION_MIN_W_DP = 86
+    const val AI_ACTION_H_DP = 48
+    const val AI_ACTION_MIN_W_DP = 90
     const val AI_ACTION_SP = 13f
     const val AI_ACTION_RADIUS_DP = 12
     const val AI_TONE_HEADER_H_DP = 40
