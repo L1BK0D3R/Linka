@@ -22,7 +22,7 @@ import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
-import android.os.the userdler
+import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -299,7 +299,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var duckStatus = ""
     private var duckBusy = false
 
-    private val handler = the userdler(Looper.getMainLooper())
+    private val handler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
     private var swipeConsumed = false
 
@@ -348,7 +348,7 @@ class LinkaKeyboardService : InputMethodService() {
     // re-show either, so watch MediaStore directly (Gboard does
     // the same). Debounced; captureClipboard decides if it arms.
     private val mediaObserver = object : android.database.ContentObserver(
-        the userdler(Looper.getMainLooper())) {
+        Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             handler.removeCallbacks(mediaChangeRunnable)
             handler.postDelayed(mediaChangeRunnable, 700)
@@ -1003,7 +1003,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun buildFloatingthe userdle(): View {
+    private fun buildFloatingHandle(): View {
         var startX = 0f; var startY = 0f
         var start: FloatingLogic.Frame? = null; var lastTap = 0L
         var dragging = false
@@ -1600,7 +1600,7 @@ class LinkaKeyboardService : InputMethodService() {
         val toolbar = buildToolbar()
         toolbarView = toolbar
         view.addView(toolbar, 0)
-        if (prefs.floatingMode) view.addView(buildFloatingthe userdle(), 0)
+        if (prefs.floatingMode) view.addView(buildFloatingHandle(), 0)
         if (inlineSuggestions.isNotEmpty() &&
             Build.VERSION.SDK_INT >= 30) {
             // Full rebuild detached the old row/chips; ensureAutofillRow
@@ -1796,7 +1796,7 @@ class LinkaKeyboardService : InputMethodService() {
      * to resize the panel (height persists), double-tap to reset to the
      * keyboard height.
      */
-    private fun buildPanelDragthe userdle(): View {
+    private fun buildPanelDragHandle(): View {
         val handle = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
@@ -2794,7 +2794,7 @@ class LinkaKeyboardService : InputMethodService() {
                 baseColor, if (pc) 6 else KeyboardVisualMetrics.KEY_RADIUS_DP)
             view.elevation = dp(KeyboardVisualMetrics.KEY_ELEVATION_DP.toInt()).toFloat()
             view.layoutParams = params
-            attachKeythe userdlers(view, key, position)
+            attachKeyHandlers(view, key, position)
             keyViews.add(view to key)
             return view
         }
@@ -2828,7 +2828,7 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(0, dp(2), if (pc) dp(3) else dp(6), 0) }
         })
         frame.layoutParams = params
-        attachKeythe userdlers(frame, key, position)
+        attachKeyHandlers(frame, key, position)
         keyViews.add(frame to key)
         return frame
     }
@@ -2840,7 +2840,7 @@ class LinkaKeyboardService : InputMethodService() {
      * - backspace deletes on press, repeats on hold, swipe-left deletes word
      * - Space: hold+drag moves cursor, quick flick switches language
      */
-    private fun attachKeythe userdlers(view: View, key: KeyDef, position: Int = -1) {
+    private fun attachKeyHandlers(view: View, key: KeyDef, position: Int = -1) {
         var downX = 0f; var downY = 0f; var downAt = 0L
         var longPressed = false
         var spaceDragSteps = 0
@@ -5899,7 +5899,7 @@ class LinkaKeyboardService : InputMethodService() {
             if (repeat) {
                 // Hold to repeat (D-pad arrows / Backspace): act on
                 // touch-down, then repeat until release.
-                val handler = android.os.the userdler(android.os.Looper.getMainLooper())
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
                 lateinit var tick: Runnable
                 tick = Runnable { action(); handler.postDelayed(tick, 55) }
                 setOnTouchListener { v, event ->
@@ -5947,7 +5947,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(fg)
             })
             if (repeat) {
-                val handler = android.os.the userdler(android.os.Looper.getMainLooper())
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
                 lateinit var tick: Runnable
                 tick = Runnable { action(); handler.postDelayed(tick, 55) }
                 row.setOnTouchListener { v, event ->
@@ -6264,7 +6264,7 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildKeyboard())
             return container
         }
-        container.addView(buildPanelDragthe userdle())
+        container.addView(buildPanelDragHandle())
         container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4 || emojiCategory == -5))
         // A kept query (after Done/Enter) shows its results full-panel
         // until cleared or a category tab is tapped.
@@ -9399,7 +9399,7 @@ class LinkaKeyboardService : InputMethodService() {
      * chips, panel buttons, suggestions, emoji cells): dip + ring
      * on touch-down, without consuming the touch, so the existing
      * click/long-click listeners still fire exactly as before.
-     * Main keyboard keys get the effect in attachKeythe userdlers.
+     * Main keyboard keys get the effect in attachKeyHandlers.
      */
     private fun attachPressEffect(view: View) {
         view.setOnTouchListener { v, event ->
