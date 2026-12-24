@@ -108,6 +108,7 @@ class SettingsActivity : Activity() {
     private var builtPage: String? = null
     private var hasBuilt = false
     private var previewView: KeyboardPreviewView? = null
+    private var appearancePreviewMode = "en"
     // Live customizer draft (unsaved until Apply).
     private var customizerDraft: KeyboardCustomizerLogic.Metrics? = null
     private var customizerMyanmar = false
@@ -1469,12 +1470,27 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(4))
-            val preview = KeyboardPreviewView(this@SettingsActivity, prefs)
+            val preview = KeyboardPreviewView(this@SettingsActivity, prefs).apply {
+                previewMyanmar = appearancePreviewMode == "my"
+                previewPc = appearancePreviewMode == "pc"
+                previewFloating = appearancePreviewMode == "floating"
+            }
             previewView = preview
             addView(preview.apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(196))
             })
+            addView(segmented(
+                listOf("en" to "EN", "my" to "မြန်မာ", "pc" to "PC",
+                    "floating" to "Floating"),
+                appearancePreviewMode
+            ) {
+                appearancePreviewMode = it
+                preview.previewMyanmar = it == "my"
+                preview.previewPc = it == "pc"
+                preview.previewFloating = it == "floating"
+                preview.invalidate()
+            }.apply { layoutParams = matchWrap(top = 8) })
         })
         addView(dividerView())
         // Theme segmented control
@@ -3450,6 +3466,10 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
     var draftMetrics: KeyboardCustomizerLogic.Metrics? = null
     /** Preview the Myanmar board instead of English. */
     var previewMyanmar: Boolean = false
+    /** Preview the PC layout without changing the saved keyboard mode. */
+    var previewPc: Boolean = false
+    /** Narrow the board to mimic the floating keyboard footprint. */
+    var previewFloating: Boolean = false
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -3468,7 +3488,13 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
 
         val metrics = (draftMetrics ?: prefs.customizerMetrics).validated()
         val rows = mutableListOf<List<String>>()
-        if (previewMyanmar) {
+        if (previewPc) {
+            rows.add("Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12".split(" "))
+            rows.add("` 1 2 3 4 5 6 7 8 9 0 - =".split(" "))
+            rows.add("Tab q w e r t y u i o p [ ]".split(" "))
+            rows.add("Caps a s d f g h j k l ; ' Enter".split(" "))
+            rows.add("Shift z x c v b n m , . / Shift".split(" "))
+        } else if (previewMyanmar) {
             rows.add("ဆ တ န မ အ ပ က င သ စ".split(" "))
             rows.add("ေ ျ ိ ် ာ ့ ြ ု ူ း".split(" "))
             rows.add("ဖ ထ ခ လ ဘ ည ာ ရ".split(" "))
@@ -3480,7 +3506,10 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
             rows.add(listOf("⇧") + "z x c v b n m".split(" ") + listOf("⌫"))
         }
         // Width percent narrows the board inside the preview.
-        val sidePad = width * (100 - metrics.widthPercent) / 200f
+        val sidePad = maxOf(
+            width * (100 - metrics.widthPercent) / 200f,
+            if (previewFloating) width * 0.13f else 0f
+        )
         val pad = dp(8f) + sidePad
         val gap = dp(metrics.spacingHDp * 2f)
         val bottomH = dp(34f)
@@ -3532,8 +3561,9 @@ class KeyboardPreviewView(context: android.content.Context, private val prefs: P
         // Bottom row: ?123 · globe · space · enter (accent).
         val by = height - dp(8f) - bottomH
         val widths = listOf(0.16f, 0.11f, 0.52f, 0.21f)
-        val labels = listOf("?123", "🌐",
-            if (previewMyanmar) "မြန်မာ" else "English", "⏎")
+        val labels = if (previewPc) listOf("Ctrl", "Alt", "Space", "Enter")
+            else listOf("?123", "🌐",
+                if (previewMyanmar) "မြန်မာ" else "English", "⏎")
         var x = pad
         val totalW = width - pad * 2 - gap * 3
         widths.forEachIndexed { i, frac ->
