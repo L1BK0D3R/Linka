@@ -141,6 +141,7 @@ class LinkaKeyboardService : InputMethodService() {
     private val keyViews = mutableListOf<Pair<View, KeyDef>>()
     private lateinit var bigrams: BigramStore
     private lateinit var emojiRecents: EmojiRecents
+    private lateinit var gifRecents: GifRecents
     private lateinit var shortcuts: ShortcutStore
     private lateinit var noteStore: NoteStore
     private var incognitoSession = false
@@ -376,6 +377,7 @@ class LinkaKeyboardService : InputMethodService() {
         savedStore = SavedTextStore(this)
         bigrams = BigramStore(this)
         emojiRecents = EmojiRecents(this)
+        gifRecents = GifRecents(this)
         shortcuts = ShortcutStore(this)
         noteStore = NoteStore(this)
         language = prefs.language
@@ -6231,7 +6233,6 @@ class LinkaKeyboardService : InputMethodService() {
      * are one-tap chips. The old 🔍 tab + capture screen are gone.
      */
     private fun buildEmojiPanel(): View {
-        if (emojiCategory == -5) emojiCategory = -1 // legacy search tab
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -6264,7 +6265,7 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
         container.addView(buildPanelDragHandle())
-        container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4))
+        container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4 || emojiCategory == -5))
         // A kept query (after Done/Enter) shows its results full-panel
         // until cleared or a category tab is tapped.
         if (emojiQuery.isNotBlank()) {
@@ -6283,32 +6284,41 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        // GIF + recent emoji + kaomoji + special tabs before categories.
-        for ((index, icon) in listOf(-4 to "GIF", -1 to "🕐", -2 to "(^^)", -3 to "★")) {
-            tabs.addView(TextView(this).apply {
-                text = emojiDisplayText(icon)
-                contentDescription = when (index) {
-                    -4 -> "GIFs"
-                    -1 -> "Recent emoji"
-                    -2 -> "Kaomoji"
-                    -3 -> "Special characters"
-                    else -> "Emoji tools"
+        // GIF, recent GIFs, recent emoji, kaomoji and special tabs before categories.
+        for ((index, icon) in listOf(
+            -4 to "GIF", -5 to "HISTORY", -1 to "🕐", -2 to "(^^)", -3 to "★"
+        )) {
+            val tab = if (index == -5) {
+                IconView(this, Icon.HISTORY, palette.keyText, 20f)
+            } else {
+                TextView(this).apply {
+                    text = emojiDisplayText(icon)
+                    setTextColor(palette.keyText)
+                    if (index == -1) emojiTypeface()?.let { typeface = it }
+                    textSize = if (index == -4) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
+                    gravity = Gravity.CENTER
                 }
-                setTextColor(palette.keyText)
-                if (index == -1) emojiTypeface()?.let { typeface = it }
-                textSize = if (index == -4) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(
-                    dp(PanelMetrics.EMOJI_TAB_W_DP),
-                    dp(PanelMetrics.EMOJI_TAB_H_DP))
-                background = rounded(
-                    if (index == emojiCategory) palette.accentContainer
-                    else palette.background, 12)
-                attachPressEffect(this)
-                setOnClickListener {
-                    feedback(); emojiCategory = index; showPanel(Panel.EMOJI)
-                }
-            })
+            }
+            tab.contentDescription = when (index) {
+                -4 -> "GIFs"
+                -5 -> "Recent GIFs"
+                -1 -> "Recent emoji"
+                -2 -> "Kaomoji"
+                -3 -> "Special characters"
+                else -> "Emoji tools"
+            }
+            tab.layoutParams = LinearLayout.LayoutParams(
+                dp(PanelMetrics.EMOJI_TAB_W_DP), dp(PanelMetrics.EMOJI_TAB_H_DP))
+            tab.background = rounded(
+                if (index == emojiCategory) palette.accentContainer
+                else palette.background, 12)
+            attachPressEffect(tab)
+            tab.setOnClickListener {
+                feedback()
+                emojiCategory = index
+                showPanel(Panel.EMOJI)
+            }
+            tabs.addView(tab)
         }
         EmojiData.categories.forEachIndexed { index, (icon, _) ->
             tabs.addView(TextView(this).apply {
@@ -6354,13 +6364,21 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildGifContent(searchMode = true))
             return container
         }
+        if (emojiCategory == -5) {
+            container.addView(buildRecentGifContent())
+            return container
+        }
 
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val emojis = when (emojiCategory) {
-            -1 -> emojiRecents.all().ifEmpty { listOf("🕐") }
+            -1 -> emojiRecents.all()
             -2 -> KaomojiData.items
             -3 -> EmojiData.SpecialData.items
             else -> EmojiData.categories[emojiCategory].second
+        }
+        if (emojiCategory == -1 && emojis.isEmpty()) {
+            container.addView(gifStatus("No recently used emoji yet. Tap any emoji to add it here."))
+            return container
         }
         val cols = if (emojiCategory == -2) 3 else 8
         var i = 0
@@ -8146,6 +8164,75 @@ class LinkaKeyboardService : InputMethodService() {
         return container
     }
 
+    private fun buildRecentGifContent(): View {
+        val items = gifRecents.all()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        if (items.isEmpty()) {
+            content.addView(gifStatus("No recently used GIFs yet. Insert a GIF and it will appear here."))
+            return content
+        }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var i = 0
+        while (i < items.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (j in 0 until 3) {
+                val item = items.getOrNull(i + j)
+                row.addView(ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(palette.keyBackground, 10, palette.outline)
+                    contentDescription = item?.title?.let {
+                        "$it. Tap to insert; long-press to share."
+                    } ?: "Empty recent GIF slot"
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, dp(PanelMetrics.GIF_CELL_DP), 1f
+                    ).apply {
+                        setMargins(
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
+                            dp(PanelMetrics.GRID_CELL_MARGIN_DP)
+                        )
+                    }
+                    if (item != null) {
+                        loadGifPreview(this, item)
+                        attachPressEffect(this)
+                        setOnClickListener {
+                            feedback()
+                            insertGif(item)
+                        }
+                        setOnLongClickListener {
+                            feedback()
+                            shareGif(item)
+                            true
+                        }
+                    }
+                })
+            }
+            grid.addView(row)
+            i += 3
+        }
+        content.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = true
+            setPadding(0, dp(4), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(grid)
+        })
+        content.addView(TextView(this).apply {
+            text = GifClient.attribution() + " · tap to insert · long-press to share"
+            textSize = 11f
+            setTextColor(palette.mutedText)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(3))
+        })
+        return content
+    }
+
     private fun gifStatus(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 14f
@@ -8265,6 +8352,7 @@ class LinkaKeyboardService : InputMethodService() {
             try {
                 val file = GifClient.downloadAnimated(item, gifFile(item))
                 handler.post {
+                    gifRecents.add(item)
                     val uri = gifUri(file)
                     val ic = currentInputConnection
                     val mimeTypes = currentInputEditorInfo?.contentMimeTypes
