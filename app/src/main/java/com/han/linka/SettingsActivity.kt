@@ -118,14 +118,14 @@ class SettingsActivity : Activity() {
     /** Keeps the one-time backup password in memory across picker rotation. */
     private data class BackupExportRetainedState(val password: String?)
 
-    override fun onRetainCustomNonConfigurationInstance(): Any =
+    override fun onRetainNonConfigurationInstance(): Any =
         BackupExportRetainedState(pendingExportPassword)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         pendingExportPassword =
-            (lastCustomNonConfigurationInstance as? BackupExportRetainedState)?.password
+            (lastNonConfigurationInstance as? BackupExportRetainedState)?.password
         // Remove the old SMaLL-100 model directory as part of the NLLB-only migration.
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
         currentPage = intent.getStringExtra("settings_page")
