@@ -6481,6 +6481,10 @@ class LinkaKeyboardService : InputMethodService() {
         }
         emojiSearchField = field
         row.addView(field)
+        if (searching) {
+            field.requestFocus()
+            field.post { field.setSelection(field.text.length) }
+        }
         // Clear button: only meaningful with a query; kept in the tree
         // (invisible when empty) so the field width never jumps.
         row.addView(IconView(
