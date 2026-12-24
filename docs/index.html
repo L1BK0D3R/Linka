@@ -12,7 +12,8 @@
 <meta property="og:image" content="https://l1bk0d3r.github.io/Linka/icon.png">
 <meta name="twitter:card" content="summary">
 <link rel="canonical" href="https://l1bk0d3r.github.io/Linka/">
-<link rel="icon" type="image/png" href="icon.png">
+<link rel="icon" type="image/png" sizes="96x96" href="icon-96.png">
+<link rel="preload" as="image" href="icon-96.webp" type="image/webp" fetchpriority="high">
 <link rel="apple-touch-icon" href="icon.png">
 <title>လင်္ကာ Linka — Myanmar + English Android Keyboard</title>
 <style>
@@ -36,7 +37,7 @@ button{font:inherit}
 .langtoggle button.active{background:linear-gradient(110deg,var(--accent),var(--accent2));color:#101326}
 .menu-btn{display:none;border:1px solid var(--line);background:var(--surface);color:var(--text);width:40px;height:40px;border-radius:12px;cursor:pointer}
 .hero{position:relative;display:grid;grid-template-columns:1.02fr .98fr;align-items:center;gap:56px;padding:76px 0 92px;min-height:590px}
-.hero:before{content:"";position:absolute;width:460px;height:460px;right:5%;top:4%;background:linear-gradient(135deg,rgba(142,111,255,.16),rgba(76,178,255,.1));filter:blur(75px);border-radius:50%;pointer-events:none}
+.hero:before{content:"";position:absolute;width:460px;height:460px;right:5%;top:4%;background:radial-gradient(circle,rgba(142,111,255,.17),rgba(76,178,255,.07) 55%,transparent 72%);border-radius:50%;pointer-events:none}
 .hero-copy{position:relative;z-index:1}
 .eyebrow{display:inline-flex;align-items:center;gap:9px;padding:7px 12px;border:1px solid rgba(154,140,255,.27);border-radius:999px;background:rgba(130,112,255,.09);color:#c5bbff;font-size:12px;font-weight:750;letter-spacing:.5px}
 .eyebrow:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 12px var(--good)}
@@ -53,7 +54,7 @@ h1{font-size:clamp(44px,6vw,72px);line-height:1.08;letter-spacing:-2.8px;margin:
 .hero-meta span{display:inline-flex;align-items:center;gap:7px}
 .hero-meta svg{width:15px;height:15px;color:var(--good)}
 .demo-wrap{position:relative;z-index:1}
-.demo-glow{position:absolute;inset:10% 5%;background:linear-gradient(135deg,rgba(151,123,255,.24),rgba(78,176,255,.2));filter:blur(45px);border-radius:50%}
+.demo-glow{position:absolute;inset:10% 5%;background:radial-gradient(circle,rgba(151,123,255,.26),rgba(78,176,255,.12) 55%,transparent 72%);border-radius:50%}
 .keyboard-demo{position:relative;padding:19px;border:1px solid rgba(171,184,255,.2);border-radius:25px;background:linear-gradient(145deg,rgba(29,36,59,.96),rgba(15,20,36,.96));box-shadow:var(--shadow);transform:rotate(1.5deg);animation:float 7s ease-in-out infinite}
 @keyframes float{0%,100%{transform:translateY(0) rotate(1.5deg)}50%{transform:translateY(-10px) rotate(.5deg)}}
 .demo-top{display:flex;justify-content:space-between;align-items:center;margin:0 2px 15px;color:#aeb9d8;font-size:11px;font-weight:700;letter-spacing:.6px}
@@ -136,7 +137,7 @@ body.switching .fade-swap{opacity:0}
 :focus-visible{outline:2px solid #9b8cff;outline-offset:3px}
 @media(max-width:850px){.hero{gap:30px;padding:55px 0 70px}.feature-grid{grid-template-columns:repeat(2,1fr)}.difference{grid-template-columns:1fr;gap:12px}.nav{gap:15px}}
 @media(max-width:640px){
- .wrap{width:min(100% - 30px,520px)}.topbar{height:66px}.brand img{width:34px;height:34px}.nav{display:none;position:absolute;z-index:5;top:60px;left:15px;right:15px;padding:15px;border:1px solid var(--line);border-radius:16px;background:#151b2d;box-shadow:var(--shadow);flex-direction:column;align-items:stretch;gap:0}.nav.open{display:flex}.nav a{padding:10px 7px}.menu-btn{display:grid;place-items:center}.hero{grid-template-columns:1fr;gap:38px;padding:48px 0 58px;min-height:auto}.hero-copy{text-align:center}.tagline{font-size:16px;margin-left:auto;margin-right:auto}.actions{justify-content:center}.hero-meta{justify-content:center}.keyboard-demo{transform:none;animation:none;padding:13px}.demo-wrap{animation:hero-enter .75s .12s both}.key{height:37px;font-size:12px}.keyrows{gap:6px}.keyrow{gap:5px}.float-chip{right:-5px;bottom:13px}.section{padding:42px 0}.feature-grid{grid-template-columns:1fr 1fr;gap:10px}.feature{padding:16px;min-height:175px}.feature h3{font-size:14px}.feature p{font-size:12px}.feature-icon{width:34px;height:34px;margin-bottom:12px}.difference{padding:21px 17px}.diff-list{grid-template-columns:1fr;gap:0}.install-grid{grid-template-columns:1fr}.faq{grid-template-columns:1fr}.final-cta{padding:30px 18px}.footer-inner{flex-direction:column;text-align:center}.mobile-download{position:fixed;z-index:8;display:block;left:12px;right:12px;bottom:10px;padding:7px;border:1px solid rgba(170,184,255,.18);border-radius:17px;background:rgba(13,17,31,.88);backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(0,0,0,.42)}.mobile-download .btn{width:100%;min-height:45px}footer{padding-bottom:105px}
+ .wrap{width:min(100% - 30px,520px)}.topbar{height:66px}.brand img{width:34px;height:34px}.nav{display:none;position:absolute;z-index:5;top:60px;left:15px;right:15px;padding:15px;border:1px solid var(--line);border-radius:16px;background:#151b2d;box-shadow:var(--shadow);flex-direction:column;align-items:stretch;gap:0}.nav.open{display:flex}.nav a{padding:10px 7px}.menu-btn{display:grid;place-items:center}.hero{grid-template-columns:1fr;gap:38px;padding:48px 0 58px;min-height:auto}.hero-copy{text-align:center}.tagline{font-size:16px;margin-left:auto;margin-right:auto}.actions{justify-content:center}.hero-meta{justify-content:center}.keyboard-demo{transform:none;animation:none;padding:13px}.demo-wrap{animation:hero-enter .75s .12s both}.key{height:37px;font-size:12px}.keyrows{gap:6px}.keyrow{gap:5px}.float-chip{right:-5px;bottom:13px}.section{padding:42px 0}.feature-grid{grid-template-columns:1fr 1fr;gap:10px}.feature{padding:16px;min-height:175px}.feature h3{font-size:14px}.feature p{font-size:12px}.feature-icon{width:34px;height:34px;margin-bottom:12px}.difference{padding:21px 17px}.diff-list{grid-template-columns:1fr;gap:0}.install-grid{grid-template-columns:1fr}.faq{grid-template-columns:1fr}.final-cta{padding:30px 18px}.footer-inner{flex-direction:column;text-align:center}.mobile-download{position:fixed;z-index:8;display:block;left:12px;right:12px;bottom:10px;padding:7px;border:1px solid rgba(170,184,255,.18);border-radius:17px;background:rgba(13,17,31,.88);backdrop-filter:blur(8px);box-shadow:0 12px 40px rgba(0,0,0,.42)}.mobile-download .btn{width:100%;min-height:45px}footer{padding-bottom:105px}
 }
 @media(max-width:380px){h1{font-size:42px}.feature-grid{grid-template-columns:1fr}.feature{min-height:0}.hero-meta{gap:10px}}
 
@@ -275,7 +276,7 @@ details[open]{border-color:rgba(157,143,255,.45)}
 <div id="scroll-progress" aria-hidden="true"></div>
 <div class="wrap">
 <header class="topbar">
- <a class="brand" href="#" aria-label="Linka home"><img src="icon.png" alt="" width="38" height="38"><span>လင်္ကာ <span class="gradient">Linka</span></span></a>
+ <a class="brand" href="#" aria-label="Linka home"><img src="icon-96.webp" alt="" width="38" height="38" decoding="async" fetchpriority="high"><span>လင်္ကာ <span class="gradient">Linka</span></span></a>
  <nav class="nav" id="main-nav" aria-label="Main navigation">
   <a href="#features" data-i18n="navFeatures">Features</a><a href="#install" data-i18n="navInstall">Install</a><a href="#faq" data-i18n="navFaq">FAQ</a><a href="#privacy" data-i18n="navPrivacy">Privacy</a>
  </nav>
@@ -556,8 +557,8 @@ applyLanguage(lang);
 </script>
 
 <script>
-/* more animations v2 */
-(function(){
+/* more animations v2 (deferred to idle) */
+(function(){const startFx=()=>{
  const reduced2=matchMedia("(prefers-reduced-motion: reduce)").matches;
  const fine=matchMedia("(hover:hover) and (pointer:fine)").matches;
  /* counter stats (also runs reduced: set final instantly) */
@@ -575,7 +576,7 @@ applyLanguage(lang);
  /* floating Myanmar letters */
  const field=document.createElement("div");field.id="letter-field";field.setAttribute("aria-hidden","true");
  const letters="ကခဂဃငစဆဇဈဉတထဒဓနပဖဗဘမယရလဝသဟဠအ";
- const n=innerWidth<640?10:18;
+ const n=innerWidth<640?5:10;
  for(let i=0;i<n;i++){
   const sp=document.createElement("span");
   sp.textContent=letters[Math.floor(Math.random()*letters.length)];
@@ -592,9 +593,11 @@ applyLanguage(lang);
  if(fine){
   const glow=document.createElement("div");glow.id="cursor-glow";glow.setAttribute("aria-hidden","true");
   document.body.appendChild(glow);
-  let gx=-400,gy=-400,tx2=gx,ty2=gy,lastSpark=0;
+  let gx=-400,gy=-400,tx2=gx,ty2=gy,lastSpark=0,glowRaf=0;
+  glow.style.left="0";glow.style.top="0";
+  function glowLoop(){gx+=(tx2-gx)*.14;gy+=(ty2-gy)*.14;glow.style.transform="translate("+gx+"px,"+gy+"px) translate(-50%,-50%)";if(Math.abs(tx2-gx)>.5||Math.abs(ty2-gy)>.5)glowRaf=requestAnimationFrame(glowLoop);else glowRaf=0}
   addEventListener("pointermove",e=>{
-   tx2=e.clientX;ty2=e.clientY;
+   tx2=e.clientX;ty2=e.clientY;if(!glowRaf)glowRaf=requestAnimationFrame(glowLoop);
    const now=performance.now();
    if(now-lastSpark>90){
     lastSpark=now;
@@ -604,7 +607,7 @@ applyLanguage(lang);
     document.body.appendChild(s);setTimeout(()=>s.remove(),780);
    }
   },{passive:true});
-  (function glowLoop(){gx+=(tx2-gx)*.14;gy+=(ty2-gy)*.14;glow.style.left=gx+"px";glow.style.top=gy+"px";requestAnimationFrame(glowLoop)})();
+
  }
  /* section title letter stagger (re-split on language change) */
  function splitTitles(){
@@ -650,7 +653,7 @@ applyLanguage(lang);
    setTimeout(()=>{k.classList.add("seq");setTimeout(()=>k.classList.remove("seq"),260)},i*75);
   });
  },3400);
-})();
+};if(window.requestIdleCallback)requestIdleCallback(startFx,{timeout:1500});else setTimeout(startFx,400)})();
 </script>
 </body>
 </html>
