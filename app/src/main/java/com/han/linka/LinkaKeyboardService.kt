@@ -239,7 +239,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var noteCapture = false
     private var noteDraft = ""
     private var noteEditingId: Long? = null
-    private var notePreview: TextView? = null
+    private var notePreview: EditText? = null
     private var translateInput = ""
     private var translateCapturePreview: TextView? = null
     private var translateCaptureCount: TextView? = null
@@ -3872,7 +3872,16 @@ class LinkaKeyboardService : InputMethodService() {
                 handler.postDelayed(langSearchDebounce, 80)
             }
             noteCapture -> {
-                notePreview?.text = noteDraft.ifEmpty { "Type your note…" }
+                notePreview?.let { editor ->
+                    val display = noteDraft
+                    if (editor.text.toString() != display) {
+                        val cursor = editor.selectionStart
+                            .takeIf { it >= 0 } ?: display.length
+                        editor.setText(display)
+                        editor.setSelection(cursor.coerceIn(0, display.length))
+                    }
+                    editor.hint = "Type your note…"
+                }
                 updateSuggestionsSoon()
             }
             translateCapture -> {
@@ -4166,7 +4175,24 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
                 emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
                 langPickerSide != null -> if (langQuery.isNotEmpty()) langQuery = langQuery.dropLast(1)
-                noteCapture -> if (noteDraft.isNotEmpty()) noteDraft = noteDraft.dropLast(1)
+                noteCapture -> {
+                    val editor = notePreview
+                    val start = editor?.selectionStart?.takeIf { it >= 0 } ?: noteDraft.length
+                    val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+                    if (start != end) {
+                        val from = minOf(start, end).coerceIn(0, noteDraft.length)
+                        val to = maxOf(start, end).coerceIn(from, noteDraft.length)
+                        noteDraft = noteDraft.removeRange(from, to)
+                    } else if (start > 0 && noteDraft.isNotEmpty()) {
+                        val cursor = start.coerceAtMost(noteDraft.length)
+                        val before = noteDraft.substring(0, cursor)
+                        val it = BreakIterator.getCharacterInstance()
+                        it.setText(before)
+                        val previous = it.preceding(before.length)
+                        val from = if (previous == BreakIterator.DONE) cursor - 1 else previous
+                        noteDraft = noteDraft.removeRange(from, cursor)
+                    }
+                }
                 else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
             }
             onCaptureChanged()
@@ -5626,7 +5652,14 @@ class LinkaKeyboardService : InputMethodService() {
         if (value.isEmpty()) return
         val remaining = NotepadLogic.MAX_LENGTH - noteDraft.length
         if (remaining <= 0) return
-        noteDraft += value.take(remaining)
+        val editor = notePreview
+        val start = editor?.selectionStart?.takeIf { it >= 0 } ?: noteDraft.length
+        val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+        val insertAt = minOf(start, end).coerceIn(0, noteDraft.length)
+        val replaceEnd = maxOf(start, end).coerceIn(insertAt, noteDraft.length)
+        val accepted = value.take(remaining)
+        noteDraft = noteDraft.substring(0, insertAt) + accepted +
+            noteDraft.substring(replaceEnd)
         onCaptureChanged()
     }
 
@@ -5739,21 +5772,43 @@ class LinkaKeyboardService : InputMethodService() {
         container.addView(panelHeader(
             if (noteEditingId == null) "New note" else "Edit note",
             Icon.NOTE, null, "") {})
-        val preview = TextView(this).apply {
-            text = noteDraft.ifEmpty { "Type your note…" }
+        val editor = EditText(this).apply {
+            setText(noteDraft)
+            hint = "Type your note…"
             textSize = 15f
             setLineSpacing(0f, 1.15f)
             setTextColor(palette.keyText)
+            setHintTextColor(palette.mutedText)
             setPadding(dp(12), dp(10), dp(12), dp(10))
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            isSingleLine = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = true
+            if (Build.VERSION.SDK_INT >= 21) showSoftInputOnFocus = false
+            background = null
+            setSelection(text?.length ?: 0)
         }
-        notePreview = preview
+        notePreview = editor
         container.addView(ScrollView(this).apply {
             background = rounded(palette.keyBackground, 13, palette.outline)
+            isFillViewport = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             ).apply { setMargins(dp(8), dp(2), dp(8), dp(6)) }
-            addView(preview)
+            addView(editor, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT))
         })
+        editor.post {
+            if (noteCapture && notePreview === editor) {
+                editor.requestFocus()
+                editor.setSelection(editor.text?.length ?: 0)
+            }
+        }
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
