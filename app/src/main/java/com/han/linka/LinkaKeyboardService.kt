@@ -6268,7 +6268,7 @@ class LinkaKeyboardService : InputMethodService() {
         container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4 || emojiCategory == -5))
         // A kept query (after Done/Enter) shows its results full-panel
         // until cleared or a category tab is tapped.
-        if (emojiQuery.isNotBlank()) {
+        if (emojiQuery.isNotBlank() && emojiCategory >= 0) {
             container.addView(buildEmojiChipsRow())
             val results = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
