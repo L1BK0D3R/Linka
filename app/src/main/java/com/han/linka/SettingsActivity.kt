@@ -2304,7 +2304,7 @@ class SettingsActivity : Activity() {
                     nllbDownloadThread = worker
                     worker.start()
                 }.apply { layoutParams = matchWrap(top = 10) })
-                val cancelDownload = secondaryButton("Cancel download") {
+                cancelDownload = secondaryButton("Cancel download") {
                     nllbDownloadThread?.interrupt()
                     status.text = "Cancelling NLLB download…"
                 }.apply {
@@ -2347,6 +2347,7 @@ class SettingsActivity : Activity() {
             addView(status)
 
             if (!installed) {
+                var cancelDownload: View? = null
                 addView(primaryButton(
                     if (nllbDownloading) "Downloading NLLB-200…" else
                         "Download NLLB-200 (about 658 MB)"
@@ -2354,7 +2355,7 @@ class SettingsActivity : Activity() {
                     if (nllbDownloading) return@primaryButton
                     nllbDownloading = true
                     status.text = "Preparing NLLB download…"
-                    cancelDownload.visibility = android.view.View.VISIBLE
+                    cancelDownload?.visibility = android.view.View.VISIBLE
                     val worker = Thread {
                         try {
                             NllbModelManager.download(this@SettingsActivity) { file, pct ->
