@@ -15,6 +15,7 @@
 <link rel="icon" type="image/png" sizes="96x96" href="icon-96.png">
 <link rel="preload" as="image" href="icon-96.webp" type="image/webp" fetchpriority="high">
 <link rel="apple-touch-icon" href="icon.png">
+<script>document.documentElement.classList.add("js")</script>
 <title>လင်္ကာ Linka — Myanmar + English Android Keyboard</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0d18;--bg2:#101426;--surface:rgba(22,27,43,.78);--surface2:#171e32;--text:#f2f4ff;--muted:#a0a9c1;--line:rgba(159,174,224,.16);--accent:#9a8cff;--accent2:#66b8ff;--accent3:#c19aff;--good:#8ee2c1;--shadow:0 24px 80px rgba(0,0,0,.34);--radius:22px}
@@ -111,7 +112,9 @@ footer{padding:34px 0 90px;color:var(--muted);font-size:12px}
 .footer-inner{display:flex;justify-content:space-between;gap:18px;align-items:center;border-top:1px solid var(--line);padding-top:22px}
 footer a{color:#b9b0ff;text-decoration:none}
 .mobile-download{display:none}
-.reveal{opacity:0;transform:translateY(16px);transition:opacity .55s ease,transform .55s ease}
+.reveal{opacity:1;transform:none;transition:opacity .55s ease,transform .55s ease}
+.js .reveal{opacity:0;transform:translateY(16px)}
+.js .reveal.in{opacity:1;transform:none}
 .reveal.in{opacity:1;transform:none}
 @keyframes hero-enter{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
 @keyframes chip-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
@@ -185,7 +188,7 @@ details[open]{border-color:rgba(157,143,255,.45)}
 @keyframes cta-glow{0%,100%{box-shadow:0 0 0 rgba(129,111,255,0)}50%{box-shadow:0 18px 60px rgba(129,111,255,.28)}}
 .float-chip{box-shadow:0 12px 35px rgba(0,0,0,.3)}
 @media(max-width:640px){.feature{transform:none}.key.wave{animation-duration:4s}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}.reveal{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}.js .reveal,.reveal{opacity:1!important;transform:none!important}}
 
 /* --- 3d animations (2026-12-24) --- */
 .hero{perspective:1200px}
@@ -328,10 +331,10 @@ details[open]{border-color:rgba(157,143,255,.45)}
 
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><span>မြန်မာ <b>✦</b></span><span>English <b>✦</b></span><span>PC layout <b>✦</b></span><span>Offline voice <b>✦</b></span><span>Offline ဘာသာပြန် <b>✦</b></span><span>AI tone ၂၆ မျိုး <b>✦</b></span><span>Numpad ကျပ် <b>✦</b></span><span>Emoji · GIF <b>✦</b></span><span>Floating <b>✦</b></span><span>Notepad <b>✦</b></span><span>Encrypted backup <b>✦</b></span><span>Double-tap secondary <b>✦</b></span><span>မြန်မာ <b>✦</b></span><span>English <b>✦</b></span><span>PC layout <b>✦</b></span><span>Offline voice <b>✦</b></span><span>Offline ဘာသာပြန် <b>✦</b></span><span>AI tone ၂၆ မျိုး <b>✦</b></span><span>Numpad ကျပ် <b>✦</b></span><span>Emoji · GIF <b>✦</b></span><span>Floating <b>✦</b></span><span>Notepad <b>✦</b></span><span>Encrypted backup <b>✦</b></span><span>Double-tap secondary <b>✦</b></span></div></div>
 <div class="stats reveal" aria-label="Linka in numbers">
- <div class="stat"><b data-count="3">0</b><span data-i18n="stat1">Layout သုံးမျိုး</span></div>
- <div class="stat"><b data-count="26">0</b><span data-i18n="stat2">AI tone</span></div>
- <div class="stat"><b data-count="180" data-suffix="+">0</b><span data-i18n="stat3">ဘာသာစကား</span></div>
- <div class="stat"><b data-count="9">0</b><span data-i18n="stat4">အသုံးဝင် feature</span></div>
+ <div class="stat"><b data-count="3">3</b><span data-i18n="stat1">Layout သုံးမျိုး</span></div>
+ <div class="stat"><b data-count="26">26</b><span data-i18n="stat2">AI tone</span></div>
+ <div class="stat"><b data-count="180" data-suffix="+">180+</b><span data-i18n="stat3">ဘာသာစကား</span></div>
+ <div class="stat"><b data-count="9">9</b><span data-i18n="stat4">အသုံးဝင် feature</span></div>
 </div>
 <section class="section reveal" id="features">
  <div class="section-head"><div class="kicker" data-i18n="featureKicker">ONE KEYBOARD, MANY TOOLS</div><h2 class="fade-swap" data-i18n="featuresTitle">Everything you need to type</h2><p class="fade-swap" data-i18n="featuresSub">Switch layouts, get things done and keep your workflow moving without changing keyboards.</p></div>
@@ -452,8 +455,15 @@ const menu=document.getElementById("main-nav"),menuBtn=document.getElementById("
 menuBtn.addEventListener("click",()=>{const open=menu.classList.toggle("open");menuBtn.setAttribute("aria-expanded",String(open));menuBtn.setAttribute("aria-label",open?"Close navigation":"Open navigation")});
 menu.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>{menu.classList.remove("open");menuBtn.setAttribute("aria-expanded","false")}));
 document.getElementById("year").textContent=new Date().getFullYear();
-const revealObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add("in");revealObserver.unobserve(entry.target)}}),{threshold:.1});
-document.querySelectorAll(".reveal").forEach(el=>revealObserver.observe(el));
+const revealEls=[...document.querySelectorAll(".reveal")];
+const showReveal=el=>el.classList.add("in");
+if("IntersectionObserver" in window&&!reduced){
+ const revealObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){showReveal(entry.target);revealObserver.unobserve(entry.target)}}),{threshold:0,rootMargin:"0px 0px -5% 0px"});
+ revealEls.forEach(el=>revealObserver.observe(el));
+ /* failsafe: never leave content hidden if observer/scroll misbehaves */
+ setTimeout(()=>revealEls.forEach(el=>{const r=el.getBoundingClientRect();if(r.top<innerHeight*1.2)showReveal(el)}),900);
+ setTimeout(()=>revealEls.forEach(showReveal),3500);
+}else revealEls.forEach(showReveal);
 const demoText=document.getElementById("demo-text");
 
 
@@ -612,7 +622,8 @@ applyLanguage(lang);
  /* section title letter stagger (re-split on language change) */
  function splitTitles(){
   document.querySelectorAll(".section-head h2,.difference h2").forEach(h=>{
-   if(h.dataset.splitting)return;
+   if(h.dataset.splitting||h.querySelector(".ltr"))return;
+   h.dataset.splitting="1";
    const walk=node=>{
     [...node.childNodes].forEach(child=>{
      if(child.nodeType===3){
@@ -627,12 +638,18 @@ applyLanguage(lang);
    };
    walk(h);
    h.querySelectorAll(".ltr").forEach((sp,i)=>sp.style.setProperty("--i",i));
+   delete h.dataset.splitting;
   });
  }
  /* language apply overwrites h2 innerHTML; re-split after it settles */
- const langObs=new MutationObserver(()=>{splitTitles()});
- document.querySelectorAll(".section-head h2,.difference h2").forEach(h=>langObs.observe(h,{childList:true}));
- splitTitles();
+ const titleEls=[...document.querySelectorAll(".section-head h2,.difference h2")];
+ const langObs=new MutationObserver(()=>{
+  if(!titleEls.some(h=>!h.querySelector(".ltr")))return;
+  langObs.disconnect();splitTitles();
+  titleEls.forEach(h=>langObs.observe(h,{childList:true}));
+ });
+ langObs.disconnect();splitTitles();
+ titleEls.forEach(h=>langObs.observe(h,{childList:true}));
  /* button ripple */
  document.querySelectorAll(".btn").forEach(btn=>{
   btn.addEventListener("pointerdown",e=>{
@@ -653,7 +670,7 @@ applyLanguage(lang);
    setTimeout(()=>{k.classList.add("seq");setTimeout(()=>k.classList.remove("seq"),260)},i*75);
   });
  },3400);
-};if(window.requestIdleCallback)requestIdleCallback(startFx,{timeout:1500});else setTimeout(startFx,400)})();
+};let fxStarted=false;const runFx=()=>{if(fxStarted)return;fxStarted=true;try{startFx()}catch(e){document.querySelectorAll(".reveal").forEach(el=>el.classList.add("in"))}};setTimeout(runFx,700);if(window.requestIdleCallback)requestIdleCallback(runFx,{timeout:1200})})();
 </script>
 </body>
 </html>
