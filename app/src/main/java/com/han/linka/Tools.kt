@@ -193,8 +193,8 @@ object Calculator {
             // Tiny results would round to "0" at 6 decimals; use
             // scientific notation instead of a wrong-looking zero.
             kotlin.math.abs(value) < 0.000001 ->
-                "%.6g".format(value)
-            else -> ("%.6f".format(value)).trimEnd('0').trimEnd('.')
+                "%.6g".format(java.util.Locale.US, value)
+            else -> ("%.6f".format(java.util.Locale.US, value)).trimEnd('0').trimEnd('.')
         }
         return Hit(expr, result)
     }
