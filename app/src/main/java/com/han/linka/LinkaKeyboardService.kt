@@ -239,6 +239,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var noteCapture = false
     private var noteDraft = ""
     private var noteEditingId: Long? = null
+    private var noteCursorPosition: Int? = null
     private var notePreview: EditText? = null
     private var translateInput = ""
     private var translateCapturePreview: TextView? = null
@@ -3875,10 +3876,12 @@ class LinkaKeyboardService : InputMethodService() {
                 notePreview?.let { editor ->
                     val display = noteDraft
                     if (editor.text.toString() != display) {
-                        val cursor = editor.selectionStart
-                            .takeIf { it >= 0 } ?: display.length
+                        val cursor = noteCursorPosition
+                            ?: editor.selectionStart.takeIf { it >= 0 }
+                            ?: display.length
                         editor.setText(display)
                         editor.setSelection(cursor.coerceIn(0, display.length))
+                        noteCursorPosition = null
                     }
                     editor.hint = "Type your note…"
                 }
@@ -4183,6 +4186,7 @@ class LinkaKeyboardService : InputMethodService() {
                         val from = minOf(start, end).coerceIn(0, noteDraft.length)
                         val to = maxOf(start, end).coerceIn(from, noteDraft.length)
                         noteDraft = noteDraft.removeRange(from, to)
+                        noteCursorPosition = from
                     } else if (start > 0 && noteDraft.isNotEmpty()) {
                         val cursor = start.coerceAtMost(noteDraft.length)
                         val before = noteDraft.substring(0, cursor)
@@ -4191,6 +4195,7 @@ class LinkaKeyboardService : InputMethodService() {
                         val previous = it.preceding(before.length)
                         val from = if (previous == BreakIterator.DONE) cursor - 1 else previous
                         noteDraft = noteDraft.removeRange(from, cursor)
+                        noteCursorPosition = from
                     }
                 }
                 else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
@@ -5660,6 +5665,7 @@ class LinkaKeyboardService : InputMethodService() {
         val accepted = value.take(remaining)
         noteDraft = noteDraft.substring(0, insertAt) + accepted +
             noteDraft.substring(replaceEnd)
+        noteCursorPosition = insertAt + accepted.length
         onCaptureChanged()
     }
 
@@ -5669,12 +5675,14 @@ class LinkaKeyboardService : InputMethodService() {
         noteCapture = false
         noteDraft = ""
         noteEditingId = null
+        noteCursorPosition = null
         notePreview = null
     }
 
     private fun openNoteEditor(note: Note?) {
         noteEditingId = note?.id
         noteDraft = note?.text ?: ""
+        noteCursorPosition = noteDraft.length
         noteCapture = true
 
         refreshToolbar()
@@ -5818,6 +5826,7 @@ class LinkaKeyboardService : InputMethodService() {
             noteCapture = false
             noteDraft = ""
             noteEditingId = null
+            noteCursorPosition = null
             notePreview = null
             refreshToolbar()
             showPanel(Panel.NOTEPAD)
