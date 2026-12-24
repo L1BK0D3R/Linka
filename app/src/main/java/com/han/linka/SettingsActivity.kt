@@ -2365,7 +2365,7 @@ class SettingsActivity : Activity() {
                             runOnUiThread {
                                 nllbDownloading = false
                                 nllbDownloadThread = null
-                                cancelDownload.visibility = android.view.View.GONE
+                                cancelDownload?.visibility = android.view.View.GONE
                                 status.text = if (e is InterruptedException ||
                                     e.message?.contains("cancelled", true) == true)
                                     "NLLB download cancelled."
