@@ -2300,18 +2300,8 @@ class SettingsActivity : Activity() {
                                     " — tap Download to retry"
                             }
                         }
-                    }
-                    nllbDownloadThread = worker
-                    worker.start()
+                    }.start()
                 }.apply { layoutParams = matchWrap(top = 10) })
-                cancelDownload = secondaryButton("Cancel download") {
-                    nllbDownloadThread?.interrupt()
-                    status.text = "Cancelling NLLB download…"
-                }.apply {
-                    visibility = android.view.View.GONE
-                    layoutParams = matchWrap(top = 8)
-                }
-                cancelDownload?.let { addView(it) }
             } else {
                 addView(secondaryButton("Delete voice model") {
                     VoiceModel.delete(this@SettingsActivity)
@@ -2367,7 +2357,7 @@ class SettingsActivity : Activity() {
                             runOnUiThread {
                                 nllbDownloading = false
                                 nllbDownloadThread = null
-                                cancelDownload.visibility = android.view.View.GONE
+                                cancelDownload?.visibility = android.view.View.GONE
                                 toast("NLLB-200 is ready for offline translation")
                                 buildUi()
                             }
@@ -2382,8 +2372,18 @@ class SettingsActivity : Activity() {
                                 else "NLLB download failed. Check your connection and retry."
                             }
                         }
-                    }.start()
+                    }
+                    nllbDownloadThread = worker
+                    worker.start()
                 }.apply { layoutParams = matchWrap(top = 10) })
+                cancelDownload = secondaryButton("Cancel download") {
+                    nllbDownloadThread?.interrupt()
+                    status.text = "Cancelling NLLB download…"
+                }.apply {
+                    visibility = android.view.View.GONE
+                    layoutParams = matchWrap(top = 8)
+                }
+                cancelDownload?.let { addView(it) }
             } else {
                 addView(secondaryButton("Test NLLB · English → Myanmar") {
                     status.text = "Loading NLLB and translating a test sentence…"
