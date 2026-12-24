@@ -3912,13 +3912,23 @@ class LinkaKeyboardService : InputMethodService() {
         onCaptureChanged()
     }
 
+    /** Preserve spaces in search terms while avoiding leading/repeated spaces. */
+    private fun appendSearchCapture(current: String, text: String): String {
+        if (text.isEmpty()) return current
+        if (text.all { it.isWhitespace() }) {
+            return if (current.isEmpty() || current.last().isWhitespace())
+                current else "$current "
+        }
+        return current + text
+    }
+
     private fun commit(text: String) {
         if (captureActive()) {
             // Typing goes to the capture field, not the host app.
             when {
-                gifSearchCapture -> gifQuery += text.trim()
-                emojiSearchCapture -> emojiQuery += text.trim()
-                langPickerSide != null -> langQuery += text.trim()
+                gifSearchCapture -> gifQuery = appendSearchCapture(gifQuery, text)
+                emojiSearchCapture -> emojiQuery = appendSearchCapture(emojiQuery, text)
+                langPickerSide != null -> langQuery = appendSearchCapture(langQuery, text)
                 noteCapture -> { appendNoteDraft(text); return }
                 else -> {
                     appendTranslateInput(text)
@@ -4165,13 +4175,16 @@ class LinkaKeyboardService : InputMethodService() {
         ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
     }
 
+    private fun deleteLastCaptureGrapheme(value: String): String =
+        SmartSuggestionLogic.dropLastGrapheme(value)
+
     private fun deleteOne() {
         if (captureActive()) {
             captureMyanmarEState = MyanmarEInputLogic.State()
             when {
-                gifSearchCapture -> if (gifQuery.isNotEmpty()) gifQuery = gifQuery.dropLast(1)
-                emojiSearchCapture -> if (emojiQuery.isNotEmpty()) emojiQuery = emojiQuery.dropLast(1)
-                langPickerSide != null -> if (langQuery.isNotEmpty()) langQuery = langQuery.dropLast(1)
+                gifSearchCapture -> gifQuery = deleteLastCaptureGrapheme(gifQuery)
+                emojiSearchCapture -> emojiQuery = deleteLastCaptureGrapheme(emojiQuery)
+                langPickerSide != null -> langQuery = deleteLastCaptureGrapheme(langQuery)
                 noteCapture -> {
                     val editor = notePreview
                     val start = editor?.selectionStart?.takeIf { it >= 0 } ?: noteDraft.length
@@ -4192,7 +4205,7 @@ class LinkaKeyboardService : InputMethodService() {
                         noteCursorPosition = from
                     }
                 }
-                else -> if (translateInput.isNotEmpty()) translateInput = translateInput.dropLast(1)
+                else -> translateInput = deleteLastCaptureGrapheme(translateInput)
             }
             onCaptureChanged()
             return
@@ -4603,7 +4616,8 @@ class LinkaKeyboardService : InputMethodService() {
         val lastNonSpace = beforeText.trimEnd().lastOrNull()
         // Keep the strip quiet after sentence-ending punctuation, even
         // when the user has already typed the following space.
-        val sentenceEnded = lastNonSpace == '.' || lastNonSpace == '။'
+        val sentenceEnded = lastNonSpace == '.' || lastNonSpace == '။' ||
+            lastNonSpace == '!' || lastNonSpace == '?'
         if (prefix.isEmpty() && verbatim == null) {
             if (!afterSpace || sentenceEnded || !prefs.nextWordPrediction ||
                 previousWord == null) return
@@ -4613,8 +4627,8 @@ class LinkaKeyboardService : InputMethodService() {
         val detection = LanguageDetection.detect(previousWord ?: prefix)
         val suggestions = when {
             afterSpace && previousWord != null ->
-                bigrams.nextFor(previousWord) +
-                    Dictionary.nextWord(previousWord, emptyList())
+                (bigrams.nextFor(previousWord) +
+                    Dictionary.nextWord(previousWord, emptyList())).distinct().take(6)
             verbatim != null -> listOf(verbatim)
             detection.script == LanguageDetection.Script.MYANMAR ->
                 Dictionary.suggestMyanmar(prefix, recentWords.all())

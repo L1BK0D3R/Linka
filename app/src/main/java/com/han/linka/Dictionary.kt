@@ -143,8 +143,13 @@ object Dictionary {
         val out = LinkedHashSet<String>()
         out.addAll(learned)
         out.addAll(nextWords[prev.lowercase()] ?: emptyList())
+        // Unknown previous words still get useful offline candidates;
+        // otherwise the strip silently stays empty after most words.
+        if (out.isEmpty()) out.addAll(genericNextWords)
         return out.take(6)
     }
+
+    private val genericNextWords = listOf("and", "to", "you", "I", "is", "the")
 
     private val typoFixes: Map<String, String> = mapOf(
         "teh" to "the", "adn" to "and", "taht" to "that", "wiht" to "with",

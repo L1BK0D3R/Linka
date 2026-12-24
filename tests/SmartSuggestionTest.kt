@@ -28,6 +28,14 @@ fun main() {
     check(SmartSuggestionLogic.rank(
         listOf("a1", "a2", "a3"), "a", emptyList(), emptyList(), limit = 2)
         .size == 2, "limit respected")
+    check(Dictionary.nextWord("unlistedword", emptyList()).isNotEmpty(),
+        "unknown English words still show offline next-word candidates")
+    check(MyDictionary.nextWord("မသိသောစကားလုံး", emptyList()).isNotEmpty(),
+        "unknown Myanmar words still show offline next-word candidates")
+    check(SmartSuggestionLogic.dropLastGrapheme("hello🙂") == "hello",
+        "capture Backspace removes a complete supplementary emoji")
+    check(SmartSuggestionLogic.dropLastGrapheme("e\u0301") == "",
+        "capture Backspace removes a base letter with its combining mark")
     // Previous word extraction across scripts/punctuation.
     check(SmartSuggestionLogic.previousWord("thank yo", "yo") == "thank",
         "prev english")
@@ -77,6 +85,10 @@ fun main() {
     check("SmartSuggestionLogic.rank" in service, "service ranks")
     check("SmartSuggestionLogic.emojiFor" in service, "service emoji")
     check("bigrams.nextFor" in service, "learned context used")
+    check("appendSearchCapture(gifQuery, text)" in service,
+        "GIF search preserves spaces in multiword queries")
+    check("deleteLastCaptureGrapheme(translateInput)" in service,
+        "capture Backspace deletes whole character clusters")
     check("emoji_suggestions" in prefs && "next_word_prediction" in prefs,
         "suggestion toggles persisted")
     check("Emoji suggestions" in settings &&

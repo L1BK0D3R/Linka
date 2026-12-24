@@ -1,5 +1,7 @@
 package com.han.linka
 
+import java.text.BreakIterator
+
 /**
  * Smart suggestion-bar ranking helpers (pure, JVM-testable).
  *
@@ -47,6 +49,15 @@ object SmartSuggestionLogic {
             out.add(c)
         }
         return out.toList()
+    }
+
+    /** Removes the final Unicode character cluster for capture-field Backspace. */
+    fun dropLastGrapheme(value: String): String {
+        if (value.isEmpty()) return value
+        val iterator = BreakIterator.getCharacterInstance()
+        iterator.setText(value)
+        val start = iterator.preceding(value.length)
+        return value.substring(0, if (start == BreakIterator.DONE) 0 else start)
     }
 
     /** True when the text immediately before [prefix] starts a new sentence. */

@@ -413,6 +413,11 @@ object MyDictionary {
         if (out.isEmpty() && (prev.endsWith("။") || prev.endsWith("၊"))) {
             out.addAll(starters)
         }
+        // Keep next-word prediction visible for ordinary words that do
+        // not yet have a bundled or personally learned Myanmar bigram.
+        if (out.isEmpty()) {
+            out.addAll(listOf("တယ်", "ပါ", "နော်", "မယ်", "လား", "ပြီး"))
+        }
         return out.take(limit)
     }
 
