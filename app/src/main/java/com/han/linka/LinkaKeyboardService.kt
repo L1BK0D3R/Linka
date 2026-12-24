@@ -148,6 +148,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var voiceStatus = ""
     private var voiceLevel = 0f
     private var voiceActive = false
+    private var richContentFallbackMessage: String? = null
 
     /** Flips voice state and rebuilds the toolbar so the other tools
      *  hide while listening and come back when it stops. */
@@ -4327,6 +4328,17 @@ class LinkaKeyboardService : InputMethodService() {
         }, 16)
     }
 
+    private fun showRichContentFallback(message: String) {
+        richContentFallbackMessage = message
+        updateSuggestions()
+        handler.postDelayed({
+            if (richContentFallbackMessage == message) {
+                richContentFallbackMessage = null
+                updateSuggestions()
+            }
+        }, 6_000L)
+    }
+
     private fun updateSuggestions() {
         if (voiceActive) {
             // Waveform + Stop live in buildVoiceToolbar; only the
@@ -4340,6 +4352,12 @@ class LinkaKeyboardService : InputMethodService() {
         updateToolbarToolsForTyping()
         val bar = suggestionBar ?: return
         bar.removeAllViews()
+        richContentFallbackMessage?.let { message ->
+            bar.addView(iconChip(Icon.COPY, message) {
+                richContentFallbackMessage = null
+                updateSuggestions()
+            })
+        }
         if (emojiSearchMode || gifSearchMode || langPickerSide != null) {
             bar.addView(TextView(this).apply {
                 text = when { emojiSearchMode -> "Search emoji"; gifSearchMode -> "Search GIFs"; else -> "Search language" }
@@ -6653,9 +6671,7 @@ class LinkaKeyboardService : InputMethodService() {
         } else {
             val cm = getSystemService(ClipboardManager::class.java)
             cm?.setPrimaryClip(ClipData.newUri(contentResolver, "Sticker", uri))
-            Toast.makeText(this,
-                "This app does not accept stickers here — copied, " +
-                    "paste where supported", Toast.LENGTH_LONG).show()
+            showRichContentFallback("Copied sticker — paste manually")
         }
     }
 
@@ -8158,12 +8174,7 @@ class LinkaKeyboardService : InputMethodService() {
                         val cm = getSystemService(ClipboardManager::class.java)
                         cm?.setPrimaryClip(
                             ClipData.newUri(contentResolver, item.title, uri))
-                        Toast.makeText(
-                            this,
-                            "This app does not accept GIFs here — copied, " +
-                                "paste where supported",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        showRichContentFallback("Copied GIF — paste manually")
                     }
                 }
             } catch (e: Exception) {
