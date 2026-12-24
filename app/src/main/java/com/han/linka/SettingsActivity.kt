@@ -115,9 +115,17 @@ class SettingsActivity : Activity() {
     // the file picker returns, then cleared.
     private var pendingExportPassword: String? = null
 
+    /** Keeps the one-time backup password in memory across picker rotation. */
+    private data class BackupExportRetainedState(val password: String?)
+
+    override fun onRetainCustomNonConfigurationInstance(): Any =
+        BackupExportRetainedState(pendingExportPassword)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        pendingExportPassword =
+            (lastCustomNonConfigurationInstance as? BackupExportRetainedState)?.password
         // Remove the old SMaLL-100 model directory as part of the NLLB-only migration.
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
         currentPage = intent.getStringExtra("settings_page")
@@ -192,7 +200,10 @@ class SettingsActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) return
+        if (resultCode != RESULT_OK || uri == null) {
+            if (requestCode == REQ_EXPORT) pendingExportPassword = null
+            return
+        }
         when (requestCode) {
             REQ_EXPORT -> {
                 val password = pendingExportPassword
@@ -209,7 +220,7 @@ class SettingsActivity : Activity() {
                             else "Backup exported (API keys encrypted)")
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { toast("Export failed: ${e.message}") }
+                        runOnUiThread { toast("Backup export failed — check available storage and try again.") }
                     }
                 }.start()
             }
@@ -226,7 +237,7 @@ class SettingsActivity : Activity() {
                         runOnUiThread { toast(summary); buildUi() }
                     }
                 } catch (e: Exception) {
-                    runOnUiThread { toast("Import failed: ${e.message}") }
+                    runOnUiThread { toast("Invalid backup file — choose a Linka JSON export.") }
                 }
             }.start()
             REQ_STICKER -> Thread {
@@ -234,7 +245,7 @@ class SettingsActivity : Activity() {
                     StickerStore.createFromUri(this, uri)
                     runOnUiThread { toast("Sticker created — open the Sticker panel on the keyboard"); buildUi() }
                 } catch (e: Exception) {
-                    runOnUiThread { toast("Sticker failed: ${e.message}") }
+                    runOnUiThread { toast("Could not create sticker — choose a valid image and try again.") }
                 }
             }.start()
         }
@@ -1115,7 +1126,7 @@ class SettingsActivity : Activity() {
                 prefs.lastUpdateCheck = System.currentTimeMillis()
                 runOnUiThread {
                     updateBusy = false
-                    updateStatus = e.message ?: "Update check failed"
+                    updateStatus = "Update check failed. Try again later."
                     buildUi()
                 }
             }
@@ -1440,7 +1451,7 @@ class SettingsActivity : Activity() {
                 runOnUiThread {
                     updateBusy = false
                     updateDownloading = false
-                    updateStatus = e.message ?: "Download failed"
+                    updateStatus = "Download failed. Check your connection and storage, then retry."
                     buildUi()
                     if (updateDialog != null) {
                         dialogStatusView?.text = updateStatus
@@ -2208,7 +2219,7 @@ class SettingsActivity : Activity() {
                     val result = try {
                         VoiceModel.selfTest(this@SettingsActivity)
                     } catch (e: Throwable) {
-                        "Test failed: ${e.message ?: e.javaClass.simpleName}"
+                        "Test failed. Check microphone permission and model setup."
                     }
                     VoiceDiag.record(this@SettingsActivity, result)
                     runOnUiThread { status.text = result }
@@ -2239,14 +2250,14 @@ class SettingsActivity : Activity() {
                             }
                         } catch (e: Exception) {
                             VoiceDiag.record(this@SettingsActivity,
-                                "Model download failed: ${e.message}")
+                                "Model download failed. Check your connection and available storage.")
                             runOnUiThread {
                                 voiceDownloading = false
                                 // Do NOT rebuild UI here: that wiped the
                                 // error message before it could be read.
                                 status.visibility = android.view.View.VISIBLE
                                 status.text = "Download failed: " +
-                                    (e.message ?: "check internet and retry") +
+                                    "Check your internet connection and retry." +
                                     " — tap Download to retry"
                             }
                         }
@@ -2311,7 +2322,7 @@ class SettingsActivity : Activity() {
                             runOnUiThread {
                                 nllbDownloading = false
                                 status.text = "NLLB download failed: " +
-                                    (e.message ?: "Check your connection and retry.")
+                                    "Check your connection and retry."
                             }
                         }
                     }.start()
@@ -2339,7 +2350,7 @@ class SettingsActivity : Activity() {
                             }
                         } catch (e: Throwable) {
                             "NLLB test failed: " +
-                                (e.message ?: e.javaClass.simpleName)
+                                "Check model files and available storage, then retry."
                         }
                         runOnUiThread { status.text = result }
                     }.start()
@@ -2648,9 +2659,9 @@ class SettingsActivity : Activity() {
             addView(secondaryButton("Import backup") {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
+                    type = "application/json"
                     putExtra(Intent.EXTRA_MIME_TYPES,
-                        arrayOf("application/json", "text/plain", "*/*"))
+                        arrayOf("application/json", "text/plain"))
                 }
                 startActivityForResult(intent, REQ_IMPORT)
             }.apply { layoutParams = matchWrap(top = 8) })
@@ -2731,7 +2742,7 @@ class SettingsActivity : Activity() {
                     val summary = Backup.import(this, text, password)
                     runOnUiThread { toast(summary); buildUi() }
                 } catch (e: Exception) {
-                    runOnUiThread { toast("Import failed: ${e.message}") }
+                    runOnUiThread { toast("Invalid backup file — choose a Linka JSON export.") }
                 }
             }.start()
         }
