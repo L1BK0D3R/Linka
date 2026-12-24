@@ -79,6 +79,18 @@ class ClipboardStore(context: Context) {
 
     fun clearUnpinned() = save(all().filter { it.pinned })
 
+    /** Expire only unpinned entries; pinned clips are always retained. */
+    fun expireUnpinned(maxAgeMs: Long) {
+        if (maxAgeMs <= 0L) return
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        val current = all()
+        val kept = current.filter { it.pinned || it.time >= cutoff }
+        if (kept.size != current.size) save(kept)
+    }
+
+    /** Restore a just-cleared clipboard snapshot for the one-tap Undo. */
+    fun restore(entries: List<ClipEntry>) = save(entries.take(MAX_ENTRIES))
+
     fun clearAll() = save(emptyList())
 
     // --- Deleted-current-clip suppression ---------------------------------
