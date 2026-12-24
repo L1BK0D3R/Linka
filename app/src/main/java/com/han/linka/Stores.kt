@@ -261,6 +261,45 @@ class EmojiRecents(context: Context) {
     }
 }
 
+/** Recently inserted GIFs, newest first; saved locally so the tab works offline. */
+class GifRecents(context: Context) {
+    private val sp = context.getSharedPreferences("linka_gif_recents", Context.MODE_PRIVATE)
+
+    fun all(): List<GifClient.GifItem> {
+        val raw = sp.getString("recent", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        return (0 until arr.length()).mapNotNull { index ->
+            val o = arr.optJSONObject(index) ?: return@mapNotNull null
+            val id = o.optString("id")
+            val title = o.optString("title")
+            val preview = o.optString("preview")
+            val full = o.optString("full")
+            val page = o.optString("page")
+            if (id.isBlank() || preview.isBlank() || full.isBlank()) return@mapNotNull null
+            val alt = o.optJSONArray("alt")?.let { values ->
+                (0 until values.length()).mapNotNull { values.optString(it).ifBlank { null } }
+            }.orEmpty()
+            GifClient.GifItem(id, title, preview, full, alt, page)
+        }
+    }
+
+    fun add(item: GifClient.GifItem) {
+        val next = (listOf(item) + all().filterNot { it.id == item.id }).take(30)
+        val arr = JSONArray()
+        next.forEach { gif ->
+            arr.put(JSONObject().apply {
+                put("id", gif.id)
+                put("title", gif.title)
+                put("preview", gif.previewUrl)
+                put("full", gif.fullUrl)
+                put("alt", JSONArray().apply { gif.altUrls.forEach { put(it) } })
+                put("page", gif.pageUrl)
+            })
+        }
+        sp.edit().putString("recent", arr.toString()).apply()
+    }
+}
+
 /**
  * Text shortcuts: type the trigger + Space to expand. Case-sensitive
  * (Samsung-style, via GboardSamsung): "Omw" and "omw" can differ;
