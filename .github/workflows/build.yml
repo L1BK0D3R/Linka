@@ -10,6 +10,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'LICENSE.*'
+      - '.github/workflows/build.yml'
   pull_request:
     paths-ignore:
       - 'README.md'
@@ -18,6 +19,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'LICENSE.*'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
