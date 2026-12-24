@@ -1998,6 +1998,26 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(toolbarStripHeightDp())
             )
         }
+        val providerLabel = when {
+            language == "my" && prefs.geminiApiKey.isBlank() ->
+                "ON-DEVICE · MYANMAR"
+            prefs.geminiApiKey.isNotBlank() ->
+                "CLOUD · GOOGLE GEMINI"
+            else -> "SYSTEM SPEECH SERVICE"
+        }
+        val providerBadge = TextView(this).apply {
+            text = providerLabel
+            textSize = 9f
+            letterSpacing = 0.04f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.onAccentContainer)
+            background = rounded(palette.accentContainer, 8)
+            setPadding(dp(7), dp(3), dp(7), dp(3))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply { setMargins(dp(10), dp(2), 0, 0) }
+        }
         val wave = VoiceWaveView(this).apply {
             barColor = palette.accent
             level = voiceLevel
@@ -2032,6 +2052,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         voiceTranscript = transcript
         frame.addView(transcript)
+        frame.addView(providerBadge)
         val stop = IconView(
             this, Icon.STOP, palette.onAccentContainer, 20f
         ).apply {
@@ -7177,22 +7198,20 @@ class LinkaKeyboardService : InputMethodService() {
         body.addView(TextView(this).apply {
             text = when {
                 onlineMode && prefs.geminiApiKey.isBlank() ->
-                    "Add a Gemini API key in Settings to translate online."
+                    "CLOUD · Google Gemini. Add your API key to enable online translation."
                 onlineMode ->
-                    "Online · text is sent to Google Gemini; Internet required."
+                    "CLOUD · Text is sent to Google Gemini when you translate. Internet required."
                 !modelReady ->
-                    "Download NLLB-200 (about 658 MB) in Settings to unlock offline languages."
+                    "OFFLINE · Translation stays on this device. Download NLLB-200 (about 658 MB) in Settings."
                 prefs.translateSource == TranslateLanguage.AUTO_CODE ->
-                    "Auto detects Burmese; other text defaults to English. Select a source for other languages."
+                    "OFFLINE · NLLB-200 runs on this device. Auto detects Burmese; other text defaults to English."
                 else ->
-                    "NLLB-200 ready · offline on this device."
+                    "OFFLINE · NLLB-200 ready. Text stays on this device."
             }
             textSize = 10.5f
             setTextColor(palette.mutedText)
             setPadding(dp(5), 0, dp(5), dp(3))
-            if (!onlineMode && !modelReady) {
-                setOnClickListener { openTranslateSettings() }
-            }
+            if (!onlineMode && !modelReady) setOnClickListener { openTranslateSettings() }
         })
 
         body.addView(buildTranslateLangBar())
@@ -7326,6 +7345,11 @@ class LinkaKeyboardService : InputMethodService() {
                 textSize = 11.5f
                 setTextColor(palette.mutedText)
                 setPadding(dp(4), dp(2), dp(4), dp(5))
+            })
+        }
+        if (onlineMode && prefs.geminiApiKey.isBlank()) {
+            body.addView(smallButton("Set up Gemini key") {
+                openSettings("AI (Gemini)")
             })
         }
 
@@ -8260,7 +8284,7 @@ class LinkaKeyboardService : InputMethodService() {
         heading.addView(TextView(this).apply {
             text = if (prefs.geminiApiKey.isBlank())
                 "Emoji works offline · Gemini setup needed"
-            else "Rewrite · Translate · Improve"
+            else "CLOUD · Google Gemini · text sent when an AI action runs"
             textSize = 10.5f
             setTextColor(aiMuted)
         })
