@@ -2137,7 +2137,7 @@ class LinkaKeyboardService : InputMethodService() {
                     keyBackground(palette.specialKeyBackground, toolbarRadius())
                 else null
             layoutParams = LinearLayout.LayoutParams(
-                dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 20)).apply {
+                dp(toolbarButtonDp), dp(maxOf(48, prefs.toolbarIconSizeDp + 20))).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))
             }
             attachPressEffect(this)
@@ -2321,7 +2321,7 @@ class LinkaKeyboardService : InputMethodService() {
                 else -> null
             }
             layoutParams = LinearLayout.LayoutParams(
-                dp(toolbarButtonDp), dp(prefs.toolbarIconSizeDp + 20)).apply {
+                dp(toolbarButtonDp), dp(maxOf(48, prefs.toolbarIconSizeDp + 20))).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))
             }
             isClickable = true
@@ -2664,6 +2664,7 @@ class LinkaKeyboardService : InputMethodService() {
         val isSpecial = key.type != KeyType.CHAR
         val label = when {
             key.type == KeyType.SPACE -> when {
+                pc && incognito() -> "PC · Private"
                 pc -> "PC"
                 incognito() -> "Incognito"
                 language == "my" -> "မြန်မာ"
