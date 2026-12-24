@@ -7039,8 +7039,8 @@ class LinkaKeyboardService : InputMethodService() {
             }
         })
         if (prefs.duckEmailToken.isBlank()) {
-            buttons.addView(iconActionButton(Icon.GEAR, "Open Settings") {
-                openSettings()
+            buttons.addView(iconActionButton(Icon.GEAR, "Set up Duck email") {
+                openSettings("Duck email")
             })
         }
         body.addView(buttons)
@@ -8534,7 +8534,7 @@ class LinkaKeyboardService : InputMethodService() {
                 background = rounded(aiAccentSurface, 10)
                 setPadding(dp(9), dp(7), dp(9), dp(7))
                 attachPressEffect(this)
-                setOnClickListener { feedback(); openSettings() }
+                setOnClickListener { feedback(); openSettings("AI (Gemini)") }
             })
         }
         content.addView(statusCard)
