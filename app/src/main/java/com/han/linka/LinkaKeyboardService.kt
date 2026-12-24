@@ -4596,19 +4596,25 @@ class LinkaKeyboardService : InputMethodService() {
         // exactly like text typing — the typed token itself in the
         // verbatim centre slot, tools hidden (v1.90).
         val verbatim = TypingTokenLogic.verbatimToken(beforeText)
-        // Before typing (no token started): no suggestion text at
-        // all — strip stays empty, tools only (v1.62). No
-        // recent-words or next-word predictions in the strip;
-        // contextual chips above (Paste / calculator / undo fix)
-        // still show. Suggestions appear once typing starts.
-        if (prefix.isEmpty() && verbatim == null) return
-        // Script of the typed token (not the active layout) picks
-        // the dictionary. Mixed/other-script tokens get the safe
-        // verbatim slot: no partial replacement, no autocorrect,
-        // and tapping it replaces the whole prefix (insertSuggestion
-        // deletes currentWord().length), so text never duplicates.
-        val detection = LanguageDetection.detect(prefix)
+        val afterSpace = prefix.isEmpty() &&
+            beforeText.lastOrNull()?.isWhitespace() == true
+        val previousWord = if (afterSpace)
+            SmartSuggestionLogic.previousWord(beforeText, prefix) else null
+        val lastNonSpace = beforeText.trimEnd().lastOrNull()
+        // Keep the strip quiet after sentence-ending punctuation, even
+        // when the user has already typed the following space.
+        val sentenceEnded = lastNonSpace == '.' || lastNonSpace == '။'
+        if (prefix.isEmpty() && verbatim == null) {
+            if (!afterSpace || sentenceEnded || !prefs.nextWordPrediction ||
+                previousWord == null) return
+        }
+        // Script of the active word (or the preceding word after a
+        // space) picks the dictionary and contextual predictions.
+        val detection = LanguageDetection.detect(previousWord ?: prefix)
         val suggestions = when {
+            afterSpace && previousWord != null ->
+                bigrams.nextFor(previousWord) +
+                    Dictionary.nextWord(previousWord, emptyList())
             verbatim != null -> listOf(verbatim)
             detection.script == LanguageDetection.Script.MYANMAR ->
                 Dictionary.suggestMyanmar(prefix, recentWords.all())
@@ -4618,9 +4624,12 @@ class LinkaKeyboardService : InputMethodService() {
         }
         // Smart ranking: context-predicted completions (learned
         // bigrams + bundled next-word table for the previous word),
-        // then personal learned words, then dictionary order. Only for
-        // pure-script tokens; verbatim/mixed stays untouched.
-        val ranked = if (verbatim == null &&
+        // then personal learned words, then dictionary order. At an
+        // empty prefix after a space, show the contextual candidates
+        // directly; punctuation and sentence endings stay suppressed.
+        val ranked = if (afterSpace) {
+            suggestions.distinct().take(6)
+        } else if (verbatim == null &&
             (detection.script == LanguageDetection.Script.LATIN ||
                 detection.script == LanguageDetection.Script.MYANMAR)) {
             val contextNext = if (prefs.nextWordPrediction) {
