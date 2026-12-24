@@ -196,15 +196,24 @@ only inside a password-encrypted section, popup with Skip).
 
 ### Updates
 
-GitHub Actions builds every push and publishes **Linka.apk** as a
-Release asset (tag `v1.1.<run>`; the app shows e.g.
-"Version 1.66 (build N)"). In-app: **entering the app automatically
-checks for updates** and shows a polished dialog (version pill,
-release notes, Later/Download); the download button itself becomes
-the progress button (fill + %). Downloads verify package, version
-and signing certificate before opening the system installer. The
-repo is public, so updates need no account or token; automatic
-checks run at most once every 6 hours, manual check anytime.
+GitHub Actions publishes **Linka.apk** as a Release asset
+(tag `v1.1.<run>`) when an app/build-related change is pushed to
+`main` or `master`. Documentation-only changes do not create a new
+APK release: changes limited to `README.md`, other Markdown files,
+`docs/**`, `LICENSE` / `LICENSE.*`, or this APK workflow file are
+ignored by the APK build trigger. If a commit includes both an
+ignored documentation file and an app/build-related file, the APK
+build still runs. Pull requests use the same path filters; a manual
+build remains available through **Actions → Build Linka APKs →
+Run workflow**.
+
+In-app: **entering the app automatically checks for updates** and
+shows a polished dialog (version pill, release notes, Later/Download);
+the download button itself becomes the progress button (fill + %).
+Downloads verify package, version and signing certificate before
+opening the system installer. The repo is public, so updates need no
+account or token; automatic checks run at most once every 6 hours,
+manual check anytime.
 
 ## Privacy
 
@@ -219,11 +228,16 @@ SharedPreferences (not encrypted) — use restricted credentials.
 
 ### GitHub Actions (recommended)
 
-`.github/workflows/build.yml` runs on every push to `main`:
-JDK 17 + Android SDK 34 + Gradle 8.7 → `assembleDebug` → uploads the
-artifact and publishes **Linka.apk** to Releases. Download it from
-the Releases page and install — no unzip, and updates install over
-the old version (see Signing).
+`.github/workflows/build.yml` runs for app/build-related pushes
+to `main` / `master` and pull requests, using path filters to skip
+documentation-only changes (`README.md`, Markdown files, `docs/**`,
+`LICENSE*`, and edits to this workflow). It uses JDK 17 + Android
+SDK/NDK + Gradle 8.7, builds debug and release APKs, verifies their
+signing certificates, uploads the release artifact, and publishes
+**Linka.apk** to GitHub Releases for non-PR builds. Use
+**Actions → Build Linka APKs → Run workflow** to start a manual build.
+Download the APK from the Releases page and install — no unzip, and
+updates install over the old version (see Signing).
 
 > If the push is made by the Muse GitHub App it may lack the
 > `workflows` permission; add/edit `.github/workflows/build.yml` in
