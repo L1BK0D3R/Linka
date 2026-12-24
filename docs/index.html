@@ -239,8 +239,10 @@ details[open]{border-color:rgba(157,143,255,.45)}
 
 /* --- more animations v2 (2026-12-24) --- */
 #letter-field{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
-#letter-field span{position:absolute;bottom:-8vh;color:rgba(154,140,255,.13);font-weight:700;line-height:1;animation:letter-rise linear infinite;will-change:transform,opacity}
-@keyframes letter-rise{0%{transform:translate3d(0,0,0) rotate(0deg);opacity:0}8%{opacity:1}88%{opacity:1}100%{transform:translate3d(var(--drift,30px),-118vh,0) rotate(var(--spin,40deg));opacity:0}}
+#letter-field span{position:absolute;bottom:-8vh;color:rgba(176,164,255,.38);font-weight:800;line-height:1;text-shadow:0 0 14px rgba(154,140,255,.65),0 0 38px rgba(111,211,255,.35);animation:letter-rise linear infinite;will-change:transform,opacity}
+#letter-field span:nth-child(3n){color:rgba(111,211,255,.34)}
+#letter-field span:nth-child(4n){color:rgba(196,181,253,.46)}
+@keyframes letter-rise{0%{transform:translate3d(0,0,0) rotate(0deg);opacity:0}8%{opacity:var(--o,1)}88%{opacity:var(--o,1)}100%{transform:translate3d(var(--drift,30px),-118vh,0) rotate(var(--spin,40deg));opacity:0}}
 .wrap{position:relative;z-index:1}
 #cursor-glow{position:fixed;z-index:2;width:340px;height:340px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(129,111,255,.14),rgba(80,180,255,.05) 45%,transparent 68%);transform:translate(-50%,-50%);left:-400px;top:-400px;mix-blend-mode:screen}
 .sparkle{position:fixed;z-index:3;pointer-events:none;color:#b7aaff;font-size:11px;animation:sparkle-pop .75s ease-out forwards;text-shadow:0 0 8px rgba(154,140,255,.9)}
@@ -584,12 +586,13 @@ applyLanguage(lang);
  /* floating Myanmar letters */
  const field=document.createElement("div");field.id="letter-field";field.setAttribute("aria-hidden","true");
  const letters="ကခဂဃငစဆဇဈဉတထဒဓနပဖဗဘမယရလဝသဟဠအ";
- const n=innerWidth<640?5:10;
+ const n=innerWidth<640?8:14;
  for(let i=0;i<n;i++){
   const sp=document.createElement("span");
   sp.textContent=letters[Math.floor(Math.random()*letters.length)];
-  sp.style.left=(Math.random()*98)+"vw";
-  sp.style.fontSize=(18+Math.random()*42)+"px";
+  sp.style.left=(Math.random()*96)+"vw";
+  sp.style.fontSize=(26+Math.random()*52)+"px";
+  sp.style.setProperty("--o",(.65+Math.random()*.35).toFixed(2));
   sp.style.animationDuration=(16+Math.random()*20)+"s";
   sp.style.animationDelay=(-Math.random()*30)+"s";
   sp.style.setProperty("--drift",((Math.random()-.5)*160)+"px");
