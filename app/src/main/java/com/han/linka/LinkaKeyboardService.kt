@@ -246,6 +246,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var translateResult: String? = null
     private var translateStatus = ""
     private var translateBusy = false
+    private var translateRequestGeneration = 0
+    private var translateThread: Thread? = null
     // Language picker sheet: null = closed, 0 = source, 1 = target.
     private var langPickerSide: Int? = null
     private var langQuery = ""
@@ -303,6 +305,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private var aiStatus = ""
     private var aiBusy = false
+    private var aiRequestGeneration = 0
+    private var aiRequestThread: Thread? = null
     private var aiResult: String? = null
     private var aiEmojis: List<String> = emptyList()
     private var aiReplySuggestions: List<String> = emptyList()
@@ -7368,6 +7372,16 @@ class LinkaKeyboardService : InputMethodService() {
         }
         body.addView(translateButton)
 
+        if (translateBusy) {
+            body.addView(smallButton("Cancel translation") {
+                translateRequestGeneration++
+                translateThread?.interrupt()
+                translateThread = null
+                translateBusy = false
+                translateStatus = "Translation cancelled."
+                showPanel(Panel.TRANSLATE)
+            })
+        }
         if (translateStatus.isNotEmpty()) {
             body.addView(TextView(this).apply {
                 text = translateStatus
@@ -7890,7 +7904,8 @@ class LinkaKeyboardService : InputMethodService() {
         val apiKey = prefs.geminiApiKey
         val model = prefs.geminiModel
         val prompt = if (onlineMode) AiClient.translatePrompt(text, source, target) else ""
-        Thread {
+        val requestId = ++translateRequestGeneration
+        val worker = Thread {
             val result = try {
                 if (onlineMode) {
                     when (val response = AiClient.generate(apiKey, model, prompt)) {
@@ -7906,6 +7921,8 @@ class LinkaKeyboardService : InputMethodService() {
                 "ERROR:" + (e.message ?: e.javaClass.simpleName)
             }
             handler.post {
+                if (requestId != translateRequestGeneration) return@post
+                translateThread = null
                 translateBusy = false
                 if (result.startsWith("ERROR:")) {
                     translateResult = null
@@ -7923,7 +7940,9 @@ class LinkaKeyboardService : InputMethodService() {
                     showPanel(Panel.TRANSLATE)
                 }
             }
-        }.start()
+        }
+        translateThread = worker
+        worker.start()
     }
 
     // -------------------------------------------------------------------- GIF
@@ -8561,6 +8580,25 @@ class LinkaKeyboardService : InputMethodService() {
                 setOnClickListener { feedback(); openSettings("AI (Gemini)") }
             })
         }
+        if (aiBusy) {
+            statusCard.addView(TextView(this).apply {
+                text = "CANCEL"
+                textSize = 10f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(aiAccent)
+                background = rounded(aiAccentSurface, 10)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                isClickable = true
+                setOnClickListener {
+                    aiRequestGeneration++
+                    aiRequestThread?.interrupt()
+                    aiRequestThread = null
+                    aiBusy = false
+                    aiStatus = "Request cancelled."
+                    showPanel(Panel.AI)
+                }
+            })
+        }
         content.addView(statusCard)
 
         if (aiEmojis.isNotEmpty()) {
@@ -8727,9 +8765,12 @@ class LinkaKeyboardService : InputMethodService() {
         val apiKey = prefs.geminiApiKey
         val model = prefs.geminiModel
         val prompt = AiClient.promptFor(action, aiSourceText, prefs.aiTone)
-        Thread {
+        val requestId = ++aiRequestGeneration
+        val worker = Thread {
             val result = AiClient.generate(apiKey, model, prompt)
             handler.post {
+                if (requestId != aiRequestGeneration) return@post
+                aiRequestThread = null
                 aiBusy = false
                 when (result) {
                     is AiClient.Result.Ok -> {
@@ -8771,7 +8812,9 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 if (panel == Panel.AI) showPanel(Panel.AI)
             }
-        }.start()
+        }
+        aiRequestThread = worker
+        worker.start()
     }
 
     private fun replaceWithAiResult(result: String) {
