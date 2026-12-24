@@ -37,6 +37,37 @@ Linka is an all-in-one Android keyboard built for people who switch between Myan
 
 Linka uses the Android Input Method Framework. The keyboard interface is built with classic Android Views; Jetpack Compose is not used.
 
+## မြန်မာလို အကျဉ်းချုပ်
+
+**Linka (လင်္ကာ)** က Android အတွက် မြန်မာ Unicode၊ English နဲ့ PC layout သုံးမျိုးကို keyboard တစ်ခုတည်းမှာ အသုံးပြုနိုင်တဲ့ keyboard app ဖြစ်ပါတယ်။ Kotlin နဲ့ Classic Android Views ကို အသုံးပြုထားပြီး Jetpack Compose မသုံးထားပါဘူး။
+
+### အဓိက လုပ်ဆောင်ချက်များ
+
+- **Keyboard layouts** — English QWERTY၊ မြန်မာ Unicode၊ PC keyboard၊ သီးသန့် Symbols နဲ့ Number Pad ပါဝင်ပါတယ်။
+- **စာရိုက်အကူအညီ** — မြန်မာ/English suggestions၊ autocorrect၊ learned words၊ shortcuts၊ auto-capitalization နဲ့ clipboard tools ပါဝင်ပါတယ်။
+- **Toolbar နဲ့ Floating mode** — အသုံးများတဲ့ tools တွေကို pin လုပ်ပြီး အစီအစဉ်ပြောင်းနိုင်သလို keyboard ကို floating အနေနဲ့ ရွှေ့/အရွယ်ပြောင်းနိုင်ပါတယ်။
+- **Emoji / GIF / Stickers** — Emoji ရှာဖွေခြင်း၊ GIPHY GIF ရှာဖွေခြင်းနဲ့ ဓာတ်ပုံမှ sticker ပြုလုပ်ခြင်းတို့ ပါဝင်ပါတယ်။
+- **Voice typing** — မြန်မာ voice typing က model ကို download လုပ်ပြီးနောက် ဖုန်းထဲမှာပဲ offline အလုပ်လုပ်ပါတယ်။ English voice transcription က Gemini ကို အသုံးပြုတဲ့အခါ အသံကို Google ထံ ပေးပို့ပါတယ်။
+- **ဘာသာပြန်ခြင်း** — Offline mode က NLLB-200 model ကို ဖုန်းထဲမှာ run လုပ်ပြီး Online mode က Gemini ကို သီးခြားအသုံးပြုပါတယ်။ Mode နှစ်ခုဟာ တစ်ခုနဲ့တစ်ခု အလိုအလျောက် အစားထိုးမလုပ်ပါဘူး။
+- **AI assistance** — Gemini API key ကို ကိုယ်တိုင်ထည့်သွင်းပြီး စာပြင်ခြင်း၊ အတိုချုံးခြင်း၊ ဘာသာပြန်ခြင်း၊ Prompt ပြင်ဆင်ခြင်းနဲ့ reply အကြံပြုချက်များ အသုံးပြုနိုင်ပါတယ်။
+- **Password autofill** — Android ရဲ့ autofill service က ပေးတဲ့ credential suggestions တွေကို keyboard ပေါ်မှာ ပြသပေးပါတယ်။ Linka က password manager vault ကို တိုက်ရိုက်မဖတ်ပါဘူး။
+
+### Privacy အကြောင်း
+
+ပုံမှန်စာရိုက်ခြင်း၊ clipboard history၊ learned words နဲ့ settings တွေကို ဖုန်းထဲမှာပဲ သိမ်းဆည်းပါတယ်။ မြန်မာ offline voice နဲ့ NLLB offline translation တို့ဟာ model download ပြီးနောက် စက်ပေါ်မှာပဲ အလုပ်လုပ်ပါတယ်။ Gemini AI/Online Translate/English voice ကို သုံးတဲ့အခါ သင်ရွေးချယ်ပေးပို့တဲ့ စာသား သို့မဟုတ် အသံကို Google ထံ ပေးပို့ပါတယ်။ GIF ရှာဖွေမှုအတွက် GIPHY ကို request ပို့ပါတယ်။
+
+### Install လုပ်နည်း
+
+1. [နောက်ဆုံးထွက် Linka APK ကို ဒီမှာ Download လုပ်ပါ](https://github.com/L1BK0D3R/Linka/releases/latest/download/Linka.apk)။
+2. Android က ခွင့်ပြုချက်တောင်းလာပါက browser သို့မဟုတ် file manager မှ APK install လုပ်ခွင့်ပေးပါ။
+3. Linka ကိုဖွင့်ပြီး System Settings ထဲမှာ keyboard ကို Enable လုပ်ပါ။
+4. Default keyboard အဖြစ် Linka ကို ရွေးပါ။
+5. Voice၊ Offline Translation နဲ့ Photos permission တို့ကို သက်ဆိုင်ရာ feature သုံးချင်မှသာ ဖွင့်ပါ။
+
+**မှတ်ချက်:** Offline Myanmar voice model က ခန့်မှန်း 18 MB၊ Offline Translation NLLB-200 model က ခန့်မှန်း 658 MB ရှိပါတယ်။ Model များကို မသုံးလိုပါက download လုပ်ရန် မလိုပါ။
+
+---
+
 ## Features
 
 ### 1. Three keyboard layouts
