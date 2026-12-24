@@ -6929,8 +6929,11 @@ class LinkaKeyboardService : InputMethodService() {
             duckStatus = "Add your DuckDuckGo Email token in " +
                 "Settings -> Duck email first."
             showPanel(Panel.DUCK)
-        } else if (duckAddress.isEmpty() && !duckBusy) {
-            generateDuckAddress()
+        } else {
+            // Opening the panel must never create an address automatically.
+            // Generation is only started by the user's explicit Generate action.
+            duckStatus = if (duckAddress.isEmpty()) "Tap Generate to create an address."
+                else ""
             showPanel(Panel.DUCK)
         }
     }
