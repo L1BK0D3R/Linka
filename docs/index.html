@@ -619,7 +619,10 @@ applyLanguage(lang);
   },{passive:true});
 
  }
- /* section title letter stagger (re-split on language change) */
+ /* section title stagger (re-split on language change).
+    Myanmar must never be split per character/grapheme: combining signs
+    (ာ း င် ္ဂ medials) break shaping in separate inline-block spans.
+    Myanmar words stay whole; only non-Myanmar words split into letters. */
  function splitTitles(){
   document.querySelectorAll(".section-head h2,.difference h2").forEach(h=>{
    if(h.dataset.splitting||h.querySelector(".ltr"))return;
@@ -628,9 +631,16 @@ applyLanguage(lang);
     [...node.childNodes].forEach(child=>{
      if(child.nodeType===3){
       const frag=document.createDocumentFragment();
-      [...child.textContent].forEach(ch=>{
-       if(ch===" "){frag.appendChild(document.createTextNode(" "))}
-       else{const sp=document.createElement("span");sp.className="ltr";sp.textContent=ch;frag.appendChild(sp)}
+      child.textContent.split(/(\s+)/).forEach(tok=>{
+       if(!tok)return;
+       if(/^\s+$/.test(tok)){frag.appendChild(document.createTextNode(tok))}
+       else if(/[\u1000-\u109F]/.test(tok)){
+        const sp=document.createElement("span");sp.className="ltr";sp.textContent=tok;frag.appendChild(sp);
+       }else{
+        [...tok].forEach(ch=>{
+         const sp=document.createElement("span");sp.className="ltr";sp.textContent=ch;frag.appendChild(sp);
+        });
+       }
       });
       child.replaceWith(frag);
      }else if(child.nodeType===1&&child.tagName!=="BR"&&!child.classList.contains("ltr"))walk(child);
