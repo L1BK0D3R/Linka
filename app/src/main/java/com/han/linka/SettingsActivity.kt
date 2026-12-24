@@ -54,6 +54,7 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     // In-app update state (kept across buildUi() rebuilds on resume).
     private var nllbDownloading = false
+    private var nllbDownloadThread: Thread? = null
     private var updateStatus: String? = null
     private var updateRelease: Updater.Release? = null
     private var updateBusy = false
@@ -2299,8 +2300,18 @@ class SettingsActivity : Activity() {
                                     " — tap Download to retry"
                             }
                         }
-                    }.start()
+                    }
+                    nllbDownloadThread = worker
+                    worker.start()
                 }.apply { layoutParams = matchWrap(top = 10) })
+                val cancelDownload = secondaryButton("Cancel download") {
+                    nllbDownloadThread?.interrupt()
+                    status.text = "Cancelling NLLB download…"
+                }.apply {
+                    visibility = android.view.View.GONE
+                    layoutParams = matchWrap(top = 8)
+                }
+                addView(cancelDownload)
             } else {
                 addView(secondaryButton("Delete voice model") {
                     VoiceModel.delete(this@SettingsActivity)
@@ -2343,7 +2354,8 @@ class SettingsActivity : Activity() {
                     if (nllbDownloading) return@primaryButton
                     nllbDownloading = true
                     status.text = "Preparing NLLB download…"
-                    Thread {
+                    cancelDownload.visibility = android.view.View.VISIBLE
+                    val worker = Thread {
                         try {
                             NllbModelManager.download(this@SettingsActivity) { file, pct ->
                                 runOnUiThread {
@@ -2353,14 +2365,20 @@ class SettingsActivity : Activity() {
                             }
                             runOnUiThread {
                                 nllbDownloading = false
+                                nllbDownloadThread = null
+                                cancelDownload.visibility = android.view.View.GONE
                                 toast("NLLB-200 is ready for offline translation")
                                 buildUi()
                             }
                         } catch (e: Exception) {
                             runOnUiThread {
                                 nllbDownloading = false
-                                status.text = "NLLB download failed: " +
-                                    "Check your connection and retry."
+                                nllbDownloadThread = null
+                                cancelDownload.visibility = android.view.View.GONE
+                                status.text = if (e is InterruptedException ||
+                                    e.message?.contains("cancelled", true) == true)
+                                    "NLLB download cancelled."
+                                else "NLLB download failed. Check your connection and retry."
                             }
                         }
                     }.start()
