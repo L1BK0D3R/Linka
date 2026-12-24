@@ -113,7 +113,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: linka-debug-apk
+          name: linka-release-apk
           path: |
             Linka.apk
             update.json
