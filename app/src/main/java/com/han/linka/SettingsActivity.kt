@@ -2311,7 +2311,7 @@ class SettingsActivity : Activity() {
                     visibility = android.view.View.GONE
                     layoutParams = matchWrap(top = 8)
                 }
-                addView(cancelDownload)
+                cancelDownload?.let { addView(it) }
             } else {
                 addView(secondaryButton("Delete voice model") {
                     VoiceModel.delete(this@SettingsActivity)
