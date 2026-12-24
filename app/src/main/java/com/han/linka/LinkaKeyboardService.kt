@@ -2281,6 +2281,11 @@ class LinkaKeyboardService : InputMethodService() {
             prefs.toolbarIconSizeDp.toFloat()
         ).apply {
             contentDescription = desc
+            // Icon-only toolbar actions expose their names on long press.
+            setOnLongClickListener {
+                Toast.makeText(this@LinkaKeyboardService, desc, Toast.LENGTH_SHORT).show()
+                true
+            }
             background = when {
                 active && solidActive -> rounded(palette.accent, toolbarRadius())
                 active -> rounded(palette.accentContainer, toolbarRadius())
@@ -2633,6 +2638,7 @@ class LinkaKeyboardService : InputMethodService() {
         val label = when {
             key.type == KeyType.SPACE -> when {
                 pc -> "PC"
+                incognito() -> "Incognito"
                 language == "my" -> "မြန်မာ"
                 else -> "English"
             }
@@ -2648,6 +2654,7 @@ class LinkaKeyboardService : InputMethodService() {
             else -> 0
         }
         val baseColor = when {
+            key.type == KeyType.SPACE && (pc || incognito()) -> palette.accentContainer
             key.type == KeyType.ENTER && !pc -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.accent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.accentContainer
@@ -2658,6 +2665,7 @@ class LinkaKeyboardService : InputMethodService() {
             else -> palette.keyBackground
         }
         val fgColor = when {
+            key.type == KeyType.SPACE && (pc || incognito()) -> palette.onAccentContainer
             key.type == KeyType.ENTER && !pc -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.CAPS -> palette.onAccent
             key.type == KeyType.SHIFT && shift == Shift.ONCE -> palette.onAccentContainer
