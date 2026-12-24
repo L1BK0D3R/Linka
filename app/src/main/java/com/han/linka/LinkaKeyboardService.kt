@@ -5808,7 +5808,7 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             ).apply { setMargins(dp(8), dp(2), dp(8), dp(6)) }
-            addView(editor, ScrollView.LayoutParams(
+            addView(editor, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT))
         })
