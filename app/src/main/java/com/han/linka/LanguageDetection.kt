@@ -1,7 +1,7 @@
 package com.han.linka
 
 /**
- * Pure script detection for the token being typed (Han: Smart
+ * Pure script detection for the token being typed ( Smart
  * Language Detection). Decides which dictionary / autocorrect path
  * a token may use — it NEVER switches the active keyboard layout;
  * globe / space-flick / PC selection stay entirely the user's.

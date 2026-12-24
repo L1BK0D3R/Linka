@@ -6,8 +6,8 @@ package com.han.linka
  * clipboard clips (tests/PastePhotoLogicTest.kt). No Android types:
  * the service feeds in mime types / URI strings / timestamps.
  *
- * Why this exists (v1.85): the chip never appeared on Han's phone
- * through v1.82–v1.84. The old inline logic had several gates that
+ * Why this exists: earlier versions could suppress the chip because
+ * several independent conditions were evaluated incorrectly. The old inline logic had several gates that
  * could each silently kill it forever:
  *  - a deleted/cleared photo entry suppressed that URI in
  *    SharedPreferences with no expiry — re-copying the same photo
@@ -180,7 +180,7 @@ object PastePhotoLogic {
         if (clipTimestampMs > mediaDateMs) return false
         // Unknown-age text on the clipboard must NOT block a fresh
         // screenshot (v1.86): many OEMs report clip timestamp 0, and
-        // the text may be days old — this silently killed Han's
+        // the text may be days old — this silently killed the user's
         // screenshot chip while copied-photo paste worked.
         return shouldArm(mediaUri, consumedUri, consumedAtMs, mediaDateMs)
     }
@@ -190,7 +190,7 @@ object PastePhotoLogic {
     //
     // v1.85 queried only the single newest row by DATE_ADDED and
     // silently gave up on any mismatch, so the screenshot chip
-    // never appeared for Han while copied-photo paste worked.
+    // never appeared for the user while copied-photo paste worked.
     // Failure shapes covered here, all simulated in tests:
     //  - newest row is a still-pending screenshot (IS_PENDING) or
     //    trashed: skip it, consider the next rows;
@@ -275,7 +275,7 @@ object PastePhotoLogic {
     // ---------------------------------------------------------------
     // Clipboard delete of the top/current entry (v1.86).
     //
-    // Han: "top clipboard item can't be deleted". Three stacked
+    // The current clipboard entry could not be deleted. Three interacting
     // causes: (1) removeEntry matched the entry timestamp exactly,
     // but captureClipboard refreshes the top entry's time on every
     // keyboard open/recheck, so Delete matched nothing; (2) a top

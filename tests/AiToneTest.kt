@@ -6,7 +6,7 @@ import java.io.File
  * Plain-JVM tests for the AI Rewrite tones (v1.96: Gen Z slang +
  * Flirty + Social post added, 23 -> 26 tones). AiClient itself needs org.json /
  * Prefs (Android), so this checks the tone table + wiring in source:
- * ids unique, labels present (text chips, Han), instructions carry
+ * ids unique, labels present for every tone, instructions carry
  * the style + guardrails, promptFor uses the selected tone, and the
  * panel renders every tone from AiClient.tones.
  * Run from the repo root:
@@ -41,7 +41,7 @@ fun main() {
     check("flirty tone present", "flirty" in ids)
     check("Gen Z slang label (text chip)", "Gen Z slang" in labels)
     check("Flirty label (text chip)", "Flirty" in labels)
-    // Han also asked Professional / Casual / Polite / Funny / Social post.
+    // The tone set also includes Professional, Casual, Polite, Funny, and Social post.
     for (id in listOf("professional", "casual", "polite", "funny",
                       "social_post"))
         check("$id tone present", id in ids)

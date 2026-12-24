@@ -1,15 +1,13 @@
 package com.han.linka
 
 /**
- * Pure decision logic for the toolbar PC-layout toggle (v1.91, Han:
- * "make pc button in toolbar to on/of pc layout"). Kept Android-free
+ * Pure decision logic for the toolbar PC-layout toggle. Kept Android-free
  * so tests/PcToggleLogicTest.kt can simulate every toggle sequence
  * on the plain JVM before pushing.
  *
- * The PC button is a normal pin-able toolbar tool (v1.95, Han:
- * "pc layout on off ခလုတ်ကို pin မထားနဲ့ always ငါလိုမှရွေ့မယ်" —
- * don't keep it always pinned, he'll move/pin it himself when he
- * needs it): it sits on the main row only if pinned in Settings,
+ * The PC button is a normal pin-able toolbar tool. It appears on the
+ * main row only when pinned in Settings, and otherwise remains in
+ * the overflow menu. The user can pin or reorder it as needed.
  * otherwise it lives in the ⋯ overflow like every other tool.
  * ON (solid accent) = the PC board is showing, OFF (plain) = the
  * normal English/မြန်မာ keyboard is showing, one tap flips between
@@ -51,7 +49,7 @@ object PcToggleLogic {
 
     /**
      * Whether the PC layout stays enabled/active after a tap lands
-     * on [nextLanguage] (v1.94, Han: "button offရင် layout activeပါ
+     * on [nextLanguage] (v1.94,  "button offရင် layout activeပါ
      * ဖယ်လိုက်" — off removes the layout's active state too).
      * ON keeps it enabled; OFF disables it entirely, so the PC
      * board also leaves the globe-key cycle and the Settings

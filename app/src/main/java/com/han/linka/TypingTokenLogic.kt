@@ -7,7 +7,7 @@ package com.han.linka
  * No Android types: the service feeds in the text before the cursor
  * plus its panel/field state.
  *
- * Why this exists (v1.90): Han — typing numbers must change the
+ * Why this exists (v1.90): Typing numbers must update the
  * toolbar exactly like typing text (tools yield, Edit + ⋯ stay,
  * suggestions own the strip). The old gate used [currentWord],
  * whose regex is letters + combining marks only, so "123",

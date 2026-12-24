@@ -154,7 +154,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("suggestion_animation", true)
         set(v) = sp.edit().putBoolean("suggestion_animation", v).apply()
     /**
-     * Toolbar customize (Han, v1.58): ordered ids of the tools shown
+     * Toolbar customize (v1.58): ordered ids of the tools shown
      * in the main toolbar row; everything else lives in ⋯ overflow.
      * Validated against the catalog so stale ids can't break the row.
      */
@@ -241,7 +241,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("ai_tone", v).apply()
 
     /** Computer (PC) layout included in the globe-key cycle EN/မြန်မာ/PC.
-     *  Default OFF on fresh install (Han, v2.12); a stored value from
+     *  Default OFF on fresh install (v2.12); a stored value from
      *  an existing install is kept. Toolbar PC button / Settings can
      *  turn it on, which stores true. */
     var pcLayoutEnabled: Boolean
@@ -412,7 +412,7 @@ class Prefs(context: Context) {
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
             "clipboard", "edit", "ai", "voice", "saved", "notepad", "translate",
             PcToggleLogic.TOOL_ID, "settings")
-        // PC is not pinned by default (v1.95): Han pins/moves it
+        // PC is not pinned by default (v1.95): the user pins/moves it
         // himself when he needs it; until then it lives in ⋯.
         val DEFAULT_TOOLBAR_TOOLS: List<String> =
             listOf("clipboard", "edit", "ai", "voice")

@@ -318,7 +318,7 @@ class ShortcutStore(context: Context) {
 }
 
 /**
- * Mini-notepad notes (Han): written inside the keyboard, kept
+ * Mini-notepad notes : written inside the keyboard, kept
  * on-device, available in every app. Rules in NotepadLogic.
  */
 class NoteStore(context: Context) {

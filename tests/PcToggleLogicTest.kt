@@ -159,8 +159,8 @@ fun main() {
     val catalogTools = service.split("ToolbarTool(").size - 1
     check("catalog has 13 tools (was 12 + pc)", catalogTools == 14)
 
-    // 10. v1.92 (Han: PC button did nothing on device): toggle
-    //     clears capture/split modes that could cover/undo it,
+    // 10. The PC toggle clears capture/split modes that could cover
+    //     or reverse the change,
     //     records a diagnostic, toasts, and click targets are
     //     explicit (overflow icon child cannot eat the tile tap).
     check("event label en->pc",
@@ -180,9 +180,8 @@ fun main() {
     check("Settings shows last PC tap",
         settings.contains("Last PC button tap"))
 
-    // 11. v1.95 (Han: "pc layout on off button
-    //     pin not always he'll move it" —
-    //     don't keep it always pinned, he'll move it himself):
+    // 11. The PC tool is not pinned by default; users can pin it
+    //     and choose its position in the toolbar:
     //     PC is a normal pin-able tool. Unpinned -> not on the
     //     row, in overflow overflow. Pinned -> chosen position kept.
     val catalog = listOf("clipboard", "edit", "ai", "voice", "saved",
@@ -199,7 +198,7 @@ fun main() {
         "pc" in PcToggleLogic.overflowToolIds(catalog,
             PcToggleLogic.mainRowToolIds(
                 listOf("clipboard", "edit", "ai", "voice"), 8)))
-    // Pinned by Han: chosen position kept, no duplicate, and
+    // A pinned tool retains its position without creating duplicates, and
     // then it is not in overflow.
     check("pinned pc keeps position",
         PcToggleLogic.mainRowToolIds(listOf("edit", "pc", "ai"), 8) ==
@@ -253,7 +252,7 @@ fun main() {
     s.tapPc()
     check("off again: normal my keyboard showing",
         s.language == "my" && !s.pcOn)
-    // v1.94 (Han: button off -> layout active removed too): off
+    // Turning the PC layout off also removes it from the active cycle:
     // disables the layout entirely (globe cycle skips PC, Settings
     // switch off), on re-enables it.
     check("off removes layout active state (enabled=false)",
@@ -287,7 +286,7 @@ fun main() {
     check("default toolbar does not pin pc",
         prefs.contains("listOf(\"clipboard\", \"edit\", \"ai\", \"voice\")") &&
             prefs.contains("DEFAULT_TOOLBAR_TOOLS"))
-    // v2.12 (Han): PC layout default OFF on fresh install; stored
+    // PC layout defaults to OFF on fresh install; stored
     // value kept for existing users; globe skips PC while off.
     check("pc_layout default false (fresh install off)",
         prefs.contains("sp.getBoolean(\"pc_layout\", false)"))

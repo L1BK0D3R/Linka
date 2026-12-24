@@ -4,7 +4,7 @@ package com.han.linka
 data class Note(val id: Long, val text: String, val updatedAt: Long)
 
 /**
- * Pure note-list rules for the mini notepad (Han): newest first,
+ * Pure note-list rules for the mini notepad : newest first,
  * editing moves a note to the top, blank notes are never stored,
  * the list is capped. Persistence lives in NoteStore (Stores.kt).
  */

@@ -1,7 +1,7 @@
 package com.han.linka
 
 /**
- * Compact sizing for the keyboard's panel lists (v1.87, Han:
+ * Compact sizing for the keyboard's panel lists (v1.87, 
  * "make more compact in keyboard panel lists").
  *
  * One place for every list/grid dimension so Clipboard, Saved,

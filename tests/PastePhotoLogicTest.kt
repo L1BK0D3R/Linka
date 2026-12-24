@@ -199,7 +199,7 @@ fun main() {
 
     // 25. Screenshot with an old text clip of unknown age on the
     //     clipboard (OEM timestamp 0): screenshot must still arm.
-    //     This blocked Han's screenshot chip in v1.85.
+    //     This blocked the screenshot chip in v1.85.
     check("screenshot arms despite unknown-age text clip",
         PastePhotoLogic.recentPhotoShouldArm(
             media, 100_000, clipTimestampMs = 0,

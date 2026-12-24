@@ -3,7 +3,7 @@ package com.han.linka
 /**
  * Plain-JVM tests for the ⋯ overflow tile grid (v1.89).
  * Simulates every pinned-tool count (0..8 pinned of 13 tools, so
- * 5..13 unpinned + 5 mode buttons = 10..18 grid items), Han's exact
+ * 5..13 unpinned + 5 mode buttons = 10..18 grid items), the reference layout's exact
  * screenshot case, narrow screens and the icon-size extremes, and
  * asserts the grid is balanced, aligned and more compact than the
  * old scattered layout (4 stretched tools/row + separate 5-mode row).
@@ -45,7 +45,7 @@ private fun newHeightDp(total: Int, screenDp: Int, iconDp: Int): Int =
 fun main() {
     val m = PanelMetrics
 
-    // 1. Han's screenshot: 6 pinned, 6 unpinned + 5 modes = 11 items
+    // 1. the screenshot: 6 pinned, 6 unpinned + 5 modes = 11 items
     //    on a ~360dp phone at the default 24dp icon size.
     check("screenshot case is 6+5 in two rows",
         rowSizes(11, 360, 24) == listOf(6, 5))

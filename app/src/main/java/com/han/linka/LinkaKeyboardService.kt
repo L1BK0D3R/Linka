@@ -22,7 +22,7 @@ import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
+import android.os.the userdler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -185,7 +185,7 @@ class LinkaKeyboardService : InputMethodService() {
     // The ONE toolbar container currently in root (v2.00). Floating
     // mode puts the drag handle at root index 0 and the toolbar at 1,
     // so refreshToolbar() must never assume index 0: removing child 0
-    // deleted the handle and stacked a second toolbar (Han bug).
+    // deleted the handle and stacked a second toolbar (the user bug).
     private var toolbarView: View? = null
     private val toolbarTag = "linka_toolbar"
     private var toolbarToolsHidden = false
@@ -237,7 +237,7 @@ class LinkaKeyboardService : InputMethodService() {
     private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
     private var generatedPassword = ""
     private var translateCapture = false
-    // Mini notepad (Han): list panel + capture editor over the keys.
+    // Mini notepad: list panel + capture editor over the keys.
     private var noteCapture = false
     private var noteDraft = ""
     private var noteEditingId: Long? = null
@@ -299,7 +299,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var duckStatus = ""
     private var duckBusy = false
 
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler = the userdler(Looper.getMainLooper())
     private var backspaceRepeating = false
     private var swipeConsumed = false
 
@@ -348,7 +348,7 @@ class LinkaKeyboardService : InputMethodService() {
     // re-show either, so watch MediaStore directly (Gboard does
     // the same). Debounced; captureClipboard decides if it arms.
     private val mediaObserver = object : android.database.ContentObserver(
-        Handler(Looper.getMainLooper())) {
+        the userdler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             handler.removeCallbacks(mediaChangeRunnable)
             handler.postDelayed(mediaChangeRunnable, 700)
@@ -533,7 +533,7 @@ class LinkaKeyboardService : InputMethodService() {
         return FrameLayout(this).apply {
             // Same background as the keyboard all the way down, so
             // the area behind/around the phone navigation bar reads
-            // as one continuous surface (Han, v1.97).
+            // as one continuous surface (v1.97).
             setBackgroundColor(palette.background)
             // Docked does NOT draw behind the nav bar: decorFits
             // stays true (applyFloatingPresentation), so the
@@ -1003,7 +1003,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun buildFloatingHandle(): View {
+    private fun buildFloatingthe userdle(): View {
         var startX = 0f; var startY = 0f
         var start: FloatingLogic.Frame? = null; var lastTap = 0L
         var dragging = false
@@ -1545,7 +1545,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Diagnostic shown in Settings → Privacy (no credential data).
-     *  Keeps the last 8 timestamped events so Han can send one
+     *  Keeps the last 8 timestamped events so users can share one
      *  screenshot that shows exactly where the flow stops:
      *  login field -> request created -> response N chips ->
      *  chip inflated. */
@@ -1600,7 +1600,7 @@ class LinkaKeyboardService : InputMethodService() {
         val toolbar = buildToolbar()
         toolbarView = toolbar
         view.addView(toolbar, 0)
-        if (prefs.floatingMode) view.addView(buildFloatingHandle(), 0)
+        if (prefs.floatingMode) view.addView(buildFloatingthe userdle(), 0)
         if (inlineSuggestions.isNotEmpty() &&
             Build.VERSION.SDK_INT >= 30) {
             // Full rebuild detached the old row/chips; ensureAutofillRow
@@ -1640,14 +1640,14 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         // Off removes the layout's active state entirely (v1.94,
-        // Han): pcLayoutEnabled=false, so PC also leaves the globe
+        // ): pcLayoutEnabled=false, so PC also leaves the globe
         // cycle and the Settings switch shows off. On re-enables.
         prefs.pcLayoutEnabled = PcToggleLogic.layoutEnabledAfter(next)
         language = next
         prefs.language = language
         symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
         shift = Shift.OFF; capsLock = false; ctrlState = 0; altState = 0
-        // Clear every capture/split mode (v1.92, Han: PC button did
+        // Clear every capture/split mode (v1.92,  PC button did
         // nothing): emoji-search / language-picker force English and
         // remember a language to restore, so toggling PC from inside
         // one left the search UI up over the board and the restore
@@ -1796,7 +1796,7 @@ class LinkaKeyboardService : InputMethodService() {
      * to resize the panel (height persists), double-tap to reset to the
      * keyboard height.
      */
-    private fun buildPanelDragHandle(): View {
+    private fun buildPanelDragthe userdle(): View {
         val handle = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
@@ -1925,7 +1925,7 @@ class LinkaKeyboardService : InputMethodService() {
         // button slot when needed (44dp default, ~36dp at 8 tools
         // on a 360dp screen) instead of clipping the last tools.
         // Main row = exactly the pinned tools (v1.95): PC is a
-        // normal pin-able tool, in ⋯ until Han pins it himself.
+        // normal pin-able tool, in ⋯ until the user pins it.
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val pinnedCount = mainRowIds.size
@@ -2105,7 +2105,7 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("duck", "Duck email", Icon.MAIL, Panel.DUCK) {
             openDuckPanel()
         },
-        // PC layout on/off (Han, v1.91; normal pin-able tool since
+        // PC layout on/off (v1.91; normal pin-able tool since
         // v1.95, in ⋯ until pinned): ON = PC board showing (solid
         // accent), OFF = normal keyboard. Description names state.
         ToolbarTool(PcToggleLogic.TOOL_ID,
@@ -2397,7 +2397,7 @@ class LinkaKeyboardService : InputMethodService() {
      * control appears. It hides/restores only the user-pinned buttons;
      * Text Edit keeps its normal action and the ⋯ control stays fixed.
      * When the token ends, the control disappears and pinned tools return.
-     * Numbers count exactly like text (Han, v1.90): the old gate
+     * Numbers count exactly like text (v1.90): the old gate
      * used the letters-only currentWord(), so "123" / "၁၂၃" /
      * "abc123" never hid the tools. Decision logic (incl. every
      * gate) lives in TypingTokenLogic, unit-tested with simulated
@@ -2420,7 +2420,7 @@ class LinkaKeyboardService : InputMethodService() {
                 !currentInputConnection?.getSelectedText(0).isNullOrEmpty())
 
     /** Paste-photo chip is up and needs strip room (tools yield).
-     *  Not gated on the Quick Paste text preference (v1.85): Han
+     *  Not gated on the Quick Paste text preference (v1.85): the user
      *  asked for this chip explicitly, and that toggle silently
      *  killed it. */
     private fun pastePhotoChipActive(): Boolean =
@@ -2794,7 +2794,7 @@ class LinkaKeyboardService : InputMethodService() {
                 baseColor, if (pc) 6 else KeyboardVisualMetrics.KEY_RADIUS_DP)
             view.elevation = dp(KeyboardVisualMetrics.KEY_ELEVATION_DP.toInt()).toFloat()
             view.layoutParams = params
-            attachKeyHandlers(view, key, position)
+            attachKeythe userdlers(view, key, position)
             keyViews.add(view to key)
             return view
         }
@@ -2828,7 +2828,7 @@ class LinkaKeyboardService : InputMethodService() {
             ).apply { setMargins(0, dp(2), if (pc) dp(3) else dp(6), 0) }
         })
         frame.layoutParams = params
-        attachKeyHandlers(frame, key, position)
+        attachKeythe userdlers(frame, key, position)
         keyViews.add(frame to key)
         return frame
     }
@@ -2840,7 +2840,7 @@ class LinkaKeyboardService : InputMethodService() {
      * - backspace deletes on press, repeats on hold, swipe-left deletes word
      * - Space: hold+drag moves cursor, quick flick switches language
      */
-    private fun attachKeyHandlers(view: View, key: KeyDef, position: Int = -1) {
+    private fun attachKeythe userdlers(view: View, key: KeyDef, position: Int = -1) {
         var downX = 0f; var downY = 0f; var downAt = 0L
         var longPressed = false
         var spaceDragSteps = 0
@@ -3101,7 +3101,7 @@ class LinkaKeyboardService : InputMethodService() {
                         }
                         swipeConsumed -> {}
                         else -> {
-                            // Double-tap = secondary (Han): EVERY
+                            // Double-tap selects the secondary hint: EVERY
                             // Myanmar-layout key with a hint swaps to
                             // that hint on a quick second tap at the
                             // same position — consonants/digits too
@@ -4529,7 +4529,7 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         if (fieldLogin) {
-            // No Autofill button (Han, v1.48): data chips appear in
+            // No separate Autofill button: data chips appear in
             // their row when the system delivers them, and come
             // back after a fill via the focus cycle. Strip stays
             // empty here.
@@ -4603,10 +4603,10 @@ class LinkaKeyboardService : InputMethodService() {
         // Number/mixed token ("123", "၁၂၃", "12.5", "abc123"): no
         // dictionary word is being typed, but the strip behaves
         // exactly like text typing — the typed token itself in the
-        // verbatim centre slot, tools hidden (Han, v1.90).
+        // verbatim centre slot, tools hidden (v1.90).
         val verbatim = TypingTokenLogic.verbatimToken(beforeText)
         // Before typing (no token started): no suggestion text at
-        // all — strip stays empty, tools only (Han, v1.62). No
+        // all — strip stays empty, tools only (v1.62). No
         // recent-words or next-word predictions in the strip;
         // contextual chips above (Paste / calculator / undo fix)
         // still show. Suggestions appear once typing starts.
@@ -4818,7 +4818,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (!incognito() && !TypingTokenLogic.containsDigit(suggestion) &&
             LanguageDetection.detect(suggestion).isLearnable) {
             recentWords.learn(suggestion)
-            // Learn the pair so next-word prediction adapts to Han.
+            // Learn the pair to improve next-word prediction.
             if (prev != null && prev != suggestion &&
                 LanguageDetection.detect(prev).script !=
                     LanguageDetection.Script.MIXED) {
@@ -5030,7 +5030,7 @@ class LinkaKeyboardService : InputMethodService() {
      * is a no-op and copied-photo paste still works.
      *
      * v1.86 rewrite: v1.85 read only the single newest MediaStore
-     * row and silently gave up on any mismatch, so Han's
+     * row and silently gave up on any mismatch, so the user's
      * screenshot chip never appeared. Now up to 30 rows are
      * evaluated by PastePhotoLogic.eligibleRecentPhotos (pending/
      * trashed/future-dated rows skipped, seconds-vs-milliseconds
@@ -5197,7 +5197,7 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(2), 0, 0, 0)
         })
         if (actionIcon != null) {
-            // Icon-only header action (Han); name in contentDescription.
+            // Icon-only header action; name in contentDescription.
             row.addView(IconView(this, actionIcon, palette.accent, 22f).apply {
                 contentDescription = actionDesc
                 background = rounded(palette.accentContainer, 16)
@@ -5693,7 +5693,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /**
-     * Mini notepad (Han): notes written inside the keyboard, kept
+     * Mini notepad : notes written inside the keyboard, kept
      * on-device across apps. List: tap inserts, pencil edits, copy
      * and delete on the row. Editor captures typing over the keys
      * (same mechanism as Translate); Save/Back/✕ keep the draft,
@@ -5861,7 +5861,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------ text editing
     private fun buildEditPanel(): View {
-        // Gboard-style text editing (Han): big D-pad cross on the left
+        // Gboard-style text editing: big D-pad cross on the left
         // (up / left / Select / right / down) with jump-to-start/end
         // under it, and the action stack on the right (Select all /
         // Cut / Copy / Paste / Backspace). A slim bottom row keeps the
@@ -5899,7 +5899,7 @@ class LinkaKeyboardService : InputMethodService() {
             if (repeat) {
                 // Hold to repeat (D-pad arrows / Backspace): act on
                 // touch-down, then repeat until release.
-                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val handler = android.os.the userdler(android.os.Looper.getMainLooper())
                 lateinit var tick: Runnable
                 tick = Runnable { action(); handler.postDelayed(tick, 55) }
                 setOnTouchListener { v, event ->
@@ -5947,7 +5947,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(fg)
             })
             if (repeat) {
-                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val handler = android.os.the userdler(android.os.Looper.getMainLooper())
                 lateinit var tick: Runnable
                 tick = Runnable { action(); handler.postDelayed(tick, 55) }
                 row.setOnTouchListener { v, event ->
@@ -6264,7 +6264,7 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildKeyboard())
             return container
         }
-        container.addView(buildPanelDragHandle())
+        container.addView(buildPanelDragthe userdle())
         container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4 || emojiCategory == -5))
         // A kept query (after Done/Enter) shows its results full-panel
         // until cleared or a category tab is tapped.
@@ -7025,7 +7025,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ---------------------------------------------------------- duck email
-    /** DuckDuckGo Email generator (Han): uses HIS token from
+    /** DuckDuckGo Email generator : uses configured token from
      *  Settings -> Duck email (private storage, never hardcoded)
      *  to mint a private @duck.com forwarding address. */
     private fun openDuckPanel() {
@@ -9399,7 +9399,7 @@ class LinkaKeyboardService : InputMethodService() {
      * chips, panel buttons, suggestions, emoji cells): dip + ring
      * on touch-down, without consuming the touch, so the existing
      * click/long-click listeners still fire exactly as before.
-     * Main keyboard keys get the effect in attachKeyHandlers.
+     * Main keyboard keys get the effect in attachKeythe userdlers.
      */
     private fun attachPressEffect(view: View) {
         view.setOnTouchListener { v, event ->

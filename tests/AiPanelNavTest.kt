@@ -3,7 +3,7 @@ package com.han.linka
 import java.io.File
 
 /**
- * Plain-JVM tests for v1.97 (Han's AI-panel screenshot):
+ * Plain-JVM tests for the v1.97 AI-panel layout:
  *  1. Keyboard background continues seamlessly into the phone
  *     navigation-bar area (nav colour = palette background, no
  *     contrast scrim, icon contrast flips with theme, bottom

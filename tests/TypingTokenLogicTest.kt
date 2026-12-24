@@ -2,7 +2,7 @@ package com.han.linka
 
 /**
  * Plain-JVM tests for TypingTokenLogic with simulated keystroke
- * sequences (Han, v1.90: typing numbers must change the toolbar
+ * sequences (v1.90: typing numbers must change the toolbar
  * exactly like typing text). Run:
  *   kotlinc app/src/main/java/com/han/linka/TypingTokenLogic.kt \
  *           tests/TypingTokenLogicTest.kt -include-runtime -d /tmp/t.jar

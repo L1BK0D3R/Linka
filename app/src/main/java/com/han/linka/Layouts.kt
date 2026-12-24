@@ -68,7 +68,7 @@ object Layouts {
 
     // ------------------------------------------------------------------ MY
     /**
-     * Myanmar layout from Han's screenshots (4 rows + bottom row, Gboard
+     * Myanmar layout from the reference screenshots (4 rows + bottom row, Gboard
      * Myanmar arrangement). Secondary hints ARE shown (faint, top-right;
      * long-press inserts them) but they are Myanmar only — no English /
      * ASCII letters, digits or symbols. Mapping:
