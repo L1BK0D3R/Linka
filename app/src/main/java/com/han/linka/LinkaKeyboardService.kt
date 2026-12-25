@@ -5199,7 +5199,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun panelHeader(
         title: String, icon: Icon?, actionIcon: Icon?,
-        actionDesc: String = "", onAction: () -> Unit
+        actionDesc: String = "", onClose: (() -> Unit)? = null,
+        onAction: () -> Unit
     ): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -5241,7 +5242,9 @@ class LinkaKeyboardService : InputMethodService() {
                 setOnClickListener { feedback(); onAction() }
             })
         }
-        row.addView(iconButton(Icon.CLOSE, "Back to keyboard") { showPanel(Panel.KEYBOARD) })
+        row.addView(iconButton(Icon.CLOSE, "Back to keyboard") {
+            (onClose ?: { showPanel(Panel.KEYBOARD) }).invoke()
+        })
         return row
     }
 
@@ -7289,35 +7292,16 @@ class LinkaKeyboardService : InputMethodService() {
 
         // One composer replaces the former capture popup and separate
         // Translate panel. Input, language selection and results stay here.
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.HEADER_HEIGHT_DP))
-            setPadding(dp(8), 0, dp(6), 0)
-        }
-        header.addView(IconView(this, Icon.GLOBE, palette.accent, 22f).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(36))
-        })
-        header.addView(TextView(this).apply {
-            text = "Translate"
-            textSize = PanelMetrics.HEADER_TITLE_SP
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(palette.keyText)
-            layoutParams = LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(iconButton(Icon.GEAR, "Translation settings") {
-            openTranslateSettings()
-        })
-        header.addView(iconButton(Icon.CLOSE, "Back to keyboard") {
-            translateCapture = false
-            translateCapturePreview = null
-            translateCaptureCount = null
-            refreshToolbar()
-            showPanel(Panel.KEYBOARD)
-        })
-        container.addView(header)
+        container.addView(panelHeader(
+            "Translate", Icon.GLOBE, Icon.GEAR, "Translation settings",
+            onClose = {
+                translateCapture = false
+                translateCapturePreview = null
+                translateCaptureCount = null
+                refreshToolbar()
+                showPanel(Panel.KEYBOARD)
+            }
+        ) { openTranslateSettings() })
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
