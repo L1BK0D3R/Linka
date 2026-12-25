@@ -3122,14 +3122,14 @@ class LinkaKeyboardService : InputMethodService() {
                             // grapheme cluster), then the secondary
                             // goes through commitChar so Smart Input
                             // held-ေ / auto ာါ / suggestions all see
-                            // it. English/PC and capture panels
-                            // (note/translate/search) never swap.
+                            // it. Works in host apps and capture panels
+                            // (note/translate/search); English/PC never swap.
                             val now = System.currentTimeMillis()
+                            val inCapture = captureActive()
                             val replacement = if (key.type == KeyType.CHAR &&
                                 language == "my" && !pcMode() &&
                                 !symbolsLayer && !moreSymbolsLayer &&
-                                !numpadLayer &&
-                                !captureActive())
+                                !numpadLayer)
                                 KeyDoubleTapLogic.replacementFor(
                                     key.output, lastTapOutput,
                                     lastTapSecondary,
@@ -3139,19 +3139,25 @@ class LinkaKeyboardService : InputMethodService() {
                             val ic = currentInputConnection
                             // Read enough preceding context to recognize a
                             // Myanmar medial that was reordered before its vowel.
-                            val before = ic?.getTextBeforeCursor(
-                                16, 0)?.toString()
+                            val before = if (inCapture) {
+                                captureTextBeforeCursor(16)
+                            } else {
+                                ic?.getTextBeforeCursor(16, 0)?.toString()
+                            }
                             // Held-ေ preview is composing text, not a
                             // committed character: clear it instead of
                             // deleting, then insert the secondary (ဗ).
-                            val heldPreview = myanmarEPreviewActive &&
-                                lastTapOutput == "\u1031"
+                            val heldPreview = (if (inCapture) {
+                                translateCapture && translateMyanmarEPreviewAt != null
+                            } else {
+                                myanmarEPreviewActive
+                            }) && lastTapOutput == "\u1031"
                             val previousMatches = heldPreview ||
                                 KeyDoubleTapLogic.insertedMatches(
                                     before, lastTapOutput, prefs.autoAa)
                             if (KeyDoubleTapLogic.shouldSwap(
                                     isMyanmarLayout = language == "my" &&
-                                        !pcMode() && !captureActive(),
+                                        !pcMode(),
                                     hasSecondary = replacement != null,
                                     previousMatches = previousMatches,
                                     withinWindow = now - lastTapAt <
@@ -3168,13 +3174,22 @@ class LinkaKeyboardService : InputMethodService() {
                                         KeyDoubleTapLogic.replacementDeleteCount(
                                             before, lastTapOutput, prefs.autoAa
                                         ).coerceAtLeast(1)
-                                    ic?.deleteSurroundingText(deleteCount, 0)
-                                    if (reorderedReplacement != null) {
-                                        // Replace only the reordered medial and
-                                        // restore every suffix sign (ေ, ့, etc.).
-                                        ic?.commitText(reorderedReplacement, 1)
+                                    if (inCapture) {
+                                        captureDeleteBeforeCursor(deleteCount)
+                                        if (reorderedReplacement != null) {
+                                            captureCommitRaw(reorderedReplacement)
+                                        } else {
+                                            commitChar(replacement)
+                                        }
                                     } else {
-                                        commitChar(replacement)
+                                        ic?.deleteSurroundingText(deleteCount, 0)
+                                        if (reorderedReplacement != null) {
+                                            // Replace only the reordered medial and
+                                            // restore every suffix sign (ေ, ့, etc.).
+                                            ic?.commitText(reorderedReplacement, 1)
+                                        } else {
+                                            commitChar(replacement)
+                                        }
                                     }
                                 }
                                 afterCharCommitted()
@@ -3187,7 +3202,6 @@ class LinkaKeyboardService : InputMethodService() {
                                     language == "my" && !pcMode() &&
                                     !symbolsLayer && !moreSymbolsLayer &&
                                     !numpadLayer &&
-                                    !captureActive() &&
                                     !secondary.isNullOrEmpty() &&
                                     secondary != key.output) {
                                     lastTapOutput = key.output
@@ -4400,6 +4414,65 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun deleteLastCaptureGrapheme(value: String): String =
         SmartSuggestionLogic.dropLastGrapheme(value)
+
+    private fun captureTextBeforeCursor(maxLen: Int): String? = when {
+        gifSearchCapture -> gifQuery.takeLast(maxLen)
+        emojiSearchCapture -> emojiQuery.takeLast(maxLen)
+        langPickerSide != null -> langQuery.takeLast(maxLen)
+        noteCapture -> {
+            val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
+                ?: noteDraft.length).coerceIn(0, noteDraft.length)
+            noteDraft.substring((cursor - maxLen).coerceAtLeast(0), cursor)
+        }
+        translateCapture -> {
+            val rawCursor = translateCapturePreview?.selectionStart?.takeIf { it >= 0 }
+                ?: translateDisplayCursor(translateInput.length)
+            val cursor = translateLogicalIndex(rawCursor)
+            translateInput.substring((cursor - maxLen).coerceAtLeast(0), cursor)
+        }
+        else -> null
+    }
+
+    private fun captureDeleteBeforeCursor(count: Int) {
+        if (count <= 0) return
+        clearTranslateMyanmarState()
+        when {
+            gifSearchCapture -> gifQuery = gifQuery.dropLast(count)
+            emojiSearchCapture -> emojiQuery = emojiQuery.dropLast(count)
+            langPickerSide != null -> langQuery = langQuery.dropLast(count)
+            noteCapture -> {
+                val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
+                    ?: noteDraft.length).coerceIn(0, noteDraft.length)
+                val from = (cursor - count).coerceAtLeast(0)
+                noteDraft = noteDraft.removeRange(from, cursor)
+                noteCursorPosition = from
+            }
+            translateCapture -> {
+                if (translateBusy) return
+                val rawCursor = translateCapturePreview?.selectionStart?.takeIf { it >= 0 }
+                    ?: translateDisplayCursor(translateInput.length)
+                val cursor = translateLogicalIndex(rawCursor)
+                val from = (cursor - count).coerceAtLeast(0)
+                translateInput = translateInput.removeRange(from, cursor)
+                translateCursorPosition = from
+                translateResult = null
+                translateStatus = ""
+            }
+        }
+        onCaptureChanged()
+    }
+
+    private fun captureCommitRaw(text: String) {
+        if (text.isEmpty()) return
+        when {
+            gifSearchCapture -> gifQuery += text
+            emojiSearchCapture -> emojiQuery += text
+            langPickerSide != null -> langQuery += text
+            noteCapture -> { appendNoteDraft(text); return }
+            translateCapture -> { appendTranslateInput(text); return }
+        }
+        onCaptureChanged()
+    }
 
     private fun deleteOne() {
         if (captureActive()) {
