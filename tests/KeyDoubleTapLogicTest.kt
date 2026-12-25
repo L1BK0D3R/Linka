@@ -69,6 +69,16 @@ fun main() {
         !KeyDoubleTapLogic.insertedMatches("ာ", "ါ", autoAa = false))
     check("different text no match",
         !KeyDoubleTapLogic.insertedMatches("က", "မ", autoAa = true))
+    // Medial first tap is reordered before ေ, so the typed key is no
+    // longer the final code point. Double-tap must remove both chars.
+    check("reordered ျ before ေ still matches first tap",
+        KeyDoubleTapLogic.insertedMatches("အရျေ", "ျ", autoAa = true))
+    check("reordered medial deletes medial and vowel suffix",
+        KeyDoubleTapLogic.replacementDeleteCount("အရျေ", "ျ", true) == 2)
+    check("ordinary medial deletes only itself",
+        KeyDoubleTapLogic.replacementDeleteCount("အရျ", "ျ", true) == 1)
+    check("different text has no replacement delete count",
+        KeyDoubleTapLogic.replacementDeleteCount("အရ", "ျ", true) == 0)
     check("null before no match",
         !KeyDoubleTapLogic.insertedMatches(null, "မ", autoAa = true))
 
@@ -83,6 +93,10 @@ fun main() {
         "!captureActive()" in service && "!numpadLayer" in service)
     check("held-e preview cleared not deleted",
         "heldPreview" in service && "resolveMyanmarEPending()" in service)
+    check("double-tap reads context for reordered medials",
+        "getTextBeforeCursor(\n                                16, 0)" in service)
+    check("double-tap deletes reordered medial suffix",
+        "replacementDeleteCount(" in service)
 
     println("KeyDoubleTapLogicTest: ${checks - failures}/$checks passed")
     if (failures > 0) kotlin.system.exitProcess(1)

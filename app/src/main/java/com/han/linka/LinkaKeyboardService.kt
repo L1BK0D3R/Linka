@@ -3128,8 +3128,10 @@ class LinkaKeyboardService : InputMethodService() {
                                         position == lastTapPosition)
                             else null
                             val ic = currentInputConnection
+                            // Read enough preceding context to recognize a
+                            // Myanmar medial that was reordered before its vowel.
                             val before = ic?.getTextBeforeCursor(
-                                lastTapOutput.length, 0)?.toString()
+                                16, 0)?.toString()
                             // Held-ေ preview is composing text, not a
                             // committed character: clear it instead of
                             // deleting, then insert the secondary (ဗ).
@@ -3148,7 +3150,9 @@ class LinkaKeyboardService : InputMethodService() {
                                 )) {
                                 if (heldPreview) resolveMyanmarEPending()
                                 else ic?.deleteSurroundingText(
-                                    lastTapOutput.length, 0)
+                                    KeyDoubleTapLogic.replacementDeleteCount(
+                                        before, lastTapOutput, prefs.autoAa
+                                    ).coerceAtLeast(1), 0)
                                 commitChar(replacement!!)
                                 afterCharCommitted()
                                 lastTapOutput = ""; lastTapSecondary = null

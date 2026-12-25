@@ -46,16 +46,39 @@ object KeyDoubleTapLogic {
      * inserted. Auto ာ/ါ (and ော/ေါ) may have inserted the other
      * form, which still counts as that key's own character.
      */
+    /**
+     * A medial can be reordered before a vowel suffix by Myanmar Smart
+     * Input (e.g. ရေ + ျ becomes ရျေ). In that case the inserted key
+     * output is not the final code point, so match the complete suffix.
+     */
+    private fun reorderedMedialLength(before: String, output: String): Int {
+        if (output.length != 1 || output[0] !in MyanmarEInputLogic.MEDIALS) {
+            return 0
+        }
+        val suffix = MyanmarEInputLogic.activeSyllableSuffix(before) ?: return 0
+        val medialEnd = before.length - suffix.length
+        return if (before.substring(0, medialEnd).endsWith(output)) {
+            output.length + suffix.length
+        } else 0
+    }
+
     fun insertedMatches(before: String?, output: String, autoAa: Boolean): Boolean {
         if (before == null || output.isEmpty()) return false
-        if (before == output) return true
+        if (before.endsWith(output)) return true
+        if (reorderedMedialLength(before, output) > 0) return true
         if (!autoAa) return false
         return when (output) {
-            "ါ" -> before == "ာ"
-            "ာ" -> before == "ါ"
-            "ေါ" -> before == "ော"
-            "ော" -> before == "ေါ"
+            "ါ" -> before.endsWith("ာ")
+            "ာ" -> before.endsWith("ါ")
+            "ေါ" -> before.endsWith("ော")
+            "ော" -> before.endsWith("ေါ")
             else -> false
         }
+    }
+
+    /** Number of UTF-16 code units to remove before inserting the secondary. */
+    fun replacementDeleteCount(before: String?, output: String, autoAa: Boolean): Int {
+        if (!insertedMatches(before, output, autoAa) || before == null) return 0
+        return reorderedMedialLength(before, output).takeIf { it > 0 } ?: output.length
     }
 }
