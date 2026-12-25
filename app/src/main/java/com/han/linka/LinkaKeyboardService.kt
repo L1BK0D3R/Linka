@@ -244,7 +244,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var noteCursorPosition: Int? = null
     private var notePreview: EditText? = null
     private var translateInput = ""
-    private var translateCapturePreview: TextView? = null
+    private var translateCursorPosition: Int? = null
+    private var translateCapturePreview: EditText? = null
     private var translateCaptureCount: TextView? = null
     private var translateResult: String? = null
     private var translateStatus = ""
@@ -433,6 +434,7 @@ class LinkaKeyboardService : InputMethodService() {
                 }
                 translateCapture -> {
                     translateCapture = false
+                    translateCursorPosition = null
                     refreshToolbar()
                     showPanel(Panel.KEYBOARD)
                 }
@@ -1187,6 +1189,7 @@ class LinkaKeyboardService : InputMethodService() {
         panel = Panel.KEYBOARD
         if (noteCapture) saveNoteDraft()
         translateCapture = false
+        translateCursorPosition = null
         translateCapturePreview = null
         translateCaptureCount = null
 
@@ -3910,8 +3913,17 @@ class LinkaKeyboardService : InputMethodService() {
                 updateSuggestionsSoon()
             }
             translateCapture -> {
-                translateCapturePreview?.text = translateInput.ifEmpty {
-                    "Type or paste text to translate…"
+                translateCapturePreview?.let { editor ->
+                    if (editor.text.toString() != translateInput) {
+                        val cursor = translateCursorPosition
+                            ?: editor.selectionStart.takeIf { it >= 0 }
+                            ?: translateInput.length
+                        editor.setText(translateInput)
+                        editor.setSelection(cursor.coerceIn(0, translateInput.length))
+                        translateCursorPosition = null
+                    }
+                    editor.hint = "Type or paste text to translate…"
+                    editor.isCursorVisible = !translateBusy
                 }
                 translateCaptureCount?.text = "${translateInput.length} / 2,000"
                 updateSuggestionsSoon()
@@ -3920,12 +3932,44 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Appends only within the translation limit and refreshes the live editor. */
+    /** Inserts only within the translation limit and refreshes the live editor. */
     private fun appendTranslateInput(value: String) {
         if (value.isEmpty() || translateBusy) return
-        val remaining = 2_000 - translateInput.length
+        val editor = translateCapturePreview
+        val start = editor?.selectionStart?.takeIf { it >= 0 }
+            ?: translateInput.length
+        val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+        val insertAt = minOf(start, end).coerceIn(0, translateInput.length)
+        val replaceEnd = maxOf(start, end).coerceIn(insertAt, translateInput.length)
+        val remaining = 2_000 - (translateInput.length - (replaceEnd - insertAt))
         if (remaining <= 0) return
-        translateInput += value.take(remaining)
+        val accepted = value.take(remaining)
+        translateInput = translateInput.substring(0, insertAt) + accepted +
+            translateInput.substring(replaceEnd)
+        translateCursorPosition = insertAt + accepted.length
+        translateResult = null
+        translateStatus = ""
+        onCaptureChanged()
+    }
+
+    /** Applies Myanmar ordering rules to Translate text before the cursor. */
+    private fun appendTranslateCaptureChar(output: String) {
+        if (output.isEmpty() || translateBusy) return
+        val editor = translateCapturePreview
+        val start = editor?.selectionStart?.takeIf { it >= 0 }
+            ?: translateInput.length
+        val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+        val from = minOf(start, end).coerceIn(0, translateInput.length)
+        val to = maxOf(start, end).coerceIn(from, translateInput.length)
+        val prefix = translateInput.substring(0, from)
+        val suffix = translateInput.substring(to)
+        val transformedPrefix = appendCaptureChar(prefix, output)
+        val allowedPrefixLength = (2_000 - suffix.length).coerceAtLeast(0)
+        val nextPrefix = transformedPrefix.take(allowedPrefixLength)
+        val nextInput = nextPrefix + suffix
+        if (nextInput == translateInput && from == to) return
+        translateInput = nextInput
+        translateCursorPosition = nextPrefix.length
         translateResult = null
         translateStatus = ""
         onCaptureChanged()
@@ -4001,13 +4045,7 @@ class LinkaKeyboardService : InputMethodService() {
                     return
                 }
                 else -> {
-                    if (!translateBusy && translateInput.length < 2_000) {
-                        translateInput = appendCaptureChar(translateInput, output)
-                            .take(2_000)
-                        translateResult = null
-                        translateStatus = ""
-                        onCaptureChanged()
-                    }
+                    appendTranslateCaptureChar(output)
                     return
                 }
             }
@@ -4224,7 +4262,31 @@ class LinkaKeyboardService : InputMethodService() {
                         noteCursorPosition = from
                     }
                 }
-                else -> translateInput = deleteLastCaptureGrapheme(translateInput)
+                else -> {
+                    if (!translateBusy) {
+                        val editor = translateCapturePreview
+                        val start = editor?.selectionStart?.takeIf { it >= 0 }
+                            ?: translateInput.length
+                        val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+                        if (start != end) {
+                            val from = minOf(start, end).coerceIn(0, translateInput.length)
+                            val to = maxOf(start, end).coerceIn(from, translateInput.length)
+                            translateInput = translateInput.removeRange(from, to)
+                            translateCursorPosition = from
+                            translateResult = null
+                            translateStatus = ""
+                        } else if (start > 0 && translateInput.isNotEmpty()) {
+                            val cursor = start.coerceAtMost(translateInput.length)
+                            val before = translateInput.substring(0, cursor)
+                            val after = translateInput.substring(cursor)
+                            val updatedBefore = deleteLastCaptureGrapheme(before)
+                            translateInput = updatedBefore + after
+                            translateCursorPosition = updatedBefore.length
+                            translateResult = null
+                            translateStatus = ""
+                        }
+                    }
+                }
             }
             onCaptureChanged()
             return
@@ -4302,7 +4364,29 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchCapture -> emojiQuery = trimWord(emojiQuery)
                 langPickerSide != null -> langQuery = trimWord(langQuery)
                 noteCapture -> noteDraft = trimWord(noteDraft)
-                else -> translateInput = trimWord(translateInput)
+                else -> {
+                    if (!translateBusy) {
+                        val editor = translateCapturePreview
+                        val start = editor?.selectionStart?.takeIf { it >= 0 }
+                            ?: translateInput.length
+                        val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+                        if (start != end) {
+                            val from = minOf(start, end).coerceIn(0, translateInput.length)
+                            val to = maxOf(start, end).coerceIn(from, translateInput.length)
+                            translateInput = translateInput.removeRange(from, to)
+                            translateCursorPosition = from
+                            translateResult = null
+                            translateStatus = ""
+                        } else if (start > 0 && translateInput.isNotEmpty()) {
+                            val cursor = start.coerceIn(0, translateInput.length)
+                            val updatedBefore = trimWord(translateInput.substring(0, cursor))
+                            translateInput = updatedBefore + translateInput.substring(cursor)
+                            translateCursorPosition = updatedBefore.length
+                            translateResult = null
+                            translateStatus = ""
+                        }
+                    }
+                }
             }
             onCaptureChanged()
             return
@@ -7297,6 +7381,7 @@ class LinkaKeyboardService : InputMethodService() {
             "Translate", Icon.GLOBE, Icon.GEAR, "Translation settings",
             onClose = {
                 translateCapture = false
+                translateCursorPosition = null
                 translateCapturePreview = null
                 translateCaptureCount = null
                 refreshToolbar()
@@ -7399,6 +7484,9 @@ class LinkaKeyboardService : InputMethodService() {
 
         body.addView(buildTranslateLangBar())
 
+        val initialCursor = (translateCursorPosition
+            ?: translateCapturePreview?.selectionStart?.takeIf { it >= 0 }
+            ?: translateInput.length).coerceIn(0, translateInput.length)
         translateCapturePreview = null
         translateCaptureCount = null
         val editor = LinearLayout(this).apply {
@@ -7431,27 +7519,56 @@ class LinkaKeyboardService : InputMethodService() {
         editorHeader.addView(count)
         editor.addView(editorHeader)
 
-        val preview = TextView(this).apply {
-            text = translateInput.ifEmpty { "Type or paste text to translate…" }
+        val preview = EditText(this).apply {
+            setText(translateInput)
+            hint = "Type or paste text to translate…"
             textSize = 15f
             setLineSpacing(0f, 1.12f)
-            setTextColor(if (translateInput.isEmpty()) palette.mutedText else palette.keyText)
+            setTextColor(palette.keyText)
+            setHintTextColor(palette.mutedText)
             setPadding(dp(10), dp(7), dp(10), dp(7))
-            // Display-only preview: taps belong to the composer buttons.
-            isFocusable = false
-            isFocusableInTouchMode = false
-            isClickable = false
-            isLongClickable = false
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = false
+            isFocusable = !translateBusy
+            isFocusableInTouchMode = !translateBusy
+            isCursorVisible = !translateBusy
+            if (Build.VERSION.SDK_INT >= 21) showSoftInputOnFocus = false
+            if (Build.VERSION.SDK_INT >= 29) {
+                textCursorDrawable = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setSize(dp(2), 0)
+                    setColor(palette.accent)
+                }
+            }
+            background = null
+            setSelection(initialCursor)
         }
         translateCapturePreview = preview
         editor.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
+            isFillViewport = true
             background = rounded(palette.keyBackground, 11, palette.outline)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
             ).apply { setMargins(0, dp(3), 0, dp(3)) }
-            addView(preview)
+            addView(preview, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT))
         })
+        preview.post {
+            if (translateCapture && translateCapturePreview === preview &&
+                !translateBusy) {
+                preview.requestFocus()
+                val cursor = translateCursorPosition
+                    ?: preview.selectionStart.takeIf { it >= 0 }
+                    ?: (preview.text?.length ?: 0)
+                preview.setSelection(cursor.coerceIn(0, preview.text?.length ?: 0))
+                translateCursorPosition = null
+            }
+        }
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -7477,6 +7594,7 @@ class LinkaKeyboardService : InputMethodService() {
                         "Select text in the app first.", Toast.LENGTH_SHORT).show()
                 } else {
                     translateInput = selected.take(2_000)
+                    translateCursorPosition = translateInput.length
                     translateResult = null
                     translateStatus = ""
                     onCaptureChanged()
@@ -7487,6 +7605,7 @@ class LinkaKeyboardService : InputMethodService() {
             actions.addView(smallButton("Clear") {
                 if (!translateBusy) {
                     translateInput = ""
+                    translateCursorPosition = 0
                     translateResult = null
                     translateStatus = ""
                     onCaptureChanged()
@@ -7577,6 +7696,7 @@ class LinkaKeyboardService : InputMethodService() {
             }
             resultActions.addView(smallButton("Insert") {
                 translateCapture = false
+                translateCursorPosition = null
                 commit(result)
                 translateInput = ""
                 translateResult = null
@@ -7693,11 +7813,15 @@ class LinkaKeyboardService : InputMethodService() {
         if (!result.isNullOrEmpty()) {
             translateResult = translateInput.ifEmpty { null }
             translateInput = result
+            translateCursorPosition = translateInput.length
         }
         showPanel(Panel.TRANSLATE)
     }
 
     private fun openLangPicker(side: Int) {
+        translateCursorPosition = translateCapturePreview?.selectionStart
+            ?.takeIf { it >= 0 }
+        translateCapturePreview = null
         langPickerSide = side
         langQuery = ""
         forceEnglishForSearch()
@@ -7811,6 +7935,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun openTranslateSettings() {
         translateCapture = false
+        translateCursorPosition = null
         translateCapturePreview = null
         translateCaptureCount = null
         refreshToolbar()
@@ -7982,6 +8107,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (translateBusy) return
         val selected = currentInputConnection?.getSelectedText(0)?.toString()
         translateInput = selected?.takeIf { it.isNotBlank() }?.take(2_000) ?: ""
+        translateCursorPosition = translateInput.length
         translateResult = null
         translateStatus = ""
         translateCapture = true
