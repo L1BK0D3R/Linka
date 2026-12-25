@@ -76,6 +76,23 @@ object KeyDoubleTapLogic {
         }
     }
 
+    /**
+     * For a reordered medial, return the replacement tail with the
+     * original vowel/tone suffix restored after the secondary medial.
+     * Example: before=ရျေ့, output=ျ, secondary=ှ -> ရှေ့.
+     */
+    fun reorderedMedialReplacement(
+        before: String?,
+        output: String,
+        secondary: String
+    ): String? {
+        if (before == null) return null
+        val total = reorderedMedialLength(before, output)
+        if (total == 0) return null
+        val suffix = MyanmarEInputLogic.activeSyllableSuffix(before) ?: return null
+        return secondary + suffix
+    }
+
     /** Number of UTF-16 code units to remove before inserting the secondary. */
     fun replacementDeleteCount(before: String?, output: String, autoAa: Boolean): Int {
         if (!insertedMatches(before, output, autoAa) || before == null) return 0

@@ -3148,12 +3148,26 @@ class LinkaKeyboardService : InputMethodService() {
                                     withinWindow = now - lastTapAt <
                                         prefs.doubleTapWindowMs
                                 )) {
-                                if (heldPreview) resolveMyanmarEPending()
-                                else ic?.deleteSurroundingText(
-                                    KeyDoubleTapLogic.replacementDeleteCount(
-                                        before, lastTapOutput, prefs.autoAa
-                                    ).coerceAtLeast(1), 0)
-                                commitChar(replacement!!)
+                                if (heldPreview) {
+                                    resolveMyanmarEPending()
+                                    commitChar(replacement!!)
+                                } else {
+                                    val reorderedReplacement =
+                                        KeyDoubleTapLogic.reorderedMedialReplacement(
+                                            before, lastTapOutput, replacement!!)
+                                    val deleteCount =
+                                        KeyDoubleTapLogic.replacementDeleteCount(
+                                            before, lastTapOutput, prefs.autoAa
+                                        ).coerceAtLeast(1)
+                                    ic?.deleteSurroundingText(deleteCount, 0)
+                                    if (reorderedReplacement != null) {
+                                        // Replace only the reordered medial and
+                                        // restore every suffix sign (ေ, ့, etc.).
+                                        ic?.commitText(reorderedReplacement, 1)
+                                    } else {
+                                        commitChar(replacement)
+                                    }
+                                }
                                 afterCharCommitted()
                                 lastTapOutput = ""; lastTapSecondary = null
                                 lastTapPosition = -1; lastTapAt = 0
