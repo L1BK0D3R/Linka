@@ -220,6 +220,8 @@ class LinkaKeyboardService : InputMethodService() {
     // provider+query so panel rebuilds do not refetch.
     private var gifItems: List<GifClient.GifItem> = emptyList()
     private var gifQuery = ""
+    private var gifSelStart = 0
+    private var gifSelEnd = 0
     private var gifLoadedFor: String? = null
     private var gifLoading = false
     private var gifLoadingFor: String? = null
@@ -230,6 +232,8 @@ class LinkaKeyboardService : InputMethodService() {
     private val gifSearchDebounce = Runnable { gifLoadedFor = null; if (panel == Panel.EMOJI && emojiCategory == -4 && gifSearchMode) showPanel(Panel.EMOJI) }
     private var emojiSearchCapture = false
     private var emojiQuery = ""
+    private var emojiSelStart = 0
+    private var emojiSelEnd = 0
     // Gboard-style emoji search (v1.36): search field on top of the
     // emoji panel; tapping it keeps the panel and shows the keyboard
     // under live results instead of leaving for a capture screen.
@@ -259,8 +263,10 @@ class LinkaKeyboardService : InputMethodService() {
     // Language picker sheet: null = closed, 0 = source, 1 = target.
     private var langPickerSide: Int? = null
     private var langQuery = ""
+    private var langSelStart = 0
+    private var langSelEnd = 0
     private var langListBox: LinearLayout? = null
-    private var langSearchField: TextView? = null
+    private var langSearchField: EditText? = null
     private val langSearchDebounce = Runnable { refreshLangList() }
     // Language to restore after emoji/language search forced English
     // keys (search terms are English; Myanmar keys can't type them).
@@ -1190,7 +1196,7 @@ class LinkaKeyboardService : InputMethodService() {
         myanmarEState = MyanmarEInputLogic.State()
         myanmarEPreviewActive = false
         emojiSearchMode = false; emojiSearchCapture = false
-        langPickerSide = null; langQuery = ""
+        langPickerSide = null; setSearchQuery(SearchField.LANG, "")
         panel = Panel.KEYBOARD
         if (noteCapture) saveNoteDraft()
         translateCapture = false
@@ -1665,7 +1671,7 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchMode = false; emojiSearchCapture = false
         gifSearchMode = false; gifSearchCapture = false; translateCapture = false
         if (noteCapture) saveNoteDraft()
-        langPickerSide = null; langQuery = ""
+        langPickerSide = null; setSearchQuery(SearchField.LANG, "")
         splitPrevLanguage = null
         selecting = false
         panel = Panel.KEYBOARD
@@ -2513,11 +2519,11 @@ class LinkaKeyboardService : InputMethodService() {
         if (target != Panel.NOTEPAD && noteCapture) saveNoteDraft()
         val changed = panel != target
         if (changed && target == Panel.EMOJI && !emojiSearchMode) {
-            emojiQuery = ""
+            setSearchQuery(SearchField.EMOJI, "")
         }
         if (changed && target != Panel.TRANSLATE && langPickerSide != null) {
             langPickerSide = null
-            langQuery = ""
+            setSearchQuery(SearchField.LANG, "")
             restoreSplitLanguage()
         }
         if (changed && target != Panel.EMOJI && emojiSearchMode) {
@@ -3461,7 +3467,22 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.FUNCTION -> {
                 // Esc / Tab / F1-F12 / arrows / Home / End / PgUp / PgDn /
                 // Del: always real KeyEvents with the modifier meta state.
-                if (key.keyCode != 0) sendPcKeyEvent(key.keyCode)
+                // Inside capture fields arrows/Home/End/Del edit that
+                // field instead of the host app.
+                if (captureActive()) {
+                    when (key.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> moveCaptureCursor(-1)
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> moveCaptureCursor(1)
+                        KeyEvent.KEYCODE_DPAD_UP ->
+                            moveCaptureCursorVertical(-1)
+                        KeyEvent.KEYCODE_DPAD_DOWN ->
+                            moveCaptureCursorVertical(1)
+                        KeyEvent.KEYCODE_MOVE_HOME -> captureHomeEnd(false)
+                        KeyEvent.KEYCODE_MOVE_END -> captureHomeEnd(true)
+                        KeyEvent.KEYCODE_FORWARD_DEL -> captureForwardDelete()
+                        else -> if (key.keyCode != 0) sendPcKeyEvent(key.keyCode)
+                    }
+                } else if (key.keyCode != 0) sendPcKeyEvent(key.keyCode)
                 consumePcLatch()
                 updateSuggestionsSoon()
             }
@@ -3497,11 +3518,11 @@ class LinkaKeyboardService : InputMethodService() {
                 if (captureActive()) {
                     when {
                         gifSearchCapture ->
-                            if (gifQuery.isNotEmpty() && !gifQuery.endsWith(" ")) gifQuery += " "
+                            insertIntoSearch(SearchField.GIF, " ", false)
                         emojiSearchCapture ->
-                            if (emojiQuery.isNotEmpty() && !emojiQuery.endsWith(" ")) emojiQuery += " "
+                            insertIntoSearch(SearchField.EMOJI, " ", false)
                         langPickerSide != null ->
-                            if (langQuery.isNotEmpty() && !langQuery.endsWith(" ")) langQuery += " "
+                            insertIntoSearch(SearchField.LANG, " ", false)
                         noteCapture -> appendNoteDraft(" ")
                         else -> appendTranslateInput(" ")
                     }
@@ -3994,6 +4015,290 @@ class LinkaKeyboardService : InputMethodService() {
         gifSearchCapture || emojiSearchCapture || translateCapture ||
             noteCapture || langPickerSide != null
 
+
+    // ------------------------------------------------ capture cursor
+    /** Which of Linka's own search fields is capturing typing. */
+    private enum class SearchField { EMOJI, GIF, LANG }
+
+    private fun activeSearchField(): SearchField? = when {
+        gifSearchCapture -> SearchField.GIF
+        emojiSearchCapture -> SearchField.EMOJI
+        langPickerSide != null -> SearchField.LANG
+        else -> null
+    }
+
+    private fun searchQuery(f: SearchField): String = when (f) {
+        SearchField.EMOJI -> emojiQuery
+        SearchField.GIF -> gifQuery
+        SearchField.LANG -> langQuery
+    }
+
+    private fun searchSelection(f: SearchField): Pair<Int, Int> =
+        CaptureCursorLogic.bounds(searchQuery(f), when (f) {
+            SearchField.EMOJI -> emojiSelStart
+            SearchField.GIF -> gifSelStart
+            SearchField.LANG -> langSelStart
+        }, when (f) {
+            SearchField.EMOJI -> emojiSelEnd
+            SearchField.GIF -> gifSelEnd
+            SearchField.LANG -> langSelEnd
+        })
+
+    private fun setSearchEdit(f: SearchField, edit: CaptureCursorLogic.Edit) {
+        when (f) {
+            SearchField.EMOJI -> {
+                emojiQuery = edit.text
+                emojiSelStart = edit.selStart; emojiSelEnd = edit.selEnd
+            }
+            SearchField.GIF -> {
+                gifQuery = edit.text
+                gifSelStart = edit.selStart; gifSelEnd = edit.selEnd
+            }
+            SearchField.LANG -> {
+                langQuery = edit.text
+                langSelStart = edit.selStart; langSelEnd = edit.selEnd
+            }
+        }
+    }
+
+    private fun setSearchQuery(f: SearchField, value: String) {
+        setSearchEdit(f, CaptureCursorLogic.Edit(value, value.length, value.length))
+    }
+
+    /** Adopt the field's live selection (tap / drag handle) as state. */
+    private fun syncSearchSelection(f: SearchField) {
+        val field = if (f == SearchField.LANG) langSearchField
+            else emojiSearchField
+        val start = field?.selectionStart?.takeIf { it >= 0 } ?: return
+        val end = field?.selectionEnd?.takeIf { it >= 0 } ?: start
+        val (from, to) = CaptureCursorLogic.bounds(searchQuery(f), start, end)
+        setSearchEdit(f, CaptureCursorLogic.Edit(searchQuery(f), from, to))
+    }
+
+    private fun deleteSearchWord(f: SearchField) {
+        syncSearchSelection(f)
+        val (from, to) = searchSelection(f)
+        setSearchEdit(f, CaptureCursorLogic.deleteWordBefore(
+            searchQuery(f), from, to))
+    }
+
+    private fun deleteSearchOne(f: SearchField) {
+        syncSearchSelection(f)
+        val (from, to) = searchSelection(f)
+        setSearchEdit(f, CaptureCursorLogic.deleteBefore(
+            searchQuery(f), from, to))
+    }
+
+    private fun deleteSearchCount(f: SearchField, count: Int) {
+        syncSearchSelection(f)
+        val (from, to) = searchSelection(f)
+        setSearchEdit(f, CaptureCursorLogic.deleteCountBefore(
+            searchQuery(f), from, to, count))
+    }
+
+    private fun searchBeforeCursor(f: SearchField, maxLen: Int): String {
+        syncSearchSelection(f)
+        val cursor = searchSelection(f).first
+        return searchQuery(f).substring(
+            (cursor - maxLen).coerceAtLeast(0), cursor)
+    }
+
+    /**
+     * Insert [value] at the search cursor, replacing any selection.
+     * [smartChar] runs the Myanmar ordering rules on the text before
+     * the cursor (single key taps); otherwise the search space rules.
+     */
+    private fun insertIntoSearch(
+        f: SearchField, value: String, smartChar: Boolean
+    ) {
+        syncSearchSelection(f)
+        val query = searchQuery(f)
+        val (from, to) = searchSelection(f)
+        val prefix = query.substring(0, from)
+        val nextPrefix = if (smartChar) appendCaptureChar(prefix, value)
+            else appendSearchCapture(prefix, value)
+        setSearchEdit(f, CaptureCursorLogic.Edit(
+            nextPrefix + query.substring(to),
+            nextPrefix.length, nextPrefix.length))
+    }
+
+    /**
+     * Tap-to-place cursor for Linka's own EditTexts. The IME window
+     * does not reliably focus/place on tap, so compute the offset
+     * from the tap point ourselves. Short taps only: long-press
+     * selection and handle drags keep the platform behaviour.
+     * The touch is never consumed.
+     */
+    private fun attachTapCursor(editor: EditText, onMoved: (Int) -> Unit) {
+        var downAt = 0L
+        var downX = 0f
+        var downY = 0f
+        editor.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pressEffect(v)
+                    downAt = event.eventTime
+                    downX = event.x; downY = event.y
+                }
+                MotionEvent.ACTION_UP -> {
+                    val moved = kotlin.math.abs(event.x - downX) +
+                        kotlin.math.abs(event.y - downY)
+                    if (event.eventTime - downAt < 400 && moved < dp(24)) {
+                        val layout = editor.layout
+                        if (layout != null) {
+                            val x = (event.x - editor.paddingLeft +
+                                editor.scrollX).toInt()
+                            val y = (event.y - editor.paddingTop +
+                                editor.scrollY).toInt()
+                            val line = layout.getLineForVertical(y)
+                            val offset = layout
+                                .getOffsetForHorizontal(line, x.toFloat())
+                                .coerceIn(0, editor.text?.length ?: 0)
+                            editor.post {
+                                editor.requestFocus()
+                                editor.setSelection(offset)
+                                onMoved(offset)
+                            }
+                        }
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    /** Move the capture field cursor; false when not capturing. */
+    private fun moveCaptureCursor(direction: Int): Boolean {
+        val f = activeSearchField()
+        if (f != null) {
+            syncSearchSelection(f)
+            val (from, to) = searchSelection(f)
+            setSearchEdit(f, CaptureCursorLogic.move(
+                searchQuery(f), from, to, direction))
+            onCaptureChanged()
+            return true
+        }
+        if (noteCapture) {
+            val editor = notePreview ?: return true
+            val start = editor.selectionStart.takeIf { it >= 0 }
+                ?: noteDraft.length
+            val end = editor.selectionEnd.takeIf { it >= 0 } ?: start
+            val edit = CaptureCursorLogic.move(noteDraft, start, end, direction)
+            noteCursorPosition = edit.selStart
+            editor.requestFocus()
+            editor.setSelection(edit.selStart, edit.selEnd)
+            return true
+        }
+        if (translateCapture) {
+            val editor = translateCapturePreview ?: return true
+            val rawStart = editor.selectionStart.takeIf { it >= 0 }
+                ?: translateDisplayCursor(translateInput.length)
+            val rawEnd = editor.selectionEnd.takeIf { it >= 0 } ?: rawStart
+            val edit = CaptureCursorLogic.move(translateInput,
+                translateLogicalIndex(rawStart),
+                translateLogicalIndex(rawEnd), direction)
+            translateCursorPosition = edit.selStart
+            editor.requestFocus()
+            editor.setSelection(translateDisplayCursor(edit.selStart),
+                translateDisplayCursor(edit.selEnd))
+            return true
+        }
+        return false
+    }
+
+    /** Vertical cursor move inside capture fields (spacebar drag). */
+    private fun moveCaptureCursorVertical(direction: Int): Boolean {
+        val f = activeSearchField()
+        if (f != null) {
+            // Single-line search: up = start, down = end.
+            val pos = if (direction < 0) 0 else searchQuery(f).length
+            setSearchEdit(f, CaptureCursorLogic.Edit(searchQuery(f), pos, pos))
+            onCaptureChanged()
+            return true
+        }
+        val editor = when {
+            noteCapture -> notePreview
+            translateCapture -> translateCapturePreview
+            else -> return false
+        } ?: return true
+        val layout = editor.layout ?: return true
+        val cursor = editor.selectionStart.takeIf { it >= 0 }
+            ?: editor.text?.length ?: 0
+        val line = layout.getLineForOffset(cursor)
+        val target = (line + direction).coerceIn(0, layout.lineCount - 1)
+        val offset = if (target == line) {
+            if (direction < 0) 0 else editor.text?.length ?: 0
+        } else {
+            layout.getOffsetForHorizontal(
+                target, layout.getPrimaryHorizontal(cursor))
+        }.coerceIn(0, editor.text?.length ?: 0)
+        editor.requestFocus()
+        editor.setSelection(offset)
+        if (noteCapture) noteCursorPosition = offset
+        if (translateCapture)
+            translateCursorPosition = translateLogicalIndex(offset)
+        return true
+    }
+
+    /** PC Home/End/Del inside capture fields. */
+    private fun captureHomeEnd(toEnd: Boolean) {
+        val f = activeSearchField()
+        if (f != null) {
+            val pos = if (toEnd) searchQuery(f).length else 0
+            setSearchEdit(f, CaptureCursorLogic.Edit(searchQuery(f), pos, pos))
+            onCaptureChanged()
+            return
+        }
+        val editor = when {
+            noteCapture -> notePreview
+            translateCapture -> translateCapturePreview
+            else -> null
+        } ?: return
+        val pos = if (toEnd) editor.text?.length ?: 0 else 0
+        editor.requestFocus()
+        editor.setSelection(pos)
+        if (noteCapture) noteCursorPosition = pos
+        if (translateCapture)
+            translateCursorPosition = translateLogicalIndex(pos)
+    }
+
+    private fun captureForwardDelete() {
+        val f = activeSearchField()
+        if (f != null) {
+            syncSearchSelection(f)
+            val (from, to) = searchSelection(f)
+            setSearchEdit(f, CaptureCursorLogic.deleteAfter(
+                searchQuery(f), from, to))
+            onCaptureChanged()
+            return
+        }
+        if (noteCapture) {
+            val editor = notePreview
+            val start = editor?.selectionStart?.takeIf { it >= 0 }
+                ?: noteDraft.length
+            val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+            val edit = CaptureCursorLogic.deleteAfter(noteDraft, start, end)
+            noteDraft = edit.text
+            noteCursorPosition = edit.selStart
+            onCaptureChanged()
+            return
+        }
+        if (translateCapture && !translateBusy) {
+            val editor = translateCapturePreview
+            val rawStart = editor?.selectionStart?.takeIf { it >= 0 }
+                ?: translateDisplayCursor(translateInput.length)
+            val rawEnd = editor?.selectionEnd?.takeIf { it >= 0 } ?: rawStart
+            val edit = CaptureCursorLogic.deleteAfter(translateInput,
+                translateLogicalIndex(rawStart),
+                translateLogicalIndex(rawEnd))
+            translateInput = edit.text
+            translateCursorPosition = edit.selStart
+            translateResult = null
+            translateStatus = ""
+            onCaptureChanged()
+        }
+    }
+
     /** A captured field changed: live-update its UI in place. */
     private fun onCaptureChanged() {
         when {
@@ -4198,9 +4503,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (captureActive()) {
             // Typing goes to the capture field, not the host app.
             when {
-                gifSearchCapture -> gifQuery = appendSearchCapture(gifQuery, text)
-                emojiSearchCapture -> emojiQuery = appendSearchCapture(emojiQuery, text)
-                langPickerSide != null -> langQuery = appendSearchCapture(langQuery, text)
+                gifSearchCapture -> insertIntoSearch(SearchField.GIF, text, false)
+                emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, text, false)
+                langPickerSide != null -> insertIntoSearch(SearchField.LANG, text, false)
                 noteCapture -> { appendNoteDraft(text); return }
                 else -> {
                     appendTranslateInput(text)
@@ -4246,9 +4551,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun commitChar(output: String) {
         if (captureActive()) {
             when {
-                gifSearchCapture -> gifQuery = appendCaptureChar(gifQuery, output)
-                emojiSearchCapture -> emojiQuery = appendCaptureChar(emojiQuery, output)
-                langPickerSide != null -> langQuery = appendCaptureChar(langQuery, output)
+                gifSearchCapture -> insertIntoSearch(SearchField.GIF, output, true)
+                emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, output, true)
+                langPickerSide != null -> insertIntoSearch(SearchField.LANG, output, true)
                 noteCapture -> {
                     appendNoteCaptureChar(output)
                     return
@@ -4394,6 +4699,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Vertical counterpart of [moveCursor] for 2D spacebar drag. */
     private fun moveCursorVertical(direction: Int) {
+        if (captureActive() && moveCaptureCursorVertical(direction)) return
         val ic = currentInputConnection ?: return
         val code = if (direction > 0) KeyEvent.KEYCODE_DPAD_DOWN
             else KeyEvent.KEYCODE_DPAD_UP
@@ -4404,6 +4710,9 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun moveCursor(direction: Int) {
         resolveMyanmarEPending()
+        // Spacebar drag / D-pad inside Linka's own fields moves that
+        // field's cursor, not the host app's behind the panel.
+        if (captureActive() && moveCaptureCursor(direction)) return
         val ic = currentInputConnection ?: return
         val code = if (direction > 0) KeyEvent.KEYCODE_DPAD_RIGHT
             else KeyEvent.KEYCODE_DPAD_LEFT
@@ -4416,9 +4725,9 @@ class LinkaKeyboardService : InputMethodService() {
         SmartSuggestionLogic.dropLastGrapheme(value)
 
     private fun captureTextBeforeCursor(maxLen: Int): String? = when {
-        gifSearchCapture -> gifQuery.takeLast(maxLen)
-        emojiSearchCapture -> emojiQuery.takeLast(maxLen)
-        langPickerSide != null -> langQuery.takeLast(maxLen)
+        gifSearchCapture -> searchBeforeCursor(SearchField.GIF, maxLen)
+        emojiSearchCapture -> searchBeforeCursor(SearchField.EMOJI, maxLen)
+        langPickerSide != null -> searchBeforeCursor(SearchField.LANG, maxLen)
         noteCapture -> {
             val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
                 ?: noteDraft.length).coerceIn(0, noteDraft.length)
@@ -4437,9 +4746,9 @@ class LinkaKeyboardService : InputMethodService() {
         if (count <= 0) return
         clearTranslateMyanmarState()
         when {
-            gifSearchCapture -> gifQuery = gifQuery.dropLast(count)
-            emojiSearchCapture -> emojiQuery = emojiQuery.dropLast(count)
-            langPickerSide != null -> langQuery = langQuery.dropLast(count)
+            gifSearchCapture -> deleteSearchCount(SearchField.GIF, count)
+            emojiSearchCapture -> deleteSearchCount(SearchField.EMOJI, count)
+            langPickerSide != null -> deleteSearchCount(SearchField.LANG, count)
             noteCapture -> {
                 val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
                     ?: noteDraft.length).coerceIn(0, noteDraft.length)
@@ -4465,9 +4774,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun captureCommitRaw(text: String) {
         if (text.isEmpty()) return
         when {
-            gifSearchCapture -> gifQuery += text
-            emojiSearchCapture -> emojiQuery += text
-            langPickerSide != null -> langQuery += text
+            gifSearchCapture -> insertIntoSearch(SearchField.GIF, text, false)
+            emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, text, false)
+            langPickerSide != null -> insertIntoSearch(SearchField.LANG, text, false)
             noteCapture -> { appendNoteDraft(text); return }
             translateCapture -> { appendTranslateInput(text); return }
         }
@@ -4479,9 +4788,9 @@ class LinkaKeyboardService : InputMethodService() {
             val previousCaptureState = captureMyanmarEState
             captureMyanmarEState = MyanmarEInputLogic.State()
             when {
-                gifSearchCapture -> gifQuery = deleteLastCaptureGrapheme(gifQuery)
-                emojiSearchCapture -> emojiQuery = deleteLastCaptureGrapheme(emojiQuery)
-                langPickerSide != null -> langQuery = deleteLastCaptureGrapheme(langQuery)
+                gifSearchCapture -> deleteSearchOne(SearchField.GIF)
+                emojiSearchCapture -> deleteSearchOne(SearchField.EMOJI)
+                langPickerSide != null -> deleteSearchOne(SearchField.LANG)
                 noteCapture -> {
                     val editor = notePreview
                     val start = editor?.selectionStart?.takeIf { it >= 0 } ?: noteDraft.length
@@ -4622,10 +4931,19 @@ class LinkaKeyboardService : InputMethodService() {
                 return v.substring(0, i)
             }
             when {
-                gifSearchCapture -> gifQuery = trimWord(gifQuery)
-                emojiSearchCapture -> emojiQuery = trimWord(emojiQuery)
-                langPickerSide != null -> langQuery = trimWord(langQuery)
-                noteCapture -> noteDraft = trimWord(noteDraft)
+                gifSearchCapture -> deleteSearchWord(SearchField.GIF)
+                emojiSearchCapture -> deleteSearchWord(SearchField.EMOJI)
+                langPickerSide != null -> deleteSearchWord(SearchField.LANG)
+                noteCapture -> {
+                    val editor = notePreview
+                    val start = editor?.selectionStart?.takeIf { it >= 0 }
+                        ?: noteDraft.length
+                    val end = editor?.selectionEnd?.takeIf { it >= 0 } ?: start
+                    val edit = CaptureCursorLogic.deleteWordBefore(
+                        noteDraft, start, end)
+                    noteDraft = edit.text
+                    noteCursorPosition = edit.selStart
+                }
                 else -> {
                     if (!translateBusy) {
                         val editor = translateCapturePreview
@@ -6212,8 +6530,12 @@ class LinkaKeyboardService : InputMethodService() {
             isCursorVisible = true
             if (Build.VERSION.SDK_INT >= 21) showSoftInputOnFocus = false
             background = null
-            setSelection(text?.length ?: 0)
+            val initialCursor = (noteCursorPosition
+                ?: notePreview?.selectionStart?.takeIf { it >= 0 }
+                ?: noteDraft.length).coerceIn(0, noteDraft.length)
+            setSelection(initialCursor)
         }
+        attachTapCursor(editor) { offset -> noteCursorPosition = offset }
         notePreview = editor
         container.addView(ScrollView(this).apply {
             background = rounded(palette.keyBackground, 13, palette.outline)
@@ -6228,7 +6550,11 @@ class LinkaKeyboardService : InputMethodService() {
         editor.post {
             if (noteCapture && notePreview === editor) {
                 editor.requestFocus()
-                editor.setSelection(editor.text?.length ?: 0)
+                val cursor = (noteCursorPosition
+                    ?: editor.selectionStart.takeIf { it >= 0 }
+                    ?: editor.text?.length ?: 0)
+                    .coerceIn(0, editor.text?.length ?: 0)
+                editor.setSelection(cursor)
             }
         }
         val actions = LinearLayout(this).apply {
@@ -6896,23 +7222,31 @@ class LinkaKeyboardService : InputMethodService() {
             isFocusableInTouchMode = searching
             isCursorVisible = searching
             setText(if (forGif) gifQuery else emojiQuery)
-            setSelection(text.length)
+            val (selFrom, selTo) = searchSelection(
+                if (forGif) SearchField.GIF else SearchField.EMOJI)
+            setSelection(selFrom, selTo)
             background = rounded(palette.keyBackground, 21, palette.outline)
             setPadding(dp(14), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(
                 0, dp(PanelMetrics.EMOJI_SEARCH_FIELD_DP), 1f)
-            attachPressEffect(this)
             setOnClickListener {
                 feedback()
                 if (forGif) { if (!gifSearchMode) enterGifSearch() }
                 else if (!emojiSearchMode) enterEmojiSearch()
             }
         }
+        attachTapCursor(field) { offset ->
+            if (forGif && gifSearchMode)
+                setSearchEdit(SearchField.GIF,
+                    CaptureCursorLogic.Edit(gifQuery, offset, offset))
+            if (!forGif && emojiSearchMode)
+                setSearchEdit(SearchField.EMOJI,
+                    CaptureCursorLogic.Edit(emojiQuery, offset, offset))
+        }
         emojiSearchField = field
         row.addView(field)
         if (searching) {
             field.requestFocus()
-            field.post { field.setSelection(field.text.length) }
         }
         // Clear button: only meaningful with a query; kept in the tree
         // (invisible when empty) so the field width never jumps.
@@ -6925,8 +7259,8 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                if (forGif) { gifQuery = ""; gifLoadedFor = null; updateGifSearchField(); handler.removeCallbacks(gifSearchDebounce); showPanel(Panel.EMOJI) }
-                else { emojiQuery = ""; updateEmojiSearchField(); refreshEmojiResults(); refreshEmojiChips(); if (!emojiSearchMode) showPanel(Panel.EMOJI) }
+                if (forGif) { setSearchQuery(SearchField.GIF, ""); gifLoadedFor = null; updateGifSearchField(); handler.removeCallbacks(gifSearchDebounce); showPanel(Panel.EMOJI) }
+                else { setSearchQuery(SearchField.EMOJI, ""); updateEmojiSearchField(); refreshEmojiResults(); refreshEmojiChips(); if (!emojiSearchMode) showPanel(Panel.EMOJI) }
             }
         }.also { it.tag = "emoji_clear" })
         if (forGif) updateGifSearchField() else updateEmojiSearchField()
@@ -6937,7 +7271,8 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchField?.apply {
             if (text.toString() != gifQuery) {
                 setText(gifQuery)
-                setSelection(gifQuery.length)
+                val (from, to) = searchSelection(SearchField.GIF)
+                setSelection(from, to)
             }
             hint = "Search GIFs"
             setHintTextColor(palette.mutedText)
@@ -6951,7 +7286,8 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchField?.apply {
             if (text.toString() != emojiQuery) {
                 setText(emojiQuery)
-                setSelection(emojiQuery.length)
+                val (from, to) = searchSelection(SearchField.EMOJI)
+                setSelection(from, to)
             }
             hint = "Search emoji"
             setHintTextColor(palette.mutedText)
@@ -6970,13 +7306,14 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun enterGifSearch() { gifSearchMode = true; gifSearchCapture = true; emojiCategory = -4; forceEnglishForSearch(); showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+    private fun enterGifSearch() { gifSearchMode = true; gifSearchCapture = true; emojiCategory = -4; setSearchQuery(SearchField.GIF, gifQuery); forceEnglishForSearch(); showPanel(Panel.EMOJI); updateSuggestionsSoon() }
 
-    private fun exitGifSearch(keepQuery: Boolean = false) { gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) gifQuery = ""; emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+    private fun exitGifSearch(keepQuery: Boolean = false) { gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) setSearchQuery(SearchField.GIF, ""); emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
 
     private fun enterEmojiSearch() {
         emojiSearchMode = true
         emojiSearchCapture = true
+        setSearchQuery(SearchField.EMOJI, emojiQuery)
         forceEnglishForSearch()
         showPanel(Panel.EMOJI)
         updateSuggestionsSoon()
@@ -6986,7 +7323,7 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchMode = false
         emojiSearchCapture = false
         restoreSplitLanguage()
-        if (!keepQuery) emojiQuery = ""
+        if (!keepQuery) setSearchQuery(SearchField.EMOJI, "")
         handler.removeCallbacks(emojiSearchDebounce)
         showPanel(Panel.EMOJI)
         updateSuggestionsSoon()
@@ -7022,7 +7359,8 @@ class LinkaKeyboardService : InputMethodService() {
                 attachPressEffect(this)
                 setOnClickListener {
                     feedback()
-                    gifQuery = if (term == "trending") "" else term
+                    setSearchQuery(SearchField.GIF,
+                        if (term == "trending") "" else term)
                     gifLoadedFor = null
                     updateGifSearchField()
                     handler.removeCallbacks(gifSearchDebounce)
@@ -7067,7 +7405,7 @@ class LinkaKeyboardService : InputMethodService() {
         for (term in (recent + popular).distinct().take(14)) {
             chips.addView(chip(
                 if (term in recent) "🕐 $term" else term) {
-                emojiQuery = term
+                setSearchQuery(SearchField.EMOJI, term)
                 if (!emojiSearchMode) enterEmojiSearch() else {
                     updateEmojiSearchField()
                     refreshEmojiResults()
@@ -7816,6 +8154,9 @@ class LinkaKeyboardService : InputMethodService() {
             background = null
             setSelection(translateDisplayCursor(initialCursor))
         }
+        attachTapCursor(preview) { offset ->
+            translateCursorPosition = translateLogicalIndex(offset)
+        }
         translateCapturePreview = preview
         editor.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
@@ -8100,7 +8441,7 @@ class LinkaKeyboardService : InputMethodService() {
             ?.takeIf { it >= 0 }
         translateCapturePreview = null
         langPickerSide = side
-        langQuery = ""
+        setSearchQuery(SearchField.LANG, "")
         forceEnglishForSearch()
         showPanel(Panel.TRANSLATE)
         updateSuggestionsSoon()
@@ -8108,7 +8449,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun closeLangPicker() {
         langPickerSide = null
-        langQuery = ""
+        setSearchQuery(SearchField.LANG, "")
         restoreSplitLanguage()
         handler.removeCallbacks(langSearchDebounce)
         showPanel(Panel.TRANSLATE)
@@ -8162,16 +8503,27 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener { feedback(); closeLangPicker() }
         })
-        val field = TextView(this).apply {
+        val field = EditText(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             textSize = 14.5f
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = true
             background = rounded(palette.keyBackground, 21, palette.outline)
             setPadding(dp(14), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
         }
+        attachTapCursor(field) { offset ->
+            setSearchEdit(SearchField.LANG,
+                CaptureCursorLogic.Edit(langQuery, offset, offset))
+        }
         langSearchField = field
+        field.requestFocus()
         row.addView(field)
         row.addView(IconView(
             this, Icon.CLOSE, palette.mutedText, 20f
@@ -8182,7 +8534,7 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-                langQuery = ""
+                setSearchQuery(SearchField.LANG, "")
                 updateLangSearchField()
                 refreshLangList()
             }
@@ -8194,10 +8546,14 @@ class LinkaKeyboardService : InputMethodService() {
     private fun updateLangSearchField() {
         langSearchField?.apply {
             val sideName = if (langPickerSide == 0) "from" else "to"
-            text = if (langQuery.isEmpty()) "Translate $sideName…"
-                else langQuery
-            setTextColor(
-                if (langQuery.isEmpty()) palette.mutedText else palette.keyText)
+            hint = "Translate $sideName…"
+            setHintTextColor(palette.mutedText)
+            if (text.toString() != langQuery) {
+                setText(langQuery)
+                val (from, to) = searchSelection(SearchField.LANG)
+                setSelection(from, to)
+            }
+            setTextColor(palette.keyText)
             (parent as? ViewGroup)?.let { row ->
                 for (i in 0 until row.childCount) {
                     val child = row.getChildAt(i)
@@ -8689,7 +9045,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun submitGifSearch() {
         gifSearchMode = false
         gifSearchCapture = false
-        gifQuery = gifQuery.trim()
+        setSearchQuery(SearchField.GIF, gifQuery.trim())
         gifLoadedFor = null
         handler.removeCallbacks(gifSearchDebounce)
         emojiCategory = -4
