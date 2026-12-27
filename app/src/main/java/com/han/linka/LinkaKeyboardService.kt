@@ -7505,7 +7505,7 @@ class LinkaKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), 0, dp(2), 0)
         }
-        for (term in listOf("trending", "funny", "love", "happy", "sad", "wow", "thanks", "good morning", "cat", "dance")) {
+        for (term in SearchChips.gif) {
             val selected = (term == "trending" && gifQuery.isBlank()) ||
                 (term != "trending" && gifQuery.equals(term, ignoreCase = true))
             val label = if (term == "trending") "Trending" else term.replaceFirstChar {
@@ -7570,9 +7570,7 @@ class LinkaKeyboardService : InputMethodService() {
     private fun fillEmojiChips(chips: LinearLayout) {
         chips.removeAllViews()
         val recent = prefs.emojiRecentSearches
-        val popular = listOf("love", "happy", "cat", "dog", "fire",
-            "star", "heart", "food", "money", "party")
-        for (term in (recent + popular).distinct().take(14)) {
+        for (term in (recent + SearchChips.emoji).distinct().take(34)) {
             chips.addView(chip(
                 if (term in recent) "🕐 $term" else term) {
                 setSearchQuery(SearchField.EMOJI, term)
