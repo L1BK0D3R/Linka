@@ -33,7 +33,10 @@ object GifClient {
         /** Alternate renditions, tried if fullUrl is not animated. */
         val altUrls: List<String> = emptyList(),
         /** Provider page, for attribution / share fallback. */
-        val pageUrl: String
+        val pageUrl: String,
+        /** Preview rendition size for masonry cell aspect; 0 = unknown. */
+        val width: Int = 0,
+        val height: Int = 0
     )
 
     fun attribution(): String = "Powered by GIPHY"
@@ -56,9 +59,17 @@ object GifClient {
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
             val images = item.optJSONObject("images") ?: continue
-            val preview = images.optJSONObject("fixed_width")?.optString("url").orEmpty()
-            val full = images.optJSONObject("original")?.optString("url")
+            val previewObj = images.optJSONObject("fixed_width")
+            val preview = previewObj?.optString("url").orEmpty()
+            val originalObj = images.optJSONObject("original")
+            val full = originalObj?.optString("url")
                 ?.ifEmpty { preview } ?: preview
+            // GIPHY reports rendition size as strings; preview dims drive
+            // the masonry cell aspect, original is the fallback.
+            val dimObj = previewObj?.takeIf { it.optString("width").toIntOrNull() != null }
+                ?: originalObj
+            val gifW = dimObj?.optString("width")?.toIntOrNull() ?: 0
+            val gifH = dimObj?.optString("height")?.toIntOrNull() ?: 0
             if (preview.isEmpty() || full.isEmpty()) continue
             out.add(
                 GifItem(
@@ -66,7 +77,9 @@ object GifClient {
                     title = item.optString("title", "GIF"),
                     previewUrl = preview,
                     fullUrl = full,
-                    pageUrl = item.optString("url", "https://giphy.com")
+                    pageUrl = item.optString("url", "https://giphy.com"),
+                    width = gifW,
+                    height = gifH
                 )
             )
         }

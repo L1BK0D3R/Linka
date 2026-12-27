@@ -334,9 +334,13 @@ class SettingsActivity : Activity() {
                 ).joinToString(" • "),
                 "microphone mic photos photo gallery storage permission internet vibration"
             ) { listOf(permissionsCard()) },
+            Page("About", Icon.GLOBE,
+                "Linka ${Updater.installedDisplay(this)} · website",
+                "about website linka page info version features download"
+            ) { listOf(aboutCard(), websiteCard()) },
             Page("App update", Icon.REFRESH, Updater.installedDisplay(this),
-                "update version github release download install website about linka page"
-            ) { listOf(updateCard(), websiteCard()) },
+                "update version github release download install"
+            ) { listOf(updateCard()) },
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
                 "backup export import restore saved shortcuts learned words file") { listOf(backupCard()) },
             Page("Privacy", Icon.INCOGNITO, "On-device processing",
@@ -491,7 +495,7 @@ class SettingsActivity : Activity() {
             "AI & language" to listOf("AI (Gemini)", "Voice", "Offline Translation"),
             "Tools & shortcuts" to listOf("Duck email", "GIF & Stickers", "Saved & Shortcuts"),
             "Privacy & data" to listOf("Permissions", "Backup", "Privacy"),
-            "About" to listOf("App update")
+            "About" to listOf("About", "App update")
         )
         val allPages = pages().associateBy { it.label }
         // (page, row, divider above it or null, group card)
@@ -1043,23 +1047,102 @@ class SettingsActivity : Activity() {
             })
         }
 
-    /** About: Linka website, opens in the browser. */
+
+    /** About page identity: app icon, name, version. */
+    private fun aboutCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(ImageView(this@SettingsActivity).apply {
+                setImageResource(applicationInfo.icon)
+                contentDescription = "Linka app icon"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+            })
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Linka လင်္ကာ"
+                    textSize = 18f
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(fg)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = Updater.installedDisplay(this@SettingsActivity) +
+                        " · Myanmar, English & PC keyboard"
+                    textSize = 13.5f
+                    setTextColor(muted)
+                    setPadding(0, dp(3), 0, 0)
+                })
+            })
+        })
+    }
+
+    /**
+     * About: Linka website. Same Material You row language as the
+     * section list — tonal icon container, title + summary, chevron —
+     * so it reads as a tappable destination, not a text block.
+     */
     private fun websiteCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(12), dp(14))
+            minimumHeight = dp(72)
             isClickable = true
             isFocusable = true
-            contentDescription = "Open Linka website"
+            foreground = ripple(null, 20)
+            contentDescription = "Open Linka website in browser"
             setOnClickListener {
                 runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://l1bk0d3r.github.io/Linka/")))
                 }.onFailure { toast("No browser found") }
             }
-            addView(rowLabel("Website"))
-            addView(body("l1bk0d3r.github.io/Linka — features, info " +
-                "and download. Tap to open."))
+            addView(FrameLayout(this@SettingsActivity).apply {
+                background = rounded(primaryContainer, 14)
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                addView(IconView(this@SettingsActivity, Icon.GLOBE,
+                    onPrimaryContainer, 24f).apply {
+                    layoutParams = FrameLayout.LayoutParams(dp(26), dp(26)).apply {
+                        gravity = Gravity.CENTER
+                    }
+                })
+            })
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Linka website"
+                    textSize = 16f
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(fg)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "l1bk0d3r.github.io/Linka · features & download"
+                    textSize = 13.5f
+                    setTextColor(muted)
+                    setPadding(0, dp(2), 0, 0)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+            })
+            addView(IconView(this@SettingsActivity, Icon.CHEVRON_RIGHT,
+                muted, 20f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(48))
+            })
         })
     }
 

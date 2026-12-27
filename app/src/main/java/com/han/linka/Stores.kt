@@ -279,7 +279,8 @@ class GifRecents(context: Context) {
             val alt = o.optJSONArray("alt")?.let { values ->
                 (0 until values.length()).mapNotNull { values.optString(it).ifBlank { null } }
             }.orEmpty()
-            GifClient.GifItem(id, title, preview, full, alt, page)
+            GifClient.GifItem(id, title, preview, full, alt, page,
+                o.optInt("w"), o.optInt("h"))
         }
     }
 
@@ -294,6 +295,8 @@ class GifRecents(context: Context) {
                 put("full", gif.fullUrl)
                 put("alt", JSONArray().apply { gif.altUrls.forEach { put(it) } })
                 put("page", gif.pageUrl)
+                put("w", gif.width)
+                put("h", gif.height)
             })
         }
         sp.edit().putString("recent", arr.toString()).apply()

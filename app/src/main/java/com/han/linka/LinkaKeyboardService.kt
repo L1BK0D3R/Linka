@@ -9073,58 +9073,7 @@ class LinkaKeyboardService : InputMethodService() {
             gifItems.isEmpty() ->
                 container.addView(gifStatus("No GIFs found."))
             else -> {
-                val grid = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                }
-                var i = 0
-                while (i < gifItems.size) {
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                    }
-                    for (j in 0 until 3) {
-                        val item = gifItems.getOrNull(i + j)
-                        row.addView(ImageView(this).apply {
-                            // v2.17: fit whole GIF, no crop (see above).
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    clipToOutline = true
-                            background = rounded(palette.keyBackground, 10)
-                            contentDescription = item?.title?.let {
-                                "$it. Tap to insert; long-press to share."
-                            } ?: "GIF preview loading"
-                            background = rounded(palette.keyBackground, 10, palette.outline)
-                            layoutParams = LinearLayout.LayoutParams(
-                                0, dp(PanelMetrics.GIF_CELL_DP), 1f)
-                                .apply { setMargins(
-                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP),
-                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP),
-                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP),
-                                    dp(PanelMetrics.GRID_CELL_MARGIN_DP)) }
-                            if (item != null) {
-                                loadGifPreview(this, item)
-                                attachPressEffect(this)
-                                setOnClickListener {
-                                    feedback()
-                                    insertGif(item)
-                                }
-                                setOnLongClickListener {
-                                    feedback()
-                                    shareGif(item)
-                                    true
-                                }
-                            }
-                        })
-                    }
-                    grid.addView(row)
-                    i += 3
-                }
-                container.addView(ScrollView(this).apply {
-                    isVerticalScrollBarEnabled = false
-                    clipToPadding = true
-                    setPadding(0, dp(4), 0, 0)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                    addView(grid)
-                })
+                container.addView(buildGifMasonry(gifItems))
             }
         }
         container.addView(TextView(this).apply {
@@ -9149,56 +9098,7 @@ class LinkaKeyboardService : InputMethodService() {
             content.addView(gifStatus("No recently used GIFs yet. Insert a GIF and it will appear here."))
             return content
         }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        var i = 0
-        while (i < items.size) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (j in 0 until 3) {
-                val item = items.getOrNull(i + j)
-                row.addView(ImageView(this).apply {
-                    // v2.17: fit whole GIF, no crop (see above).
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    clipToOutline = true
-                    background = rounded(palette.keyBackground, 10, palette.outline)
-                    contentDescription = item?.title?.let {
-                        "$it. Tap to insert; long-press to share."
-                    } ?: "Empty recent GIF slot"
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, dp(PanelMetrics.GIF_CELL_DP), 1f
-                    ).apply {
-                        setMargins(
-                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
-                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
-                            dp(PanelMetrics.GRID_CELL_MARGIN_DP),
-                            dp(PanelMetrics.GRID_CELL_MARGIN_DP)
-                        )
-                    }
-                    if (item != null) {
-                        loadGifPreview(this, item)
-                        attachPressEffect(this)
-                        setOnClickListener {
-                            feedback()
-                            insertGif(item)
-                        }
-                        setOnLongClickListener {
-                            feedback()
-                            shareGif(item)
-                            true
-                        }
-                    }
-                })
-            }
-            grid.addView(row)
-            i += 3
-        }
-        content.addView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            clipToPadding = true
-            setPadding(0, dp(4), 0, 0)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            addView(grid)
-        })
+        content.addView(buildGifMasonry(items))
         content.addView(TextView(this).apply {
             text = GifClient.attribution() + " · tap to insert · long-press to share"
             textSize = 11f
@@ -9208,6 +9108,73 @@ class LinkaKeyboardService : InputMethodService() {
         })
         return content
     }
+
+    /**
+     * v2.18 masonry: 3 columns, each cell height = column width x the
+     * GIF's own aspect ratio, so the GIF fills its cell exactly — no
+     * letterbox space, no crop. Height is set from the measured width
+     * (exact in docked and floating), and re-set if the width changes.
+     */
+    private fun buildGifMasonry(items: List<GifClient.GifItem>): View {
+        val columnsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val ratios = items.map { GifMasonryLogic.ratio(it.width, it.height) }
+        val assignment = GifMasonryLogic.assignColumns(ratios)
+        for (columnItems in assignment) {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            for (index in columnItems) column.addView(gifCell(items[index]))
+            columnsRow.addView(column)
+        }
+        return ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = true
+            setPadding(0, dp(4), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(columnsRow)
+        }
+    }
+
+    private fun gifCell(item: GifClient.GifItem): ImageView =
+        ImageView(this).apply {
+            // Cell aspect == GIF aspect, so FIT_CENTER fills it fully.
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            clipToOutline = true
+            background = rounded(palette.keyBackground, 10, palette.outline)
+            contentDescription =
+                "${item.title}. Tap to insert; long-press to share."
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.GIF_CELL_DP)
+            ).apply {
+                val m = dp(PanelMetrics.GRID_CELL_MARGIN_DP)
+                setMargins(m, m, m, m)
+            }
+            addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
+                val w = right - left
+                if (w > 0 && w != oldRight - oldLeft) {
+                    val h = GifMasonryLogic.cellHeightPx(w, item.width, item.height)
+                    if (h > 0 && view.layoutParams.height != h) {
+                        view.layoutParams = view.layoutParams.apply { height = h }
+                    }
+                }
+            }
+            loadGifPreview(this, item)
+            attachPressEffect(this)
+            setOnClickListener {
+                feedback()
+                insertGif(item)
+            }
+            setOnLongClickListener {
+                feedback()
+                shareGif(item)
+                true
+            }
+        }
 
     private fun gifStatus(text: String): TextView = TextView(this).apply {
         this.text = text

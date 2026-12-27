@@ -139,8 +139,8 @@ fun main() {
             .contains("if (toolbarExpanded)"))
 
     // --- Version / docs ---
-    check("versionName 2.17", gradle.contains("versionName = \"2.17\""))
-    check("README version 2.17", readme.contains("Current app version | `2.17`"))
+    check("versionName 2.18", gradle.contains("versionName = \"2.18\""))
+    check("README version 2.18", readme.contains("Current app version | `2.18`"))
     check("README no Formal action",
         !readme.contains("Translate / Formal / Shorten"))
     check("README seamless nav note",
