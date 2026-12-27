@@ -132,46 +132,106 @@ class ClipboardStore(context: Context) {
     }
 }
 
-/** Recently typed words, used to boost suggestions. Stored locally only. */
+/** Recently typed words, used to boost suggestions. Stored locally only.
+ *  Words the user added on purpose in Settings -> Personal dictionary
+ *  are flagged custom and always rank ahead of auto-learned words. */
 class RecentWords(context: Context) {
     private val sp = context.getSharedPreferences("linka_words", Context.MODE_PRIVATE)
 
-    fun all(): List<String> {
-        val raw = sp.getString(KEY, "[]") ?: "[]"
+    private fun readList(key: String): List<String> {
+        val raw = sp.getString(key, "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
         return (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
     }
 
+    private fun writeList(key: String, words: List<String>) {
+        val arr = JSONArray()
+        words.distinctBy { it.lowercase() }.take(MAX_WORDS).forEach { arr.put(it) }
+        sp.edit().putString(key, arr.toString()).apply()
+    }
+
+    /** Custom words first, then learned, de-duplicated. */
+    fun all(): List<String> =
+        PersonalDictionaryLogic.entries(readList(KEY), customWords())
+            .map { it.word }
+
+    fun customWords(): List<String> = readList(KEY_CUSTOM)
+
+    fun isCustom(word: String): Boolean =
+        customWords().any { it.equals(word, ignoreCase = true) }
+
     fun learn(word: String) {
         val w = word.trim()
         if (w.length < 2 || w.length > 40) return
-        val next = ArrayList<String>()
-        next.add(w)
-        next.addAll(all().filter { !it.equals(w, ignoreCase = true) })
-        val arr = JSONArray()
-        next.take(MAX_WORDS).forEach { arr.put(it) }
-        sp.edit().putString(KEY, arr.toString()).apply()
+        // Typing a custom word must not demote it into the learned list.
+        if (isCustom(w)) return
+        writeList(KEY, listOf(w) + readList(KEY).filter {
+            !it.equals(w, ignoreCase = true)
+        })
     }
 
-    fun clear() = sp.edit().remove(KEY).apply()
+    /** Add a word on purpose; it ranks ahead of learned words. */
+    fun addCustom(word: String): Boolean {
+        val w = PersonalDictionaryLogic.validate(word) ?: return false
+        writeList(KEY_CUSTOM, listOf(w) + customWords().filter {
+            !it.equals(w, ignoreCase = true)
+        })
+        writeList(KEY, readList(KEY).filter {
+            !it.equals(w, ignoreCase = true)
+        })
+        return true
+    }
+
+    /** Edit a word in place, keeping its custom/learned status. */
+    fun rename(old: String, new: String): Boolean {
+        val w = PersonalDictionaryLogic.validate(new) ?: return false
+        return if (isCustom(old)) {
+            writeList(KEY_CUSTOM,
+                PersonalDictionaryLogic.renamed(customWords(), old, w))
+            writeList(KEY, readList(KEY).filter {
+                !it.equals(w, ignoreCase = true)
+            })
+            true
+        } else if (readList(KEY).any { it.equals(old, ignoreCase = true) }) {
+            writeList(KEY,
+                PersonalDictionaryLogic.renamed(readList(KEY), old, w))
+            true
+        } else false
+    }
+
+    fun clear() = sp.edit().remove(KEY).remove(KEY_CUSTOM).apply()
 
     /** Forget one learned word (MBoard: hold a suggestion to forget it). */
     fun forget(word: String): Boolean {
         val before = all()
-        val after = before.filter { !it.equals(word, ignoreCase = true) }
-        if (after.size == before.size) return false
-        replaceAll(after)
-        return true
+        writeList(KEY, readList(KEY).filter {
+            !it.equals(word, ignoreCase = true)
+        })
+        writeList(KEY_CUSTOM, customWords().filter {
+            !it.equals(word, ignoreCase = true)
+        })
+        return all().size != before.size
     }
 
     fun replaceAll(words: List<String>) {
-        val arr = JSONArray()
-        words.distinctBy { it.lowercase() }.take(MAX_WORDS).forEach { arr.put(it) }
-        sp.edit().putString(KEY, arr.toString()).apply()
+        // Keep the custom flag only for words still present.
+        val kept = words.map { it.lowercase() }.toSet()
+        writeList(KEY_CUSTOM, customWords().filter {
+            it.lowercase() in kept
+        })
+        writeList(KEY, words)
+    }
+
+    fun replaceCustom(words: List<String>) {
+        val valid = words.mapNotNull { PersonalDictionaryLogic.validate(it) }
+        writeList(KEY_CUSTOM, valid)
+        val custom = valid.map { it.lowercase() }.toSet()
+        writeList(KEY, readList(KEY).filter { it.lowercase() !in custom })
     }
 
     companion object {
         private const val KEY = "recent_words"
+        private const val KEY_CUSTOM = "custom_words"
         private const val MAX_WORDS = 300
     }
 }

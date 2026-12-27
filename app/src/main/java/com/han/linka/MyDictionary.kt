@@ -266,14 +266,18 @@ object MyDictionary {
                 split--
             }
         }
-        // 3) Correction: same first letter, small edit distance.
+        // 3) Correction: same first letter, keyboard-weighted
+        // distance (transposition / missing / extra sign are cheap),
+        // authored forms before imported ones.
         if (out.isEmpty() && prefix.length >= 3) {
-            bucket(prefix)
-                .map { it to editDistance(prefix, it) }
-                .filter { it.second in 1..2 }
-                .sortedWith(compareBy({ it.second }, { it.first.length }))
+            val authored = bucket(prefix)
+            val pool = authored + (index?.correctionCandidates(prefix)
+                ?: emptyList())
+            AutocorrectLogic.rank(prefix, pool) { w ->
+                if (w in authored) 0.25 else 0.0
+            }.filter { it.score <= 1.3 }
                 .take(limit)
-                .forEach { out.add(it.first) }
+                .forEach { out.add(it.word) }
         }
         return out.take(limit)
     }

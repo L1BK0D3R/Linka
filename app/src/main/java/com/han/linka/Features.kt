@@ -70,6 +70,9 @@ object Backup {
         val words = JSONArray()
         RecentWords(context).all().forEach { words.put(it) }
         root.put("learnedWords", words)
+        val customWords = JSONArray()
+        RecentWords(context).customWords().forEach { customWords.put(it) }
+        root.put("customWords", customWords)
         val bigrams = JSONObject()
         for ((k, v) in BigramStore(context).allMap()) {
             val arr = JSONArray(); v.forEach { arr.put(it) }
@@ -181,6 +184,11 @@ object Backup {
             }
         }
         words.replaceAll(mergedWords.take(300))
+        // Custom words (v2.22+ backups): merge, keep custom status.
+        val customArr = root.optJSONArray("customWords") ?: JSONArray()
+        for (i in 0 until customArr.length()) {
+            if (words.addCustom(customArr.optString(i))) wordCount++
+        }
 
         val bigrams = BigramStore(context)
         val bigramObj = root.optJSONObject("nextWords")

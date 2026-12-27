@@ -26,7 +26,17 @@ object Dictionary {
         "hungry thirsty tired sleepy beautiful wonderful amazing " +
         "important different difficult easy simple problem question " +
         "answer message phone computer keyboard language english " +
-        "myanmar hotel guest room towel breakfast dinner lunch"
+        "myanmar hotel guest room towel breakfast dinner lunch " +
+        "head hand hands face eye eyes ear mouth hair body foot feet " +
+        "day week month year time place thing things way man woman " +
+        "child children people world life point government system " +
+        "program work night point home water room mother area money " +
+        "story fact month lot right study book word business issue " +
+        "side kind head house service friend father power hour game " +
+        "line end member law car city community name team minute idea " +
+        "kid body information back parent face others level office " +
+        "door health person art war history party result change " +
+        "morning reason research girl boy moment air teacher force"
         ).split(" ").toSet()
 
     fun isKnownEnglish(word: String): Boolean =
@@ -168,7 +178,32 @@ object Dictionary {
         "nigth" to "night", "hapy" to "happy", "birhtday" to "birthday"
     )
 
-    /** Conservative autocorrect: known typos + edit-distance-1 only. */
+    private fun correctionPool(lower: String): List<String> =
+        words + (index?.correctionCandidates(
+            lower, AutocorrectLogic.firstLetterVariants(lower))
+            ?: emptyList())
+
+    private fun correctionBonus(
+        recent: List<String>, extra: List<String>
+    ): (String) -> Double {
+        val recentSet = recent.map { it.lowercase() }.toSet()
+        val extraSet = extra.map { it.lowercase() }.toSet()
+        return { w ->
+            when {
+                w in extraSet -> 0.45
+                w in recentSet -> 0.4
+                w in words || w in commonBoost -> 0.25
+                else -> 0.0
+            }
+        }
+    }
+
+    /**
+     * Keyboard-aware autocorrect (v2.22): adjacent-key slips
+     * (heaf -> head), transpositions (teh -> the), missing/extra
+     * letters, weighted by [AutocorrectLogic] with a frequency
+     * bonus for common words. Valid/recent/custom words never change.
+     */
     fun autoCorrect(word: String, recent: List<String>,
                     extra: List<String> = emptyList()): String? {
         val lower = word.lowercase()
@@ -176,31 +211,22 @@ object Dictionary {
             recent.any { it.equals(word, true) } ||
             extra.any { it.equals(word, true) }) return null
         typoFixes[lower]?.let { return matchCase(word, it) }
-        if (lower.length < 4) return null
-        val pool = words + (index?.correctionCandidates(lower) ?: emptyList())
-        val near = pool.distinct().filter { editDistance(lower, it) == 1 }
-        // Built-in (frequency-ordered) candidate wins ties; only a
-        // unique imported candidate autocorrects on Space.
-        val builtin = near.filter { it in words }
-        return when {
-            builtin.size == 1 -> matchCase(word, builtin[0])
-            builtin.isEmpty() && near.size == 1 -> matchCase(word, near[0])
-            else -> null
-        }
+        if (lower.length < 3) return null
+        val ranked = AutocorrectLogic.rank(
+            lower, correctionPool(lower), correctionBonus(recent, extra))
+        return AutocorrectLogic.pick(lower, ranked)
+            ?.let { matchCase(word, it) }
     }
 
-    /** Spelling corrections (edit distance 1-2) for a mistyped word. */
+    /** Spelling corrections, best (keyboard-weighted) first. */
     fun corrections(word: String, limit: Int = 3): List<String> {
         val lower = word.lowercase()
         if (lower.length < 3 || lower in words ||
             index?.contains(lower) == true) return emptyList()
-        val pool = words + (index?.correctionCandidates(lower) ?: emptyList())
-        return pool.distinct()
-            .map { it to editDistance(lower, it) }
-            .filter { it.second in 1..2 }
-            .sortedBy { it.second }
+        return AutocorrectLogic.rank(
+            lower, correctionPool(lower), correctionBonus(emptyList(), emptyList()))
             .take(limit)
-            .map { matchCase(word, it.first) }
+            .map { matchCase(word, it.word) }
     }
 
     private fun editDistance(a: String, b: String): Int {

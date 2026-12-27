@@ -47,6 +47,40 @@ fun main() {
     check("known typo autocorrects",
         Dictionary.autoCorrect("teh", emptyList()) == "the")
 
+    // v2.22 keyboard-aware autocorrect corpus: adjacent-key slips,
+    // transpositions, missing/extra letters.
+    val corpus = mapOf(
+        "heaf" to "head", "gead" to "head", "teh" to "the",
+        "recieve" to "receive", "seperate" to "separate",
+        "definately" to "definitely", "becuase" to "because",
+        "freind" to "friend", "keybaord" to "keyboard",
+        "mesage" to "message", "tomorow" to "tomorrow",
+        "moring" to "morning", "nigth" to "night",
+        "hapy" to "happy", "birhtday" to "birthday",
+        "thak" to "thank", "helllo" to "hello",
+        "wrld" to "world", "peple" to "people",
+        "langauge" to "language", "goverment" to "government",
+        "yesteday" to "yesterday", "addres" to "address",
+        "libary" to "library", "enviroment" to "environment"
+    )
+    for ((typo, want) in corpus) {
+        val got = Dictionary.autoCorrect(typo, emptyList())
+        println("autocorrect $typo -> $got (want $want)")
+        check("autocorrect $typo", got == want)
+    }
+    check("capitalized typo", Dictionary.autoCorrect("Heaf", emptyList()) == "Head")
+    check("custom word never corrected",
+        Dictionary.autoCorrect("heaf", listOf("heaf")) == null)
+    check("gibberish not corrected",
+        Dictionary.autoCorrect("xqzwkj", emptyList()) == null)
+    check("corrections rank head first",
+        Dictionary.corrections("heaf").firstOrNull() == "head")
+
+    // Myanmar correction: missing final sign still suggests the word.
+    check("myanmar missing-sign correction",
+        MyDictionary.suggest("ကျေးဇူ", emptyList())
+            .any { it.startsWith("ကျေးဇူး") })
+
     // Context next-word.
     check("i am context", Dictionary.nextWord("am", emptyList())
         .contains("fine"))

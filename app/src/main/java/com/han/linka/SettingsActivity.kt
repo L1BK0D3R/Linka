@@ -294,6 +294,11 @@ class SettingsActivity : Activity() {
             ) { listOf(customizerCard()) },
             Page("Typing", Icon.KEYBOARD, typingBits,
                 "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume preview capitalize double space paste long press learned myanmar smart input mode e pre vowel unicode reorder") { listOf(typingCard()) },
+            Page("Personal dictionary", Icon.BOOKMARK,
+                "${RecentWords(this).customWords().size} custom • " +
+                    "${RecentWords(this).all().size} words",
+                "personal dictionary learned words custom words add edit delete search vocabulary names"
+            ) { listOf(personalDictionaryCard()) },
             Page("Floating keyboard", Icon.FLOATING,
                 if (prefs.floatingMode) "On • drag pill to move"
                 else "Off • docked keyboard",
@@ -494,7 +499,7 @@ class SettingsActivity : Activity() {
         val groups = listOf(
             "Keyboard setup" to listOf("Getting started", "Setup"),
             "Personalization" to listOf("Appearance", "Customize keyboard", "Floating keyboard"),
-            "Typing" to listOf("Typing"),
+            "Typing" to listOf("Typing", "Personal dictionary"),
             "Toolbar" to listOf("Toolbar"),
             "AI & language" to listOf("AI (Gemini)", "Voice", "Offline Translation"),
             "Tools & shortcuts" to listOf("Duck email", "GIF & Stickers", "Saved & Shortcuts"),
@@ -2179,8 +2184,9 @@ class SettingsActivity : Activity() {
             addView(body("Hold a key and slide for its alternate. " +
                 "Flick Space to switch language; hold Space and drag " +
                 "in any direction for the 2D cursor."))
-            addView(secondaryButton("Manage learned words") {
-                showPersonalDictionaryDialog()
+            addView(secondaryButton("Personal dictionary") {
+                currentPage = "Personal dictionary"
+                buildUi()
             }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Clear learned words & predictions") {
                 AlertDialog.Builder(this@SettingsActivity)
@@ -2198,115 +2204,197 @@ class SettingsActivity : Activity() {
         })
     }
 
-    /** Manage words learned automatically or added manually. */
-    private fun showPersonalDictionaryDialog() {
-        val store = RecentWords(this)
-        val words = store.all()
-        val content = LinearLayout(this).apply {
+    /**
+     * Personal dictionary manager (v2.22): custom words (added on
+     * purpose, rank first in suggestions) + auto-learned words, with
+     * search, add, edit and delete. Export/import rides on Backup.
+     */
+    private fun personalDictionaryCard(): View = cardView {
+        val store = RecentWords(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(dp(20), dp(16), dp(20), dp(4))
+            addView(rowLabel("Your words"))
+            addView(body(
+                "Custom words you add here rank first in suggestions. " +
+                    "Learned words are picked up as you type — delete " +
+                    "any that were learned by mistake. Words are " +
+                    "included in Backup export/import."))
+        })
+
+        val listBox = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val countLabel = body("").apply {
+            setPadding(dp(20), dp(8), dp(20), dp(4))
         }
 
-        if (words.isEmpty()) {
-            content.addView(TextView(this).apply {
-                text = "No learned words yet. Add words you use often."
-                textSize = 14f
-                setTextColor(muted)
-                setPadding(0, dp(12), 0, dp(12))
-            })
-        } else {
-            content.addView(TextView(this).apply {
-                text = "Tap a word to remove it. Long-press suggestions on the keyboard to forget them quickly."
-                textSize = 13f
-                setTextColor(muted)
-                setPadding(0, dp(4), 0, dp(10))
-            })
-            val list = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+        fun rebuild(query: String) {
+            listBox.removeAllViews()
+            val entries = PersonalDictionaryLogic.entries(
+                store.all(), store.customWords(), query)
+            val custom = store.customWords().size
+            countLabel.text =
+                "$custom custom • ${store.all().size - custom} learned" +
+                    if (query.isNotBlank()) " • ${entries.size} match" else ""
+            if (entries.isEmpty()) {
+                listBox.addView(body(
+                    if (query.isNotBlank()) "No words match your search."
+                    else "No words yet. Add a name or word you use often."
+                ).apply { setPadding(dp(20), dp(12), dp(20), dp(16)) })
+                return
             }
-            words.forEach { word ->
-                list.addView(TextView(this).apply {
-                    text = word
-                    textSize = 16f
-                    setTextColor(fg)
+            for ((i, entry) in entries.take(150).withIndex()) {
+                if (i > 0) listBox.addView(dividerView())
+                listBox.addView(LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    minHeight = dp(48)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    background = ripple(null, 8)
-                    isClickable = true
-                    setOnClickListener {
+                    setPadding(dp(20), dp(6), dp(8), dp(6))
+                    minimumHeight = dp(52)
+                    addView(LinearLayout(this@SettingsActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        addView(TextView(this@SettingsActivity).apply {
+                            text = entry.word
+                            textSize = 16f
+                            setTextColor(fg)
+                        })
+                        addView(TextView(this@SettingsActivity).apply {
+                            text = if (entry.custom) "Custom" else "Learned"
+                            textSize = 12f
+                            setTextColor(if (entry.custom) primary else muted)
+                        })
+                    })
+                    addView(secondaryButton("Edit") {
+                        showEditPersonalWordDialog(entry.word) { rebuild(query) }
+                    }.apply {
+                        minHeight = dp(40)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
+                    })
+                    addView(secondaryButton("Delete") {
                         AlertDialog.Builder(this@SettingsActivity)
-                            .setTitle("Remove learned word?")
-                            .setMessage("Remove \"$word\" from your learned words?")
+                            .setTitle("Delete word?")
+                            .setMessage(
+                                "Remove \"${entry.word}\" from your " +
+                                    "personal dictionary?")
                             .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Remove") { _, _ ->
-                                store.forget(word)
-                                toast("Removed \"$word\"")
-                                showPersonalDictionaryDialog()
+                            .setPositiveButton("Delete") { _, _ ->
+                                store.forget(entry.word)
+                                toast("Deleted \"${entry.word}\"")
+                                rebuild(query)
                             }
                             .show()
-                    }
-                })
-                list.addView(View(this).apply {
-                    setBackgroundColor(divider)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+                    }.apply {
+                        minHeight = dp(40)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
+                        ).apply { marginStart = dp(6) }
+                    })
                 })
             }
-            content.addView(ScrollView(this).apply {
-                isFillViewport = true
-                addView(list)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(320))
+            if (entries.size > 150) {
+                listBox.addView(body(
+                    "Showing first 150 — search to narrow down."
+                ).apply { setPadding(dp(20), dp(10), dp(20), dp(14)) })
+            }
+        }
+
+        val search = inputField("Search words").apply {
+            setSingleLine(true)
+            layoutParams = matchWrap(top = 10).apply {
+                setMargins(dp(16), dp(10), dp(16), 0)
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(
+                    c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(
+                    c: CharSequence?, a: Int, b: Int, d: Int) {
+                    rebuild(c?.toString() ?: "")
+                }
+                override fun afterTextChanged(e: Editable?) {}
             })
         }
+        addView(search)
+        addView(countLabel)
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Learned words (${words.size})")
-            .setView(content)
-            .setNeutralButton("Add word", null)
-            .setPositiveButton("Done", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                dialog.dismiss()
-                showAddPersonalWordDialog()
-            }
+        val addField = inputField("Add a custom word").apply {
+            setSingleLine(true)
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        dialog.show()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(4))
+            addView(addField)
+            addView(primaryButton("Add") {
+                val word = PersonalDictionaryLogic.validate(
+                    addField.text.toString())
+                if (word == null) {
+                    toast("Enter one word (2–40 characters)")
+                } else if (store.addCustom(word)) {
+                    addField.setText("")
+                    toast("Added \"$word\"")
+                    rebuild(search.text.toString())
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            })
+        })
+
+        addView(listBox)
+        rebuild("")
+
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+            addView(secondaryButton("Export / import via Backup") {
+                currentPage = "Backup"
+                buildUi()
+            }.apply { layoutParams = matchWrap() })
+        })
     }
 
-    private fun showAddPersonalWordDialog() {
+    private fun showEditPersonalWordDialog(
+        old: String, onSaved: () -> Unit
+    ) {
         val edit = EditText(this).apply {
-            hint = "Enter one word"
+            setText(old)
+            setSelection(old.length)
+            hint = "One word"
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Add personal word")
+            .setTitle("Edit word")
             .setView(edit)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Add", null)
+            .setPositiveButton("Save", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val word = edit.text.toString().trim()
-                if (word.length !in 2..40 || word.any { it.isWhitespace() }) {
-                    toast("Enter one word (2–40 characters)")
-                    return@setOnClickListener
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val word = PersonalDictionaryLogic.validate(
+                        edit.text.toString())
+                    if (word == null) {
+                        toast("Enter one word (2–40 characters)")
+                        return@setOnClickListener
+                    }
+                    if (RecentWords(this@SettingsActivity)
+                            .rename(old, word)) {
+                        dialog.dismiss()
+                        toast("Saved \"$word\"")
+                        onSaved()
+                    } else {
+                        toast("Could not save. Please try again.")
+                    }
                 }
-                val store = RecentWords(this@SettingsActivity)
-                store.learn(word)
-                val saved = store.all().any { it.equals(word, ignoreCase = true) }
-                if (!saved) {
-                    toast("Could not save this word. Please try again.")
-                    return@setOnClickListener
-                }
-                dialog.dismiss()
-                toast("Added \"$word\"")
-                edit.postDelayed({ showPersonalDictionaryDialog() }, 200)
-            }
         }
         dialog.show()
     }

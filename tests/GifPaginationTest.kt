@@ -1,7 +1,7 @@
 import com.han.linka.GifPaginationLogic
 import java.io.File
 
-// v2.21: GIF category/search/trending pagination — 50/page (was a
+// v2.22: GIF category/search/trending pagination — 50/page (was a
 // single fixed 24), scroll loads more, dedupe, cap.
 fun main() {
     var checks = 0; var failures = 0
@@ -33,8 +33,8 @@ fun main() {
     val svc = File("app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
     check("scroll triggers load more", svc.contains("remaining < dp(600)) loadMoreGifs()"))
     check("append in place", svc.contains("columns[best].addView(gifCell(item))"))
-    check("version 2.21",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.21\""))
+    check("version 2.22",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.22\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
