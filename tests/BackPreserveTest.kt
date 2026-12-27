@@ -114,8 +114,8 @@ fun main() {
     check("search results pref shared",
         File("app/src/main/java/com/han/linka/Prefs.kt").readText()
             .contains("\"search_results_height_dp\""))
-    check("version 2.20",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.20\""))
+    check("version 2.21",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.21\""))
 
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

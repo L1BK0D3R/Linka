@@ -37,7 +37,7 @@ fun main() {
         svc.indexOf("private fun buildGifContent"),
         svc.indexOf("private fun gifStatus"))
     check("search + recents both masonry",
-        gifSection.contains("buildGifMasonry(gifItems)") &&
+        gifSection.contains("buildGifMasonry(gifItems, paginate = true)") &&
             gifSection.contains("buildGifMasonry(items)"))
     check("no fixed square gif rows left", !gifSection.contains("i += 3"))
     check("cell height from measured width",
@@ -66,8 +66,8 @@ fun main() {
             webCard.contains("Icon.GLOBE") &&
             webCard.contains("Icon.CHEVRON_RIGHT") &&
             webCard.contains("\"Linka website\""))
-    check("version 2.20",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.20\""))
+    check("version 2.21",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.21\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

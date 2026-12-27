@@ -41,20 +41,42 @@ object GifClient {
 
     fun attribution(): String = "Powered by GIPHY"
 
+    /** One GIPHY page plus its pagination counters. */
+    data class Page(
+        val items: List<GifItem>,
+        val totalCount: Int,
+        val offset: Int,
+        val count: Int
+    )
+
     /**
      * Trending when [query] is blank, otherwise search. Blocking network
      * call — run on a background thread. Throws with a readable message.
      */
-    fun fetch(apiKey: String, query: String): List<GifItem> {
+    fun fetch(apiKey: String, query: String): List<GifItem> =
+        fetchPage(apiKey, query, offset = 0).items
+
+    /**
+     * One page of trending/search at [offset] (v2.21: 50 per page —
+     * the GIPHY max — instead of a single fixed 24, with offset
+     * pagination so scrolling loads more).
+     */
+    fun fetchPage(apiKey: String, query: String, offset: Int): Page {
         val query = query.trim()
         val base = if (query.isEmpty())
             "https://api.giphy.com/v1/gifs/trending"
         else
             "https://api.giphy.com/v1/gifs/search?q=" + enc(query)
         val url = base + (if (query.isEmpty()) "?" else "&") +
-            "api_key=" + enc(apiKey) + "&limit=24&rating=pg-13"
+            "api_key=" + enc(apiKey) +
+            "&limit=" + GifPaginationLogic.PAGE_SIZE +
+            "&offset=" + offset.coerceAtLeast(0) + "&rating=pg-13"
         val root = JSONObject(get(url))
-        val data = root.optJSONArray("data") ?: return emptyList()
+        val pagination = root.optJSONObject("pagination")
+        val totalCount = pagination?.optInt("total_count", 0) ?: 0
+        val pageOffset = pagination?.optInt("offset", offset) ?: offset
+        val data = root.optJSONArray("data")
+            ?: return Page(emptyList(), totalCount, pageOffset, 0)
         val out = mutableListOf<GifItem>()
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
@@ -83,7 +105,8 @@ object GifClient {
                 )
             )
         }
-        return out
+        val count = pagination?.optInt("count", data.length()) ?: data.length()
+        return Page(out, totalCount, pageOffset, count)
     }
 
     /** Downloads [url] to [file] (blocking). Returns the file. */

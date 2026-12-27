@@ -229,6 +229,15 @@ class LinkaKeyboardService : InputMethodService() {
     private var gifLoadingFor: String? = null
     private var gifRequestId = 0
     private var gifError = ""
+    // v2.21 pagination: 50/page, scroll near bottom loads the next
+    // page in place (no panel rebuild, so scroll position is kept).
+    private var gifNextOffset = 0
+    private var gifTotalCount = 0
+    private var gifLastCount = 0
+    private var gifLoadingMore = false
+    private var gifColumns: List<LinearLayout>? = null
+    private var gifColumnLoads = FloatArray(3)
+    private var gifFooter: TextView? = null
     private var gifSearchCapture = false
     private var gifSearchMode = false
     private val gifSearchDebounce = Runnable { gifLoadedFor = null; if (panel == Panel.EMOJI && emojiCategory == -4 && gifSearchMode) showPanel(Panel.EMOJI) }
@@ -9131,12 +9140,13 @@ class LinkaKeyboardService : InputMethodService() {
             gifItems.isEmpty() ->
                 container.addView(gifStatus("No GIFs found."))
             else -> {
-                container.addView(buildGifMasonry(gifItems))
+                container.addView(buildGifMasonry(gifItems, paginate = true))
             }
         }
         container.addView(TextView(this).apply {
-            text = GifClient.attribution() +
-                " · tap to insert · long-press to share"
+            gifFooter = this
+            text = gifFooterText()
+            tag = "gif_footer"
             textSize = 11f
             setTextColor(palette.mutedText)
             gravity = Gravity.CENTER
@@ -9173,12 +9183,13 @@ class LinkaKeyboardService : InputMethodService() {
      * letterbox space, no crop. Height is set from the measured width
      * (exact in docked and floating), and re-set if the width changes.
      */
-    private fun buildGifMasonry(items: List<GifClient.GifItem>): View {
+    private fun buildGifMasonry(items: List<GifClient.GifItem>, paginate: Boolean = false): View {
         val columnsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
         val ratios = items.map { GifMasonryLogic.ratio(it.width, it.height) }
         val assignment = GifMasonryLogic.assignColumns(ratios)
+        val columns = mutableListOf<LinearLayout>()
         for (columnItems in assignment) {
             val column = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -9186,7 +9197,14 @@ class LinkaKeyboardService : InputMethodService() {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             for (index in columnItems) column.addView(gifCell(items[index]))
+            columns.add(column)
             columnsRow.addView(column)
+        }
+        if (paginate) {
+            gifColumns = columns
+            gifColumnLoads = FloatArray(columns.size) { c ->
+                assignment[c].sumOf { ratios[it].toDouble() }.toFloat()
+            }
         }
         return ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -9195,6 +9213,19 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(columnsRow)
+            if (paginate) {
+                setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                    val child = getChildAt(0) ?: return@setOnScrollChangeListener
+                    val remaining = child.height - (scrollY + height)
+                    if (remaining < dp(600)) loadMoreGifs()
+                }
+                // Short content that fits without scrolling still
+                // loads the next page until it can scroll / ends.
+                post {
+                    val child = getChildAt(0)
+                    if (child != null && child.height <= height) loadMoreGifs()
+                }
+            }
         }
     }
 
@@ -9251,21 +9282,94 @@ class LinkaKeyboardService : InputMethodService() {
         showPanel(Panel.EMOJI)
     }
 
+    private fun gifHasMore(): Boolean = GifPaginationLogic.hasMore(
+        gifNextOffset - gifLastCount, gifLastCount,
+        gifTotalCount, gifItems.size)
+
+    private fun gifFooterText(): String = when {
+        gifLoadingMore -> "Loading more GIFs…"
+        gifHasMore() -> GifClient.attribution() +
+            " · scroll for more · tap to insert"
+        else -> GifClient.attribution() +
+            " · tap to insert · long-press to share"
+    }
+
+    private fun loadMoreGifs() {
+        val cacheKey = gifLoadedFor ?: return
+        if (gifLoading || gifLoadingMore || !gifHasMore()) return
+        if (cacheKey != gifQuery.trim().lowercase()) return
+        val requestId = gifRequestId
+        val offset = gifNextOffset
+        gifLoadingMore = true
+        gifFooter?.text = gifFooterText()
+        val key = prefs.effectiveGifApiKey
+        val query = gifQuery
+        Thread {
+            try {
+                val page = GifClient.fetchPage(key, query, offset)
+                handler.post {
+                    if (requestId != gifRequestId) return@post
+                    gifLoadingMore = false
+                    val before = gifItems.size
+                    gifItems = GifPaginationLogic.appendUnique(
+                        gifItems, page.items) { it.id }
+                    gifTotalCount = page.totalCount
+                    gifLastCount = page.count
+                    gifNextOffset = GifPaginationLogic.nextOffset(
+                        page.offset, page.count)
+                    val added = gifItems.drop(before)
+                    val columns = gifColumns
+                    if (added.isNotEmpty() && columns != null &&
+                        columns.all { it.parent != null }) {
+                        // Append in place: scroll position untouched.
+                        for (item in added) {
+                            var best = 0
+                            for (c in columns.indices) {
+                                if (gifColumnLoads[c] < gifColumnLoads[best]) best = c
+                            }
+                            columns[best].addView(gifCell(item))
+                            gifColumnLoads[best] +=
+                                GifMasonryLogic.ratio(item.width, item.height)
+                        }
+                        gifFooter?.text = gifFooterText()
+                    } else if (panel == Panel.EMOJI && emojiCategory == -4) {
+                        showPanel(Panel.EMOJI)
+                    }
+                }
+            } catch (e: Exception) {
+                handler.post {
+                    if (requestId != gifRequestId) return@post
+                    gifLoadingMore = false
+                    // Keep shown GIFs; scrolling again retries.
+                    gifFooter?.text = gifFooterText()
+                }
+            }
+        }.start()
+    }
+
     private fun loadGifs(cacheKey: String) {
         val requestId = ++gifRequestId
         gifLoading = true
         gifLoadingFor = cacheKey
+        gifLoadingMore = false
+        gifNextOffset = 0
+        gifTotalCount = 0
+        gifLastCount = 0
         gifError = ""
         val key = prefs.effectiveGifApiKey
         val query = gifQuery
         Thread {
             try {
-                val items = GifClient.fetch(key, query)
+                val page = GifClient.fetchPage(key, query, offset = 0)
                 handler.post {
                     if (requestId != gifRequestId) return@post
                     gifLoading = false
                     gifLoadingFor = null
-                    gifItems = items
+                    gifItems = page.items
+                    gifTotalCount = page.totalCount
+                    gifLastCount = page.count
+                    gifNextOffset = GifPaginationLogic.nextOffset(
+                        page.offset, page.count)
                     gifLoadedFor = cacheKey
                     if (panel == Panel.EMOJI && emojiCategory == -4) {
                         showPanel(Panel.EMOJI)

@@ -71,8 +71,8 @@ fun main() {
     check("old default was washed out (regression guard)",
         contrast(0xFF91ABFF.toInt(), 0xFFDDE2E9.toInt()) < 2.0)
 
-    check("version 2.20",
-        gradle.contains("versionName = \"2.20\""))
+    check("version 2.21",
+        gradle.contains("versionName = \"2.21\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
