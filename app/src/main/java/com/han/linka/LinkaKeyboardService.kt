@@ -203,6 +203,8 @@ class LinkaKeyboardService : InputMethodService() {
     private var contentFrame: FrameLayout? = null
 
     private var panel = Panel.KEYBOARD
+    // Field identity for state preserved across a back-hide (v2.14).
+    private var preservedEditorKey: String? = null
     private var backConsumed = false
     private var emojiTypeface: Typeface? = null
     private var emojiTypefaceTried = false
@@ -420,47 +422,50 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     /**
-     * Back closes things in layers (Gboard behaviour): first any overlay
-     * (alternates / skin tones), then an open panel (emoji, clipboard,
-     * saved, AI, edit) back to the keyboard, then the expanded
-     * toolbar row. Only when nothing is open does back fall through to
-     * the system, which hides the keyboard. Panels also keep a visible
-     * ✕ button (panelHeader / emoji tab row) doing the same thing.
+     * System back hides the IME only (v2.14): an open panel, emoji/GIF
+     * search, note/translate capture or language picker stays exactly
+     * as it was, and reopening in the same field returns to it
+     * (onStartInputView restores instead of resetting). Leaving a
+     * panel/search is the explicit ✕ / ‹ inside it. Only a
+     * transient overlay (alternates / skin tones) still closes in
+     * place on back.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
-            when {
-                emojiSearchMode -> exitEmojiSearch()
-                gifSearchMode -> exitGifSearch()
-                langPickerSide != null -> closeLangPicker()
-                gifSearchCapture -> {
-                    gifSearchCapture = false
-                    emojiCategory = -4
-                    showPanel(Panel.EMOJI)
-                }
-                emojiSearchCapture -> {
-                    emojiSearchCapture = false
-                    showPanel(Panel.EMOJI)
-                }
-                translateCapture -> {
-                    translateCapture = false
-                    translateCursorPosition = null
-                    clearTranslateMyanmarState()
-                    refreshToolbar()
-                    showPanel(Panel.KEYBOARD)
-                }
-                noteCapture -> {
-                    saveNoteDraft()
-                    showPanel(Panel.NOTEPAD)
-                }
-                (overlay?.childCount ?: 0) > 0 -> hideOverlay()
-                panel != Panel.KEYBOARD -> showPanel(Panel.KEYBOARD)
-                else -> return super.onKeyDown(keyCode, event)
+            val panelOrCaptureOpen = panel != Panel.KEYBOARD ||
+                emojiSearchMode || gifSearchMode || emojiSearchCapture ||
+                gifSearchCapture || translateCapture || noteCapture ||
+                langPickerSide != null
+            when (BackPreserveLogic.backAction(
+                (overlay?.childCount ?: 0) > 0, panelOrCaptureOpen)) {
+                BackPreserveLogic.Action.HIDE_OVERLAY -> hideOverlay()
+                BackPreserveLogic.Action.HIDE_IME_PRESERVE ->
+                    hideImePreservingPanel()
+                BackPreserveLogic.Action.SYSTEM_HIDE ->
+                    return super.onKeyDown(keyCode, event)
             }
             backConsumed = true
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** Hide without touching panel/search/capture state (v2.14). */
+    private fun hideImePreservingPanel() {
+        preservedEditorKey = BackPreserveLogic.editorKey(
+            currentInputEditorInfo?.packageName,
+            currentInputEditorInfo?.fieldId ?: 0,
+            currentInputEditorInfo?.inputType ?: 0)
+        // Autosave the note draft without clearing the editor, so a
+        // process death while hidden cannot lose it.
+        if (noteCapture && noteDraft.isNotBlank()) {
+            val saved = noteStore.upsert(noteEditingId, noteDraft)
+            if (noteEditingId == null) {
+                noteEditingId = saved.firstOrNull {
+                    it.text == noteDraft.trim() }?.id
+            }
+        }
+        requestHideSelf(0)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
@@ -1190,25 +1195,50 @@ class LinkaKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        language = prefs.language
-        if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
+        // Reopening after a back-hide in the same field restores the
+        // preserved panel/search/capture (v2.14); a different field
+        // (or a password field) resets as before.
+        val startInputType = info?.inputType ?: 0
+        val startVariation = startInputType and InputType.TYPE_MASK_VARIATION
+        val startIncognito = startVariation ==
+                InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            startVariation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            startVariation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            startVariation == InputType.TYPE_NUMBER_VARIATION_PASSWORD ||
+            (info?.imeOptions ?: 0) and
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        val restorePreserved = BackPreserveLogic.shouldRestore(
+            preservedEditorKey,
+            BackPreserveLogic.editorKey(
+                info?.packageName, info?.fieldId ?: 0, startInputType),
+            restarting, startIncognito)
+        preservedEditorKey = null
         capsLock = false; ctrlState = 0; altState = 0
-        myanmarEState = MyanmarEInputLogic.State()
-        myanmarEPreviewActive = false
-        emojiSearchMode = false; emojiSearchCapture = false
-        langPickerSide = null; setSearchQuery(SearchField.LANG, "")
-        panel = Panel.KEYBOARD
-        if (noteCapture) saveNoteDraft()
-        translateCapture = false
-        translateCursorPosition = null
-        clearTranslateMyanmarState()
-        translateCapturePreview = null
-        translateCaptureCount = null
-
-        symbolsLayer = false
-        numpadLayer = false
         selecting = false
-        shift = Shift.OFF
+        if (restorePreserved) {
+            // Keep panel, emoji/GIF query+results+tab, note/translate
+            // capture, language picker and the language they forced.
+            shift = Shift.OFF
+        } else {
+            language = prefs.language
+            if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
+            myanmarEState = MyanmarEInputLogic.State()
+            myanmarEPreviewActive = false
+            emojiSearchMode = false; emojiSearchCapture = false
+            gifSearchMode = false; gifSearchCapture = false
+            splitPrevLanguage = null
+            langPickerSide = null; setSearchQuery(SearchField.LANG, "")
+            panel = Panel.KEYBOARD
+            if (noteCapture) saveNoteDraft()
+            translateCapture = false
+            translateCursorPosition = null
+            clearTranslateMyanmarState()
+            translateCapturePreview = null
+            translateCaptureCount = null
+            symbolsLayer = false
+            numpadLayer = false
+            shift = Shift.OFF
+        }
         // Field-aware behaviour (Gboard): password / no-learning fields are
         // incognito; number/phone fields open the pad; email/URL skip
         // autocorrect.
@@ -1258,7 +1288,8 @@ class LinkaKeyboardService : InputMethodService() {
             noteAutofillEvent(
                 "login field focused (restarting=" + restarting + ")")
         }
-        if (language != "pc" && (klass == InputType.TYPE_CLASS_NUMBER ||
+        if (!restorePreserved && language != "pc" &&
+            (klass == InputType.TYPE_CLASS_NUMBER ||
             klass == InputType.TYPE_CLASS_PHONE ||
             klass == InputType.TYPE_CLASS_DATETIME)) {
             numpadLayer = true
@@ -2241,7 +2272,7 @@ class LinkaKeyboardService : InputMethodService() {
             toggleFloating()
         })
         items.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
-            requestHideSelf(0)
+            hideImePreservingPanel()
         })
 
         val grid = LinearLayout(this).apply {
@@ -2512,6 +2543,9 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun showPanel(target: Panel) {
+        // Explicit ✕ / tool tap back to the keyboard ends any
+        // preserved panel/search state (v2.14).
+        if (target == Panel.KEYBOARD) preservedEditorKey = null
         if (target != Panel.AI) aiToneExpanded = false
         // Leaving the notepad editor any other way (header ✕, tool
         // tap) saves the draft first — capture must never stay on
@@ -7308,7 +7342,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun enterGifSearch() { gifSearchMode = true; gifSearchCapture = true; emojiCategory = -4; setSearchQuery(SearchField.GIF, gifQuery); forceEnglishForSearch(); showPanel(Panel.EMOJI); updateSuggestionsSoon() }
 
-    private fun exitGifSearch(keepQuery: Boolean = false) { gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) setSearchQuery(SearchField.GIF, ""); emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+    private fun exitGifSearch(keepQuery: Boolean = false) { preservedEditorKey = null; gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) setSearchQuery(SearchField.GIF, ""); emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
 
     private fun enterEmojiSearch() {
         emojiSearchMode = true
@@ -7320,6 +7354,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun exitEmojiSearch(keepQuery: Boolean = false) {
+        preservedEditorKey = null
         emojiSearchMode = false
         emojiSearchCapture = false
         restoreSplitLanguage()
