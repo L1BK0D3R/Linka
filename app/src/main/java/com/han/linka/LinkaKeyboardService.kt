@@ -240,6 +240,9 @@ class LinkaKeyboardService : InputMethodService() {
     // emoji panel; tapping it keeps the panel and shows the keyboard
     // under live results instead of leaving for a capture screen.
     private var emojiSearchMode = false
+    // v2.15: back in emoji/GIF search collapses only the keys;
+    // field + results stay. Tap field / show-keyboard bar to expand.
+    private var searchKeysCollapsed = false
     private var emojiSearchField: EditText? = null
     private var emojiResultsBox: LinearLayout? = null
     private var emojiChipsBox: LinearLayout? = null
@@ -422,9 +425,10 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     /**
-     * System back hides the IME only (v2.14): an open panel, emoji/GIF
-     * search, note/translate capture or language picker stays exactly
-     * as it was, and reopening in the same field returns to it
+     * System back in emoji/GIF search first collapses only the keys
+     * (v2.15): field + results stay on screen. Back again, or back
+     * in any other panel/capture, hides the IME only and keeps the
+     * state, so reopening in the same field returns to it
      * (onStartInputView restores instead of resetting). Leaving a
      * panel/search is the explicit ✕ / ‹ inside it. Only a
      * transient overlay (alternates / skin tones) still closes in
@@ -436,9 +440,14 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchMode || gifSearchMode || emojiSearchCapture ||
                 gifSearchCapture || translateCapture || noteCapture ||
                 langPickerSide != null
+            val searchKeysVisible = panel == Panel.EMOJI &&
+                (emojiSearchMode || gifSearchMode) && !searchKeysCollapsed
             when (BackPreserveLogic.backAction(
-                (overlay?.childCount ?: 0) > 0, panelOrCaptureOpen)) {
+                (overlay?.childCount ?: 0) > 0, panelOrCaptureOpen,
+                searchKeysVisible)) {
                 BackPreserveLogic.Action.HIDE_OVERLAY -> hideOverlay()
+                BackPreserveLogic.Action.COLLAPSE_SEARCH_KEYS ->
+                    collapseSearchKeys()
                 BackPreserveLogic.Action.HIDE_IME_PRESERVE ->
                     hideImePreservingPanel()
                 BackPreserveLogic.Action.SYSTEM_HIDE ->
@@ -466,6 +475,20 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         requestHideSelf(0)
+    }
+
+    /** Back in search: hide only the keys, keep field+results (v2.15). */
+    private fun collapseSearchKeys() {
+        searchKeysCollapsed = true
+        showPanel(Panel.EMOJI)
+    }
+
+    /** Tap search field / show-keyboard bar: keys back (v2.15). */
+    private fun expandSearchKeys() {
+        if (!searchKeysCollapsed) return
+        searchKeysCollapsed = false
+        showPanel(Panel.EMOJI)
+        updateSuggestionsSoon()
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
@@ -1226,6 +1249,7 @@ class LinkaKeyboardService : InputMethodService() {
             myanmarEPreviewActive = false
             emojiSearchMode = false; emojiSearchCapture = false
             gifSearchMode = false; gifSearchCapture = false
+            searchKeysCollapsed = false
             splitPrevLanguage = null
             langPickerSide = null; setSearchQuery(SearchField.LANG, "")
             panel = Panel.KEYBOARD
@@ -1701,6 +1725,7 @@ class LinkaKeyboardService : InputMethodService() {
         // keyboard; no capture mode survives switching to/from it.
         emojiSearchMode = false; emojiSearchCapture = false
         gifSearchMode = false; gifSearchCapture = false; translateCapture = false
+        searchKeysCollapsed = false
         if (noteCapture) saveNoteDraft()
         langPickerSide = null; setSearchQuery(SearchField.LANG, "")
         splitPrevLanguage = null
@@ -1823,8 +1848,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun contentHeightDp(): Int = when {
         // Emoji search split: field + chips + ~3 result rows above a
         // full keyboard (Gboard grows the IME the same way).
-        panel == Panel.EMOJI && emojiSearchMode ->
-            panelHeightDp() + 46 + 40 + 156
+        panel == Panel.EMOJI && (emojiSearchMode || gifSearchMode) ->
+            BackPreserveLogic.searchContentHeightDp(
+                panelHeightDp(), searchKeysCollapsed)
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
@@ -2272,7 +2298,10 @@ class LinkaKeyboardService : InputMethodService() {
             toggleFloating()
         })
         items.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
-            hideImePreservingPanel()
+            if (panel == Panel.EMOJI &&
+                (emojiSearchMode || gifSearchMode) && !searchKeysCollapsed)
+                collapseSearchKeys()
+            else hideImePreservingPanel()
         })
 
         val grid = LinearLayout(this).apply {
@@ -2545,7 +2574,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun showPanel(target: Panel) {
         // Explicit ✕ / tool tap back to the keyboard ends any
         // preserved panel/search state (v2.14).
-        if (target == Panel.KEYBOARD) preservedEditorKey = null
+        if (target == Panel.KEYBOARD) {
+            preservedEditorKey = null; searchKeysCollapsed = false
+        }
         if (target != Panel.AI) aiToneExpanded = false
         // Leaving the notepad editor any other way (header ✕, tool
         // tap) saves the draft first — capture must never stay on
@@ -2565,6 +2596,7 @@ class LinkaKeyboardService : InputMethodService() {
             emojiSearchCapture = false
             restoreSplitLanguage()
         }
+        if (target != Panel.EMOJI) searchKeysCollapsed = false
         panel = target
         if (changed && root != null && contentFrame != null) refreshToolbar()
         val frame = contentFrame ?: return
@@ -7015,7 +7047,9 @@ class LinkaKeyboardService : InputMethodService() {
             container.addView(buildEmojiSearchHeader(forGif = true))
             container.addView(buildGifSearchChipsRow())
             container.addView(buildGifContent(searchMode = true))
-            container.addView(buildKeyboard())
+            container.addView(
+                if (searchKeysCollapsed) buildShowKeyboardBar()
+                else buildKeyboard())
             return container
         }
         if (emojiSearchMode) {
@@ -7032,7 +7066,9 @@ class LinkaKeyboardService : InputMethodService() {
                 addView(results)
             })
             fillEmojiResults(results)
-            container.addView(buildKeyboard())
+            container.addView(
+                if (searchKeysCollapsed) buildShowKeyboardBar()
+                else buildKeyboard())
             return container
         }
         container.addView(buildPanelDragHandle())
@@ -7223,6 +7259,28 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
 
+    /** Slim bar replacing the keys while search keys are collapsed. */
+    private fun buildShowKeyboardBar(): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            contentDescription = "Show keyboard"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
+            addView(IconView(
+                this@LinkaKeyboardService, Icon.KEYBOARD,
+                palette.keyText, 24f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            })
+            addView(TextView(this@LinkaKeyboardService).apply {
+                text = "Show keyboard"
+                textSize = 14f
+                setTextColor(palette.keyText)
+            })
+            attachPressEffect(this)
+            setOnClickListener { feedback(); expandSearchKeys() }
+        }
+
     /** Search field row on top of the emoji panel (always visible). */
     private fun buildEmojiSearchHeader(forGif: Boolean = false): View {
         val row = LinearLayout(this).apply {
@@ -7276,6 +7334,9 @@ class LinkaKeyboardService : InputMethodService() {
             if (!forGif && emojiSearchMode)
                 setSearchEdit(SearchField.EMOJI,
                     CaptureCursorLogic.Edit(emojiQuery, offset, offset))
+            // Tapping the field brings collapsed keys back, cursor
+            // already saved above so the rebuild keeps it (v2.15).
+            if (searchKeysCollapsed) expandSearchKeys()
         }
         emojiSearchField = field
         row.addView(field)
@@ -7340,11 +7401,12 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun enterGifSearch() { gifSearchMode = true; gifSearchCapture = true; emojiCategory = -4; setSearchQuery(SearchField.GIF, gifQuery); forceEnglishForSearch(); showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+    private fun enterGifSearch() { searchKeysCollapsed = false; gifSearchMode = true; gifSearchCapture = true; emojiCategory = -4; setSearchQuery(SearchField.GIF, gifQuery); forceEnglishForSearch(); showPanel(Panel.EMOJI); updateSuggestionsSoon() }
 
-    private fun exitGifSearch(keepQuery: Boolean = false) { preservedEditorKey = null; gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) setSearchQuery(SearchField.GIF, ""); emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
+    private fun exitGifSearch(keepQuery: Boolean = false) { searchKeysCollapsed = false; preservedEditorKey = null; gifSearchMode = false; gifSearchCapture = false; handler.removeCallbacks(gifSearchDebounce); restoreSplitLanguage(); if (!keepQuery) setSearchQuery(SearchField.GIF, ""); emojiCategory = -4; showPanel(Panel.EMOJI); updateSuggestionsSoon() }
 
     private fun enterEmojiSearch() {
+        searchKeysCollapsed = false
         emojiSearchMode = true
         emojiSearchCapture = true
         setSearchQuery(SearchField.EMOJI, emojiQuery)
@@ -7354,6 +7416,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun exitEmojiSearch(keepQuery: Boolean = false) {
+        searchKeysCollapsed = false
         preservedEditorKey = null
         emojiSearchMode = false
         emojiSearchCapture = false

@@ -25,7 +25,7 @@ Linka is an all-in-one Android keyboard built for people who switch between Myan
 |---|---|
 | App | Linka (လင်္ကာ) |
 | Android package | `com.han.linka` |
-| Current app version | `2.14` |
+| Current app version | `2.15` |
 | Platform | Android |
 | Development language | Kotlin |
 | UI technology | Classic Android Views / custom IME views |

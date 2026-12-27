@@ -1,21 +1,38 @@
 package com.han.linka
 
 /**
- * System-back behaviour (v2.14): back hides the IME only and keeps
- * whatever panel/search/capture was open (emoji/GIF search results,
- * note editor, translate, language picker), so reopening in the same
- * field returns to it. Leaving a panel/search is the explicit ✕ / ‹
- * inside the panel, never system back. The only thing back still
- * closes in place is a transient overlay (alternates / skin tones).
+ * System-back behaviour (v2.15): in emoji/GIF search, back first
+ * collapses only the keys area — the search field, chips and results
+ * stay on screen, and tapping the field (or the show-keyboard bar)
+ * brings the keys back. Back again (keys already collapsed), or back
+ * in any other panel/capture, hides the IME only and keeps the state,
+ * so reopening in the same field returns to it. Leaving a
+ * panel/search is the explicit ✕ / ‹ inside the panel, never system
+ * back. A transient overlay (alternates / skin tones) still closes
+ * in place on back.
  */
 object BackPreserveLogic {
-    enum class Action { HIDE_OVERLAY, HIDE_IME_PRESERVE, SYSTEM_HIDE }
+    enum class Action { HIDE_OVERLAY, COLLAPSE_SEARCH_KEYS, HIDE_IME_PRESERVE, SYSTEM_HIDE }
 
-    fun backAction(overlayOpen: Boolean, panelOrCaptureOpen: Boolean): Action = when {
+    fun backAction(
+        overlayOpen: Boolean,
+        panelOrCaptureOpen: Boolean,
+        searchKeysVisible: Boolean = false
+    ): Action = when {
         overlayOpen -> Action.HIDE_OVERLAY
+        searchKeysVisible -> Action.COLLAPSE_SEARCH_KEYS
         panelOrCaptureOpen -> Action.HIDE_IME_PRESERVE
         else -> Action.SYSTEM_HIDE
     }
+
+    /**
+     * Emoji/GIF search split height: header 46 + chips 40 + results
+     * 156 above either the full keyboard or, when the keys are
+     * collapsed, a 48dp show-keyboard bar. Results keep their height
+     * either way — collapsing shrinks the IME, not the results.
+     */
+    fun searchContentHeightDp(panelHeightDp: Int, keysCollapsed: Boolean): Int =
+        46 + 40 + 156 + if (keysCollapsed) 48 else panelHeightDp
 
     /** Identity of the field the preserved state belongs to. */
     fun editorKey(packageName: String?, fieldId: Int, inputType: Int): String? {
