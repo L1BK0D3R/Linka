@@ -147,8 +147,8 @@ class LinkaKeyboardService : InputMethodService() {
     private lateinit var gifRecents: GifRecents
     private lateinit var shortcuts: ShortcutStore
     private lateinit var noteStore: NoteStore
-    private var incognitoSession = false
-    private var fieldIncognito = false
+    @Volatile private var incognitoSession = false
+    @Volatile private var fieldIncognito = false
     private var fieldNoCorrect = false
     private var voicePartial = ""
     private var voiceStatus = ""
@@ -202,7 +202,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastSuggestionSignature: String = ""
     private var contentFrame: FrameLayout? = null
 
-    private var panel = Panel.KEYBOARD
+    @Volatile private var panel = Panel.KEYBOARD
     // Field identity for state preserved across a back-hide (v2.14).
     private var preservedEditorKey: String? = null
     private var backConsumed = false
@@ -247,7 +247,7 @@ class LinkaKeyboardService : InputMethodService() {
     private var emojiResultsBox: LinearLayout? = null
     private var emojiChipsBox: LinearLayout? = null
     private val emojiSearchDebounce = Runnable { refreshEmojiResults() }
-    private var generatedPassword = ""
+    @Volatile private var generatedPassword = ""
     private var translateCapture = false
     // Mini notepad: list panel + capture editor over the keys.
     private var noteCapture = false
@@ -298,16 +298,16 @@ class LinkaKeyboardService : InputMethodService() {
     private var numpadLayer = false
     private var moreSymbolsLayer = false
     private var numpadMyanmar = false
-    private var quickPasteText: String? = null
-    private var quickPasteAt = 0L
+    @Volatile private var quickPasteText: String? = null
+    @Volatile private var quickPasteAt = 0L
     // Freshly copied photo: "Paste photo" chip in the strip (v1.82).
-    private var quickPasteImageUri: String? = null
-    private var quickPasteImageAt = 0L
+    @Volatile private var quickPasteImageUri: String? = null
+    @Volatile private var quickPasteImageAt = 0L
     // Photo already pasted/dismissed from the chip: don't re-arm it
     // on every keyboard open while it is still the system clip.
     // A genuine re-copy (clipboard listener) clears this.
-    private var consumedPasteImageUri: String? = null
-    private var consumedPasteImageAt = 0L
+    @Volatile private var consumedPasteImageUri: String? = null
+    @Volatile private var consumedPasteImageAt = 0L
     private val clipThumbCache = HashMap<String, android.graphics.Bitmap?>()
     private var undoInsert: String? = null
     private var selecting = false
@@ -316,6 +316,20 @@ class LinkaKeyboardService : InputMethodService() {
     private var duckBusy = false
 
     private val handler = Handler(Looper.getMainLooper())
+    // v2.20: clipboard capture (MediaStore query, image copy/decode,
+    // history store) runs off the main thread so keyboard open never
+    // waits on disk. Single thread + lock serialise captures; queued
+    // requests coalesce, upgrading to listener semantics if needed.
+    private val clipboardExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "linka-clipboard").apply { isDaemon = true }
+        }
+    private val captureLock = Any()
+    // Separate from captureLock: queueing must never block the main
+    // thread behind an in-flight capture holding captureLock.
+    private val captureQueueLock = Any()
+    private var captureQueued = false
+    private var captureQueuedFromListener = false
     private var backspaceRepeating = false
     private var swipeConsumed = false
 
@@ -333,7 +347,7 @@ class LinkaKeyboardService : InputMethodService() {
     // the system + the user's autofill service own the vault; the
     // keyboard only renders the opaque suggestion chips it is handed
     // and can never read the credentials inside them.
-    private var fieldLogin = false
+    @Volatile private var fieldLogin = false
     private var fieldEmail = false
     private var inlineSuggestions: List<InlineSuggestion> = emptyList()
     private var inlineGeneration = 0
@@ -419,6 +433,7 @@ class LinkaKeyboardService : InputMethodService() {
         speechRecognizer?.destroy()
         speechRecognizer = null
         handler.removeCallbacksAndMessages(null)
+        clipboardExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -5190,6 +5205,10 @@ class LinkaKeyboardService : InputMethodService() {
     private val suggestionsRunnable = Runnable { updateSuggestions() }
 
     private fun updateSuggestionsSoon() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { updateSuggestionsSoon() }
+            return
+        }
         val generation = ++suggestionGeneration
         handler.removeCallbacks(suggestionsRunnable)
         handler.postDelayed({
@@ -5694,7 +5713,48 @@ class LinkaKeyboardService : InputMethodService() {
         } catch (e: Exception) { /* diagnostics only */ }
     }
 
-    private fun captureClipboard(fromListener: Boolean = false) {
+    /**
+     * Queue a clipboard capture on the background thread (keyboard
+     * open / recheck / listener / MediaStore observer paths).
+     * [immediate] is only for explicit panel actions that read the
+     * store right after capturing (clipboard panel, saved-text add);
+     * it still serialises behind any in-flight background capture.
+     */
+    private fun captureClipboard(
+        fromListener: Boolean = false, immediate: Boolean = false
+    ) {
+        if (incognito()) return
+        if (immediate) {
+            synchronized(captureLock) { captureClipboardNow(fromListener) }
+            return
+        }
+        synchronized(captureQueueLock) {
+            if (captureQueued) {
+                if (fromListener) captureQueuedFromListener = true
+                return
+            }
+            captureQueued = true
+            captureQueuedFromListener = fromListener
+        }
+        try {
+            clipboardExecutor.execute {
+                val listener: Boolean
+                synchronized(captureQueueLock) {
+                    listener = captureQueuedFromListener
+                    captureQueued = false
+                    captureQueuedFromListener = false
+                }
+                synchronized(captureLock) { captureClipboardNow(listener) }
+            }
+        } catch (e: Exception) {
+            synchronized(captureQueueLock) {
+                captureQueued = false
+                captureQueuedFromListener = false
+            }
+        }
+    }
+
+    private fun captureClipboardNow(fromListener: Boolean = false) {
         if (incognito()) return
         try {
             val cm = getSystemService(ClipboardManager::class.java) ?: return
@@ -6146,7 +6206,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     private fun buildClipboardPanel(): View {
-        captureClipboard()
+        captureClipboard(immediate = true)
         if (prefs.clipboardExpiryHours > 0) {
             clipboardStore.expireUnpinned(prefs.clipboardExpiryHours * 60L * 60L * 1000L)
         }
@@ -6427,7 +6487,7 @@ class LinkaKeyboardService : InputMethodService() {
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         container.addView(panelHeader("Saved text", Icon.BOOKMARK, Icon.PLUS,
             "Add latest clipboard text") {
-            captureClipboard()
+            captureClipboard(immediate = true)
             clipboardStore.all().firstOrNull()?.let { savedStore.add(it.text) }
             showPanel(Panel.SAVED)
         })

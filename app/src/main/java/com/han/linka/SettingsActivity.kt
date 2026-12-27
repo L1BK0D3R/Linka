@@ -397,7 +397,11 @@ class SettingsActivity : Activity() {
             muted = sys(android.R.color.system_neutral2_700, 0xFF626775.toInt())
             divider = sys(android.R.color.system_neutral2_200, 0xFFDFE3EE.toInt())
             outlineColor = sys(android.R.color.system_neutral2_500, 0xFF797F8C.toInt())
-            primary = sys(android.R.color.system_accent1_600, prefs.accent)
+            // Pre-Android-12 fallback: default accent deepened for
+            // light contrast, matching the keyboard palette (v2.20).
+            primary = sys(android.R.color.system_accent1_600,
+                if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    Palette.LIGHT_DEFAULT_ACCENT else prefs.accent)
             onPrimary = sys(android.R.color.system_accent1_0, Color.WHITE)
             primaryContainer = sys(android.R.color.system_accent1_100,
                 mix(prefs.accent, Color.WHITE, 0.82f))

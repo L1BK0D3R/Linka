@@ -1,7 +1,7 @@
 import com.han.linka.SearchChips
 import java.io.File
 
-// v2.19: more GIF/emoji quick-search chips — existing chips kept
+// v2.20: more GIF/emoji quick-search chips — existing chips kept
 // once, only new terms added, no duplicates in either row.
 fun main() {
     var checks = 0; var failures = 0
@@ -44,9 +44,9 @@ fun main() {
     check("old inline lists gone",
         !svc.contains("\"good morning\", \"cat\", \"dance\"") &&
             !svc.contains("\"star\", \"heart\", \"food\", \"money\", \"party\""))
-    check("version 2.19",
+    check("version 2.20",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.19\""))
+            .contains("versionName = \"2.20\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

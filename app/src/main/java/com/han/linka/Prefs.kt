@@ -473,6 +473,9 @@ data class Palette(
     val onAccent: Int = Color.WHITE
 ) {
     companion object {
+        /** Default accent deepened for light-theme contrast (v2.20). */
+        const val LIGHT_DEFAULT_ACCENT: Int = 0xFF3B5BDB.toInt()
+
         fun of(prefs: Prefs, context: Context): Palette =
             builtin(prefs, context)
 
@@ -513,18 +516,28 @@ data class Palette(
                 dark = true,
                 onAccent = if (prefs.accent == Prefs.DEFAULT_ACCENT)
                     LinkaDarkColors.ON_ACCENT else Color.WHITE
-            ) else Palette(
-                background = 0xFFDDE2E9.toInt(),
-                keyBackground = 0xFFFFFFFF.toInt(),
-                specialKeyBackground = 0xFFC8CFD9.toInt(),
-                keyText = 0xFF1D2129.toInt(),
-                mutedText = 0xFF626A77.toInt(),
-                accent = prefs.accent,
-                accentContainer = blend(prefs.accent, Color.WHITE, 0.16f),
-                onAccentContainer = prefs.accent,
-                outline = 0xFFD8DEE7.toInt(),
-                dark = false
-            )
+            ) else {
+                // Light theme (v2.20): the default periwinkle accent
+                // (#91ABFF) is only ~1.7:1 on the light background, so
+                // active tools/chips washed out. Use a deeper blue of
+                // the same hue (~5.7:1 on white keys, ~4.4:1 on the
+                // background) for the default accent; user-picked
+                // accents are already saturated/dark and stay as-is.
+                val lightAccent = if (prefs.accent == Prefs.DEFAULT_ACCENT)
+                    LIGHT_DEFAULT_ACCENT else prefs.accent
+                Palette(
+                    background = 0xFFDDE2E9.toInt(),
+                    keyBackground = 0xFFFFFFFF.toInt(),
+                    specialKeyBackground = 0xFFC8CFD9.toInt(),
+                    keyText = 0xFF1D2129.toInt(),
+                    mutedText = 0xFF626A77.toInt(),
+                    accent = lightAccent,
+                    accentContainer = blend(lightAccent, Color.WHITE, 0.16f),
+                    onAccentContainer = lightAccent,
+                    outline = 0xFFD8DEE7.toInt(),
+                    dark = false
+                )
+            }
         }
 
         /** [fg] at [ratio] over [bg], both opaque. */

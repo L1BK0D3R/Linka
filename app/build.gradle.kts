@@ -40,8 +40,10 @@ val copyCppRuntime by tasks.registering(Copy::class) {
         else -> "linux-x86_64"
     }
     val ndkSysrootLibs = sdkDir.resolve("ndk/$ndkVersionForCppRuntime/toolchains/llvm/prebuilt/$hostTag/sysroot/usr/lib")
+    // arm64-v8a only (v2.20): x86_64 was for emulators and roughly
+    // doubled the native payload on real phones. Emulator testing
+    // needs an arm64 system image now.
     from(ndkSysrootLibs.resolve("aarch64-linux-android/libc++_shared.so")) { into("arm64-v8a") }
-    from(ndkSysrootLibs.resolve("x86_64-linux-android/libc++_shared.so")) { into("x86_64") }
     into(cppRuntimeJniLibsDir)
 }
 
@@ -69,11 +71,12 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "2.19"
-        // ONNX Runtime and DJL tokenizer native binaries: keep the two ABIs
-        // that cover Han's phone and emulators.
+        versionName = "2.20"
+        // ONNX Runtime and DJL tokenizer native binaries: arm64-v8a
+        // only (v2.20) — every real phone Han targets is arm64;
+        // x86_64 emulator images will not install this APK.
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
