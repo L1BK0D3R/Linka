@@ -9084,7 +9084,9 @@ class LinkaKeyboardService : InputMethodService() {
                     for (j in 0 until 3) {
                         val item = gifItems.getOrNull(i + j)
                         row.addView(ImageView(this).apply {
-                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            // v2.17: fit whole GIF, no crop (see above).
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    clipToOutline = true
                             background = rounded(palette.keyBackground, 10)
                             contentDescription = item?.title?.let {
                                 "$it. Tap to insert; long-press to share."
@@ -9154,7 +9156,9 @@ class LinkaKeyboardService : InputMethodService() {
             for (j in 0 until 3) {
                 val item = items.getOrNull(i + j)
                 row.addView(ImageView(this).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    // v2.17: fit whole GIF, no crop (see above).
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    clipToOutline = true
                     background = rounded(palette.keyBackground, 10, palette.outline)
                     contentDescription = item?.title?.let {
                         "$it. Tap to insert; long-press to share."

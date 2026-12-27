@@ -335,8 +335,8 @@ class SettingsActivity : Activity() {
                 "microphone mic photos photo gallery storage permission internet vibration"
             ) { listOf(permissionsCard()) },
             Page("App update", Icon.REFRESH, Updater.installedDisplay(this),
-                "update version github release download install"
-            ) { listOf(updateCard()) },
+                "update version github release download install website about linka page"
+            ) { listOf(updateCard(), websiteCard()) },
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
                 "backup export import restore saved shortcuts learned words file") { listOf(backupCard()) },
             Page("Privacy", Icon.INCOGNITO, "On-device processing",
@@ -1042,6 +1042,26 @@ class SettingsActivity : Activity() {
                 setTextColor(primary)
             })
         }
+
+    /** About: Linka website, opens in the browser. */
+    private fun websiteCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Open Linka website"
+            setOnClickListener {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://l1bk0d3r.github.io/Linka/")))
+                }.onFailure { toast("No browser found") }
+            }
+            addView(rowLabel("Website"))
+            addView(body("l1bk0d3r.github.io/Linka — features, info " +
+                "and download. Tap to open."))
+        })
+    }
 
     private fun updateCard(): View = cardView {
         val versionDisplay = Updater.installedDisplay(this@SettingsActivity)
