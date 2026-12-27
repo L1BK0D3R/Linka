@@ -25,14 +25,52 @@ object BackPreserveLogic {
         else -> Action.SYSTEM_HIDE
     }
 
+    // Emoji/GIF search results height (v2.16): drag the handle at the
+    // top of search, same as the emoji panel; double-tap resets.
+    const val SEARCH_HANDLE_DP = 24
+    const val SEARCH_HEADER_DP = 46
+    const val SEARCH_CHIPS_DP = 40
+    const val SEARCH_RESULTS_DEFAULT_DP = 156
+    const val SEARCH_RESULTS_MIN_DP = 104
+    const val SEARCH_RESULTS_MAX_DP = 560
+    const val SEARCH_SHOW_BAR_DP = 48
+
+    /** Saved 0 = default; always inside [min, maxDp]. */
+    fun clampedSearchResultsHeightDp(savedDp: Int, maxDp: Int): Int {
+        val max = maxDp.coerceIn(SEARCH_RESULTS_MIN_DP, SEARCH_RESULTS_MAX_DP)
+        return if (savedDp <= 0) SEARCH_RESULTS_DEFAULT_DP.coerceAtMost(max)
+            else savedDp.coerceIn(SEARCH_RESULTS_MIN_DP, max)
+    }
+
     /**
-     * Emoji/GIF search split height: header 46 + chips 40 + results
-     * 156 above either the full keyboard or, when the keys are
-     * collapsed, a 48dp show-keyboard bar. Results keep their height
-     * either way — collapsing shrinks the IME, not the results.
+     * Largest results height that still fits [availableDp] (safe IME
+     * space) once the toolbar, handle/header/chips and the keys (or
+     * collapsed show-keyboard bar) are reserved. Collapsed keys free
+     * far more room, so results can grow taller there; the saved
+     * height itself is shared and simply clamps per state.
      */
-    fun searchContentHeightDp(panelHeightDp: Int, keysCollapsed: Boolean): Int =
-        46 + 40 + 156 + if (keysCollapsed) 48 else panelHeightDp
+    fun searchResultsMaxDp(
+        availableDp: Int, toolbarDp: Int,
+        panelHeightDp: Int, keysCollapsed: Boolean
+    ): Int {
+        val keys = if (keysCollapsed) SEARCH_SHOW_BAR_DP else panelHeightDp
+        val room = availableDp - toolbarDp - SEARCH_HANDLE_DP -
+            SEARCH_HEADER_DP - SEARCH_CHIPS_DP - keys
+        return room.coerceIn(SEARCH_RESULTS_MIN_DP, SEARCH_RESULTS_MAX_DP)
+    }
+
+    /**
+     * Emoji/GIF search split height: drag handle + header + chips +
+     * (adjustable) results above either the full keyboard or, when
+     * the keys are collapsed, a 48dp show-keyboard bar. Results keep
+     * their height either way — collapsing shrinks the IME, not the
+     * results.
+     */
+    fun searchContentHeightDp(
+        panelHeightDp: Int, keysCollapsed: Boolean,
+        resultsHeightDp: Int = SEARCH_RESULTS_DEFAULT_DP
+    ): Int = SEARCH_HANDLE_DP + SEARCH_HEADER_DP + SEARCH_CHIPS_DP +
+        resultsHeightDp + if (keysCollapsed) SEARCH_SHOW_BAR_DP else panelHeightDp
 
     /** Identity of the field the preserved state belongs to. */
     fun editorKey(packageName: String?, fieldId: Int, inputType: Int): String? {

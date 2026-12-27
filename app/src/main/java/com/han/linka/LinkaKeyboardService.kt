@@ -1844,13 +1844,38 @@ class LinkaKeyboardService : InputMethodService() {
         return minOf(preferred, available.coerceAtLeast(minimum))
     }
 
+    /**
+     * Largest emoji/GIF search results height that fits the screen
+     * in the current state (v2.16): expanded keys leave less room
+     * than the collapsed show-keyboard bar.
+     */
+    private fun searchResultsMaxDp(): Int {
+        val screenDp = (resources.displayMetrics.heightPixels /
+            resources.displayMetrics.density).toInt()
+        val available = if (prefs.floatingMode)
+            (screenDp * 0.86f).toInt() - 44
+        else dockedSafeHeightDp()
+        val autofillHeight = if (autofillRow?.parent === root &&
+            autofillRow?.visibility == View.VISIBLE) 48 else 0
+        return BackPreserveLogic.searchResultsMaxDp(
+            available - autofillHeight, toolbarStripHeightDp(),
+            panelHeightDp(), searchKeysCollapsed)
+    }
+
+    /** Persisted search results height, clamped to what fits now. */
+    private fun searchResultsHeightDp(): Int =
+        BackPreserveLogic.clampedSearchResultsHeightDp(
+            prefs.searchResultsHeightDp, searchResultsMaxDp())
+
     /** Height of the content frame for the currently shown panel. */
     private fun contentHeightDp(): Int = when {
-        // Emoji search split: field + chips + ~3 result rows above a
-        // full keyboard (Gboard grows the IME the same way).
+        // Emoji/GIF search split: drag handle + field + chips +
+        // adjustable results above a full keyboard (or, collapsed,
+        // a slim show-keyboard bar).
         panel == Panel.EMOJI && (emojiSearchMode || gifSearchMode) ->
             BackPreserveLogic.searchContentHeightDp(
-                panelHeightDp(), searchKeysCollapsed)
+                panelHeightDp(), searchKeysCollapsed,
+                searchResultsHeightDp())
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
             panelHeightDp() + 46 + 252
@@ -1864,17 +1889,21 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /**
-     * Drag handle shown at the top of the emoji/GIF panel: drag up/down
-     * to resize the panel (height persists), double-tap to reset to the
-     * keyboard height.
+     * Drag handle at the top of the emoji/GIF panel and of emoji/GIF
+     * search: drag up/down to resize (height persists), double-tap
+     * to reset. In search ([searchResults]) only the results area
+     * grows/shrinks — header, chips and keys/bar keep their height,
+     * in both expanded and collapsed-keys states.
      */
-    private fun buildPanelDragHandle(): View {
+    private fun buildPanelDragHandle(searchResults: Boolean = false): View {
         val handle = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(BackPreserveLogic.SEARCH_HANDLE_DP)
             )
-            contentDescription =
-                "Drag to resize panel. Double tap to reset height."
+            contentDescription = if (searchResults)
+                "Drag to resize search results. Double tap to reset height."
+            else "Drag to resize panel. Double tap to reset height."
             addView(View(this@LinkaKeyboardService).apply {
                 background = rounded(palette.mutedText, 3)
                 layoutParams = FrameLayout.LayoutParams(dp(48), dp(5)).apply {
@@ -1884,44 +1913,76 @@ class LinkaKeyboardService : InputMethodService() {
         }
         var startRawY = 0f
         var startHeightPx = 0
+        var lastHeightPx = 0
+        var minHeightPx = 0
+        var maxHeightPx = 0
         var lastTapMs = 0L
         var moved = false
-        handle.setOnTouchListener { _, event ->
+        handle.setOnTouchListener { view, event ->
             val frame = contentFrame ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
                     startRawY = event.rawY
                     startHeightPx = frame.height.takeIf { it > 0 }
-                        ?: dp(emojiPanelHeightDp())
+                        ?: dp(contentHeightDp())
+                    lastHeightPx = startHeightPx
+                    if (searchResults) {
+                        val overhead = BackPreserveLogic.SEARCH_HANDLE_DP +
+                            BackPreserveLogic.SEARCH_HEADER_DP +
+                            BackPreserveLogic.SEARCH_CHIPS_DP +
+                            if (searchKeysCollapsed)
+                                BackPreserveLogic.SEARCH_SHOW_BAR_DP
+                            else panelHeightDp()
+                        minHeightPx = dp(overhead +
+                            BackPreserveLogic.SEARCH_RESULTS_MIN_DP)
+                        maxHeightPx = dp(overhead + searchResultsMaxDp())
+                    } else {
+                        minHeightPx = dp(emojiPanelMinDp())
+                        maxHeightPx = dp(emojiPanelMaxDp())
+                    }
                     moved = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val deltaPx = (startRawY - event.rawY).toInt()
                     if (kotlin.math.abs(deltaPx) > dp(4)) moved = true
-                    val newPx = (startHeightPx + deltaPx).coerceIn(
-                        dp(emojiPanelMinDp()), dp(emojiPanelMaxDp())
-                    )
+                    lastHeightPx = (startHeightPx + deltaPx)
+                        .coerceIn(minHeightPx, maxHeightPx)
                     frame.layoutParams = frame.layoutParams.apply {
-                        height = newPx
+                        height = lastHeightPx
                     }
                     frame.requestLayout()
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
                     if (moved) {
                         // Persist in dp so it survives rotation/reopen.
-                        val heightDp = (frame.height /
+                        val heightDp = (lastHeightPx /
                             resources.displayMetrics.density).toInt()
-                        prefs.emojiPanelHeightDp = heightDp
+                        if (searchResults) {
+                            val overhead =
+                                BackPreserveLogic.SEARCH_HANDLE_DP +
+                                BackPreserveLogic.SEARCH_HEADER_DP +
+                                BackPreserveLogic.SEARCH_CHIPS_DP +
+                                if (searchKeysCollapsed)
+                                    BackPreserveLogic.SEARCH_SHOW_BAR_DP
+                                else panelHeightDp()
+                            prefs.searchResultsHeightDp = heightDp - overhead
+                        } else {
+                            prefs.emojiPanelHeightDp = heightDp
+                        }
                         feedback()
                     } else {
                         val now = System.currentTimeMillis()
                         if (now - lastTapMs < 350) {
-                            // Double-tap: back to keyboard height.
-                            prefs.emojiPanelHeightDp = 0
+                            // Double-tap: back to the default height.
+                            if (searchResults)
+                                prefs.searchResultsHeightDp = 0
+                            else prefs.emojiPanelHeightDp = 0
                             frame.layoutParams = frame.layoutParams.apply {
-                                height = dp(panelHeightDp())
+                                height = dp(contentHeightDp())
                             }
                             frame.requestLayout()
                             feedback()
@@ -1930,6 +1991,15 @@ class LinkaKeyboardService : InputMethodService() {
                             lastTapMs = now
                         }
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    // Cancelled drag: restore, persist nothing.
+                    frame.layoutParams = frame.layoutParams.apply {
+                        height = startHeightPx
+                    }
+                    frame.requestLayout()
                     true
                 }
                 else -> false
@@ -7044,6 +7114,7 @@ class LinkaKeyboardService : InputMethodService() {
             )
         }
         if (gifSearchMode) {
+            container.addView(buildPanelDragHandle(searchResults = true))
             container.addView(buildEmojiSearchHeader(forGif = true))
             container.addView(buildGifSearchChipsRow())
             container.addView(buildGifContent(searchMode = true))
@@ -7053,6 +7124,7 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
         if (emojiSearchMode) {
+            container.addView(buildPanelDragHandle(searchResults = true))
             container.addView(buildEmojiSearchHeader())
             container.addView(buildEmojiChipsRow())
             val results = LinearLayout(this).apply {

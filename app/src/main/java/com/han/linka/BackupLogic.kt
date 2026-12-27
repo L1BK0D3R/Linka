@@ -26,6 +26,7 @@ object BackupLogic {
         "label_size_en" to 'i', "label_size_my" to 'i',
         "suggestion_text_size_sp" to 'i', "suggestion_animation" to 'b',
         "emoji_size_percent" to 'i', "emoji_panel_height_dp" to 'i',
+        "search_results_height_dp" to 'i',
         "toolbar_round_chips" to 'b', "toolbar_icon_size_dp" to 'i',
         "number_row" to 'b',
         // Customizer

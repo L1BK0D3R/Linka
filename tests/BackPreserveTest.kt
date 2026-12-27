@@ -28,9 +28,36 @@ fun main() {
         BackPreserveLogic.backAction(true, true, true) ==
             BackPreserveLogic.Action.HIDE_OVERLAY)
     check("collapsed height keeps results, drops keys",
-        BackPreserveLogic.searchContentHeightDp(280, true) == 46 + 40 + 156 + 48)
+        BackPreserveLogic.searchContentHeightDp(280, true) ==
+            24 + 46 + 40 + 156 + 48)
     check("expanded height is split with full keyboard",
-        BackPreserveLogic.searchContentHeightDp(280, false) == 280 + 46 + 40 + 156)
+        BackPreserveLogic.searchContentHeightDp(280, false) ==
+            280 + 24 + 46 + 40 + 156)
+    // v2.16: adjustable search results height.
+    check("custom results height expanded",
+        BackPreserveLogic.searchContentHeightDp(280, false, 300) ==
+            280 + 24 + 46 + 40 + 300)
+    check("custom results height collapsed",
+        BackPreserveLogic.searchContentHeightDp(280, true, 300) ==
+            48 + 24 + 46 + 40 + 300)
+    check("results default when unsaved",
+        BackPreserveLogic.clampedSearchResultsHeightDp(0, 400) == 156)
+    check("results clamped to min",
+        BackPreserveLogic.clampedSearchResultsHeightDp(40, 400) == 104)
+    check("results clamped to fit max",
+        BackPreserveLogic.clampedSearchResultsHeightDp(500, 300) == 300)
+    check("results default clamped on tiny screen",
+        BackPreserveLogic.clampedSearchResultsHeightDp(0, 104) == 104)
+    check("expanded max reserves full keyboard",
+        BackPreserveLogic.searchResultsMaxDp(800, 48, 280, false) ==
+            800 - 48 - 24 - 46 - 40 - 280)
+    check("collapsed max frees keyboard room",
+        BackPreserveLogic.searchResultsMaxDp(700, 48, 280, true) ==
+            700 - 48 - 24 - 46 - 40 - 48)
+    check("results max never below min",
+        BackPreserveLogic.searchResultsMaxDp(400, 48, 280, false) == 104)
+    check("results max capped",
+        BackPreserveLogic.searchResultsMaxDp(2000, 48, 280, true) == 560)
     check("plain keyboard back is system hide",
         BackPreserveLogic.backAction(false, false) ==
             BackPreserveLogic.Action.SYSTEM_HIDE)
@@ -78,8 +105,17 @@ fun main() {
     check("onStart reset clears gif search flags",
         svc.contains("gifSearchMode = false; gifSearchCapture = false\n        langPickerSide = null") ||
             svc.contains("gifSearchMode = false; gifSearchCapture = false"))
-    check("version 2.15",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.15\""))
+    check("search drag handle in both search branches",
+        svc.split("buildPanelDragHandle(searchResults = true)").size == 3)
+    check("search results height persisted",
+        svc.contains("prefs.searchResultsHeightDp = heightDp - overhead"))
+    check("search results double-tap reset",
+        svc.contains("prefs.searchResultsHeightDp = 0"))
+    check("search results pref shared",
+        File("app/src/main/java/com/han/linka/Prefs.kt").readText()
+            .contains("\"search_results_height_dp\""))
+    check("version 2.16",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.16\""))
 
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

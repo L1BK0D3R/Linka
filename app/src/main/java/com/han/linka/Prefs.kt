@@ -299,6 +299,20 @@ class Prefs(context: Context) {
             "emoji_panel_height_dp", if (v <= 0) 0 else v.coerceIn(180, 700)
         ).apply()
 
+    /**
+     * Emoji/GIF search results height in dp, set by dragging the
+     * handle at the top of search (v2.16). 0 = default (156dp).
+     * Shared by emoji + GIF search, expanded and collapsed keys.
+     */
+    var searchResultsHeightDp: Int
+        get() = sp.getInt("search_results_height_dp", 0)
+        set(v) = sp.edit().putInt(
+            "search_results_height_dp",
+            if (v <= 0) 0 else v.coerceIn(
+                BackPreserveLogic.SEARCH_RESULTS_MIN_DP,
+                BackPreserveLogic.SEARCH_RESULTS_MAX_DP)
+        ).apply()
+
     /** Epoch ms of the last update check (record only; the
      *  auto-check runs on every app entry, v1.51). */
     var lastUpdateCheck: Long
