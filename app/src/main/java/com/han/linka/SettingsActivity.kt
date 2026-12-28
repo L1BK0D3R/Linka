@@ -130,11 +130,10 @@ class SettingsActivity : Activity() {
             (lastNonConfigurationInstance as? BackupExportRetainedState)?.password
         // Remove the old SMaLL-100 model directory as part of the NLLB-only migration.
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
-        currentPage = intent.getStringExtra("settings_page")
-            ?.takeIf { target -> pages().any { it.label == target } }
+        currentPage = resolveSettingsPage(intent.getStringExtra("settings_page"))
             ?: if (!getSharedPreferences("linka", MODE_PRIVATE)
                     .getBoolean("setup_wizard_completed", false))
-                "Getting started" else null
+                "Setup" else null
         buildUi()
         maybeRequestMic()
         maybeAutoCheckUpdate()
@@ -150,8 +149,7 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra("settings_page")
-            ?.takeIf { target -> pages().any { it.label == target } }
+        resolveSettingsPage(intent.getStringExtra("settings_page"))
             ?.let { currentPage = it; buildUi() }
         maybeRequestMic()
     }
@@ -259,6 +257,16 @@ class SettingsActivity : Activity() {
         val keywords: String, val build: () -> List<View>
     )
 
+    /** Old page names (pre-v2.25 merges) still resolve. */
+    private fun resolveSettingsPage(target: String?): String? {
+        val mapped = when (target) {
+            "Getting started" -> "Setup"
+            "App update" -> "About"
+            else -> target
+        }
+        return mapped?.takeIf { t -> pages().any { it.label == t } }
+    }
+
     private fun pages(): List<Page> {
         val setupSummary = when {
             isKeyboardEnabled() && isKeyboardSelected() ->
@@ -274,15 +282,9 @@ class SettingsActivity : Activity() {
             if (prefs.suggestions) "suggestions" else null
         ).joinToString(", ").ifEmpty { "All off" }
         return listOf(
-            Page("Getting started", Icon.SPARKLE,
-                if (isKeyboardEnabled() && isKeyboardSelected())
-                    "Keyboard ready • optional features"
-                else "Complete your keyboard setup",
-                "welcome walkthrough first run onboarding permissions microphone photos model download voice translation Gemini AI"
-            ) { listOf(setupWizardCard()) },
             Page("Setup", Icon.GLOBE, setupSummary,
-                "setup enable switch keyboard try typing language"
-            ) { listOf(setupCard()) },
+                "setup getting started welcome walkthrough first run onboarding enable switch keyboard try typing language permissions microphone photos model download"
+            ) { listOf(setupWizardCard(), setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
                 "theme light dark amoled accent color label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size settings language myanmar burmese english မြန်မာ ဘာသာ") { listOf(appearanceCard()) },
             Page("Toolbar", Icon.GEAR, "${prefs.toolbarTools.size} tools pinned",
@@ -346,12 +348,9 @@ class SettingsActivity : Activity() {
                 "microphone mic photos photo gallery storage permission internet vibration"
             ) { listOf(permissionsCard()) },
             Page("About", Icon.GLOBE,
-                "Linka ${Updater.installedDisplay(this)} · website",
-                "about website linka page info version features download"
-            ) { listOf(aboutCard(), websiteCard()) },
-            Page("App update", Icon.REFRESH, Updater.installedDisplay(this),
-                "update version github release download install"
-            ) { listOf(updateCard()) },
+                "Linka ${Updater.installedDisplay(this)} · website · update",
+                "about website linka page info version features download app update github release install"
+            ) { listOf(aboutCard(), websiteCard(), updateCard()) },
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
                 "backup export import restore saved shortcuts learned words file") { listOf(backupCard()) },
             Page("Privacy", Icon.INCOGNITO, "On-device processing",
@@ -503,22 +502,27 @@ class SettingsActivity : Activity() {
      */
     private fun buildHome(content: LinearLayout) {
         // Gboard grouping: related sections share one card.
+        // v2.25 regroup (Han: layout messy): 8 groups / 20 rows +
+        // duplicate Quick-access tiles -> 5 groups / 18 rows.
+        // Getting started merged into Setup, App update into About.
         val groups = listOf(
-            "Keyboard setup" to listOf("Getting started", "Setup"),
-            "Personalization" to listOf("Appearance", "Customize keyboard", "Floating keyboard"),
-            "Typing" to listOf(
-                "Typing", "Personal dictionary", "Currency converter"),
-            "Toolbar" to listOf("Toolbar"),
-            "AI & language" to listOf("AI (Gemini)", "Voice", "Offline Translation"),
-            "Tools & shortcuts" to listOf("Duck email", "GIF & Stickers", "Saved & Shortcuts"),
+            "Keyboard" to listOf(
+                "Setup", "Appearance", "Customize keyboard",
+                "Toolbar", "Floating keyboard"),
+            "Typing & language" to listOf(
+                "Typing", "Personal dictionary", "Voice",
+                "Offline Translation"),
+            "Tools" to listOf(
+                "AI (Gemini)", "Currency converter", "GIF & Stickers",
+                "Saved & Shortcuts", "Duck email"),
             "Privacy & data" to listOf("Permissions", "Backup", "Privacy"),
-            "About" to listOf("About", "App update")
+            "About" to listOf("About")
         )
         val allPages = pages().associateBy { it.label }
         // (page, row, divider above it or null, group card)
         data class RowEntry(
             val page: Page, val row: View, val divider: View?,
-            val group: View
+            val group: View, val groupTitle: String
         )
         val rows = mutableListOf<RowEntry>()
         val noResults = LinearLayout(this).apply {
@@ -602,7 +606,8 @@ class SettingsActivity : Activity() {
                         var anyVisible = false
                         val visibleGroups = mutableSetOf<View>()
                         for (entry in rows) {
-                            val haystack = (entry.page.label + " " +
+                            val haystack = (entry.groupTitle + " " +
+                                entry.page.label + " " +
                                 entry.page.summary + " " +
                                 entry.page.keywords).lowercase()
                             val match = q.isEmpty() || q.split(" ")
@@ -653,35 +658,6 @@ class SettingsActivity : Activity() {
         })
         content.addView(noResults)
 
-        // Frequently used destinations stay visible above the full
-        // category list, reducing navigation for common settings.
-        content.addView(TextView(this).apply {
-            text = "Quick access"
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(muted)
-            setPadding(dp(4), dp(18), 0, dp(8))
-            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-        })
-        content.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = matchWrap()
-            addView(quickAccessTile("AI (Gemini)", Icon.SPARKLE,
-                if (prefs.geminiApiKey.isBlank()) "Set up AI" else "AI ready")
-                .apply { layoutParams = LinearLayout.LayoutParams(
-                    0, dp(104), 1f).apply { marginEnd = dp(6) } })
-            addView(quickAccessTile("Appearance", Icon.PALETTE,
-                "${prefs.themeMode.replaceFirstChar { it.uppercase() }} theme")
-                .apply { layoutParams = LinearLayout.LayoutParams(
-                    0, dp(104), 1f).apply {
-                        marginStart = dp(3); marginEnd = dp(3)
-                    } })
-            addView(quickAccessTile("Typing", Icon.KEYBOARD,
-                if (prefs.suggestions) "Suggestions on" else "Typing options")
-                .apply { layoutParams = LinearLayout.LayoutParams(
-                    0, dp(104), 1f).apply { marginStart = dp(6) } })
-        })
-
         for ((groupTitle, groupLabels) in groups) {
             val groupWrap = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -709,57 +685,12 @@ class SettingsActivity : Activity() {
                 if (divider != null) groupCard.addView(divider)
                 val row = sectionRow(entry)
                 groupCard.addView(row)
-                rows.add(RowEntry(entry, row, divider, groupWrap))
+                rows.add(RowEntry(entry, row, divider, groupWrap, groupTitle))
                 first = false
             }
             groupWrap.addView(groupCard)
             content.addView(groupWrap)
         }
-    }
-
-    /** Compact dashboard shortcut with a quiet tonal icon container. */
-    private fun quickAccessTile(
-        label: String, icon: Icon, summary: String
-    ): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12), dp(12), dp(8), dp(11))
-        background = rounded(card, 18)
-        isClickable = true
-        isFocusable = true
-        contentDescription = "$label. $summary"
-        foreground = ripple(null, 18)
-        setOnClickListener {
-            if (label == "Customize keyboard") customizerDraft = null
-            currentPage = label
-            buildUi()
-        }
-        addView(FrameLayout(this@SettingsActivity).apply {
-            background = rounded(secondaryContainer, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-            addView(IconView(this@SettingsActivity, icon, primary, 20f).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22)).apply {
-                    gravity = Gravity.CENTER
-                }
-            })
-        })
-        addView(TextView(this@SettingsActivity).apply {
-            text = label
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(fg)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(8), 0, 0)
-        })
-        addView(TextView(this@SettingsActivity).apply {
-            text = summary
-            textSize = 11f
-            setTextColor(muted)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(2), 0, 0)
-        })
     }
 
     /** One Gboard-style section row: bare icon, title, summary. */
@@ -805,7 +736,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun navigateBack() {
-        currentPage = if (returnToWizard) "Getting started" else null
+        currentPage = if (returnToWizard) "Setup" else null
         returnToWizard = false
         buildUi()
     }
@@ -925,13 +856,13 @@ class SettingsActivity : Activity() {
                 getSharedPreferences("linka", MODE_PRIVATE).edit()
                     .putBoolean("setup_wizard_completed", true).apply()
                 toast(if (coreReady) "Linka is ready to use" else
-                    "You can finish keyboard setup anytime from Getting started")
+                    "You can finish keyboard setup anytime from Setup")
                 currentPage = null
                 buildUi()
             }.apply { layoutParams = matchWrap(top = 16) })
             if (!coreReady) {
                 addView(body(
-                    "You can come back to this checklist anytime from Settings → Getting started."
+                    "You can come back to this checklist anytime from Settings → Setup."
                 ).apply { layoutParams = matchWrap(top = 8) })
             }
         })

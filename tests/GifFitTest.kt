@@ -55,8 +55,8 @@ fun main() {
 
     val settings = File("app/src/main/java/com/han/linka/SettingsActivity.kt").readText()
     check("about website card kept",
-        settings.contains("listOf(aboutCard(), websiteCard())") &&
-            settings.contains("\"About\" to listOf(\"About\", \"App update\")") &&
+        settings.contains("listOf(aboutCard(), websiteCard(), updateCard())") &&
+            settings.contains("\"About\" to listOf(\"About\")") &&
             !settings.contains("listOf(updateCard(), websiteCard())"))
     val webCard = settings.substring(
         settings.indexOf("private fun websiteCard"),
@@ -66,8 +66,8 @@ fun main() {
             webCard.contains("Icon.GLOBE") &&
             webCard.contains("Icon.CHEVRON_RIGHT") &&
             webCard.contains("\"Linka website\""))
-    check("version 2.24",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.24\""))
+    check("version 2.25",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.25\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

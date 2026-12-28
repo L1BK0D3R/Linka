@@ -186,10 +186,10 @@ object SettingsL10n {
         "Finish setup" to "Setup ပြီးပြီ",
         "Finish for now" to "ဒီလောက်နဲ့ ရပ်ထားမယ်",
         "Linka is ready to use" to "Linka သုံးလို့ရပြီ",
-        "You can finish keyboard setup anytime from Getting started" to
-            "Keyboard setup ကို Getting started ကနေ အချိန်မရွေး ပြီးအောင်လုပ်လို့ရတယ်",
-        "You can come back to this checklist anytime from Settings → Getting started." to
-            "ဒီ checklist ကို Settings → Getting started ကနေ အချိန်မရွေး ပြန်လာလို့ရတယ်။",
+        "You can finish keyboard setup anytime from Setup" to
+            "Keyboard setup ကို Setup ကနေ အချိန်မရွေး ပြီးအောင်လုပ်လို့ရတယ်",
+        "You can come back to this checklist anytime from Settings → Setup." to
+            "ဒီ checklist ကို Settings → Setup ကနေ အချိန်မရွေး ပြန်လာလို့ရတယ်။",
         "Enable keyboard" to "Keyboard ဖွင့်ရန်",
         "Switch keyboard" to "Keyboard ပြောင်းရန်",
         "3. Try typing" to "3. စာရိုက်ကြည့်ပါ",

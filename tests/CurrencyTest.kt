@@ -135,8 +135,8 @@ fun main() {
         "app/src/main/java/com/han/linka/BackupLogic.kt").readText()
     check("backup allowlist", backup.contains("currency_overrides") &&
         !backup.contains("currency_rates_cache"))
-    check("version 2.24", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.24\""))
+    check("version 2.25", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.25\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("CurrencyTest ALL PASS")

@@ -64,7 +64,7 @@ fun main() {
     check("toast translated", settings.contains("tr(message)"))
     check("edit text untouched",
         settings.contains("view !is EditText"))
-    check("version 2.24", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.24\""))
+    check("version 2.25", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.25\""))
     println("SettingsL10nTest $passed/$passed PASS")
 }
