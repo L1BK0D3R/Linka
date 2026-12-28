@@ -15,6 +15,13 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_THEME, "system") ?: "system"
         set(v) = sp.edit().putString(KEY_THEME, v).apply()
 
+    /** Settings UI language: "en" or "my" (v2.24). Settings only;
+     *  the keyboard itself is unchanged. */
+    var settingsLanguage: String
+        get() = SettingsL10n.normalize(sp.getString("settings_language", "en"))
+        set(v) = sp.edit().putString(
+            "settings_language", SettingsL10n.normalize(v)).apply()
+
     /** Accent color as an ARGB int. */
     var accent: Int
         get() = sp.getInt(KEY_ACCENT, DEFAULT_ACCENT)

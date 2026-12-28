@@ -66,8 +66,8 @@ fun main() {
             webCard.contains("Icon.GLOBE") &&
             webCard.contains("Icon.CHEVRON_RIGHT") &&
             webCard.contains("\"Linka website\""))
-    check("version 2.23",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.23\""))
+    check("version 2.24",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.24\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

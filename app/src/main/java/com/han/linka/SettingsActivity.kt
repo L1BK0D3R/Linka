@@ -284,7 +284,7 @@ class SettingsActivity : Activity() {
                 "setup enable switch keyboard try typing language"
             ) { listOf(setupCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
-                "theme light dark amoled accent color label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size") { listOf(appearanceCard()) },
+                "theme light dark amoled accent color label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size settings language myanmar burmese english မြန်မာ ဘာသာ") { listOf(appearanceCard()) },
             Page("Toolbar", Icon.GEAR, "${prefs.toolbarTools.size} tools pinned",
                 "toolbar tools pinned more reorder drag position icon size round chips") { listOf(toolbarCard()) },
             Page("Customize keyboard", Icon.KEYBOARD,
@@ -484,6 +484,7 @@ class SettingsActivity : Activity() {
         }
         scrollView = scroll
         root.addView(scroll)
+        translateTree(root)
         setContentView(root)
         builtPage = currentPage
         hasBuilt = true
@@ -1362,7 +1363,7 @@ class SettingsActivity : Activity() {
             .setOnCancelListener { dismissUpdateDialog() }
             .create()
         updateDialog = dialog
-        dialog.show()
+        dialog.showTr()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val width = (resources.displayMetrics.widthPixels * 0.92).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1377,6 +1378,7 @@ class SettingsActivity : Activity() {
         area.removeAllViews()
         if (downloading) {
             area.addView(dialogProgressButton())
+            translateTree(area)
             return
         }
         area.addView(LinearLayout(this).apply {
@@ -1408,6 +1410,7 @@ class SettingsActivity : Activity() {
                 }
             })
         })
+        translateTree(area)
     }
 
     private fun dialogProgressButton(): View {
@@ -1521,8 +1524,8 @@ class SettingsActivity : Activity() {
 
     private fun setDownloadProgress(pct: Int) {
         downloadPct = pct.coerceIn(0, 100)
-        downloadLabelView?.text = "Downloading… $downloadPct%"
-        dialogLabelView?.text = "Downloading… $downloadPct%"
+        downloadLabelView?.text = tr("Downloading… $downloadPct%")
+        dialogLabelView?.text = tr("Downloading… $downloadPct%")
         (downloadFillView?.layoutParams as? LinearLayout.LayoutParams)
             ?.weight = downloadPct.toFloat()
         (downloadSpacerView?.layoutParams as? LinearLayout.LayoutParams)
@@ -1549,7 +1552,7 @@ class SettingsActivity : Activity() {
                 val apk = Updater.download(this, release) { pct ->
                     runOnUiThread {
                         updateStatus = "Downloading ${release.displayVersion}… $pct%"
-                        updateStatusView?.text = updateStatus
+                        updateStatusView?.text = updateStatus?.let { tr(it) }
                         setDownloadProgress(pct)
                     }
                 }
@@ -1575,7 +1578,7 @@ class SettingsActivity : Activity() {
                     updateStatus = "Download failed. Check your connection and storage, then retry."
                     buildUi()
                     if (updateDialog != null) {
-                        dialogStatusView?.text = updateStatus
+                        dialogStatusView?.text = updateStatus?.let { tr(it) }
                         dialogStatusView?.visibility = View.VISIBLE
                         renderDialogActions(release, downloading = false)
                     }
@@ -1585,6 +1588,22 @@ class SettingsActivity : Activity() {
     }
 
     private fun appearanceCard(): View = cardView {
+        // Settings language (v2.24): English / မြန်မာ for this
+        // Settings screen only; keyboard UI is unchanged.
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(rowLabel("Settings language"))
+            addView(body("Language for this Settings screen")
+                .apply { setPadding(0, dp(2), 0, 0) })
+            addView(segmented(
+                listOf("en" to "English", "my" to "မြန်မာ"),
+                prefs.settingsLanguage
+            ) { prefs.settingsLanguage = it; buildUi() }.apply {
+                layoutParams = matchWrap(top = 10)
+            })
+        })
+        addView(dividerView())
         // Live keyboard preview: redraws as theme/accent/height/label
         // size/borders/number-row change, before opening the keyboard.
         addView(LinearLayout(this@SettingsActivity).apply {
@@ -2210,7 +2229,7 @@ class SettingsActivity : Activity() {
                         toast("Learned typing data cleared")
                         buildUi()
                     }
-                    .show()
+                    .showTr()
             }.apply { layoutParams = matchWrap(top = 8) })
         })
     }
@@ -2253,7 +2272,7 @@ class SettingsActivity : Activity() {
                     dialog.dismiss()
                 }
                 .setNegativeButton("Cancel", null)
-                .show()
+                .showTr()
         }
 
         fun valueRow(
@@ -2450,7 +2469,7 @@ class SettingsActivity : Activity() {
                     }
                 }
         }
-        dialog.show()
+        dialog.showTr()
     }
 
     /**
@@ -2483,14 +2502,15 @@ class SettingsActivity : Activity() {
             val entries = PersonalDictionaryLogic.entries(
                 store.all(), store.customWords(), query)
             val custom = store.customWords().size
-            countLabel.text =
+            countLabel.text = tr(
                 "$custom custom • ${store.all().size - custom} learned" +
-                    if (query.isNotBlank()) " • ${entries.size} match" else ""
+                    if (query.isNotBlank()) " • ${entries.size} match" else "")
             if (entries.isEmpty()) {
                 listBox.addView(body(
                     if (query.isNotBlank()) "No words match your search."
                     else "No words yet. Add a name or word you use often."
                 ).apply { setPadding(dp(20), dp(12), dp(20), dp(16)) })
+                translateTree(listBox)
                 return
             }
             for ((i, entry) in entries.take(150).withIndex()) {
@@ -2534,7 +2554,7 @@ class SettingsActivity : Activity() {
                                 toast("Deleted \"${entry.word}\"")
                                 rebuild(query)
                             }
-                            .show()
+                            .showTr()
                     }.apply {
                         minHeight = dp(40)
                         layoutParams = LinearLayout.LayoutParams(
@@ -2548,6 +2568,7 @@ class SettingsActivity : Activity() {
                     "Showing first 150 — search to narrow down."
                 ).apply { setPadding(dp(20), dp(10), dp(20), dp(14)) })
             }
+            translateTree(listBox)
         }
 
         val search = inputField("Search words").apply {
@@ -2645,7 +2666,7 @@ class SettingsActivity : Activity() {
                     }
                 }
         }
-        dialog.show()
+        dialog.showTr()
     }
 
     private var voiceDownloading = false
@@ -2697,7 +2718,7 @@ class SettingsActivity : Activity() {
             ).apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Test voice setup") {
                 status.visibility = android.view.View.VISIBLE
-                status.text = "Testing model…"
+                status.text = tr("Testing model…")
                 Thread {
                     val result = try {
                         VoiceModel.selfTest(this@SettingsActivity)
@@ -2705,7 +2726,7 @@ class SettingsActivity : Activity() {
                         "Test failed. Check microphone permission and model setup."
                     }
                     VoiceDiag.record(this@SettingsActivity, result)
-                    runOnUiThread { status.text = result }
+                    runOnUiThread { status.text = tr(result) }
                 }.start()
             }.apply { layoutParams = matchWrap(top = 8) })
             if (!micOk) {
@@ -2720,11 +2741,11 @@ class SettingsActivity : Activity() {
                     if (voiceDownloading) return@primaryButton
                     voiceDownloading = true
                     status.visibility = android.view.View.VISIBLE
-                    status.text = "Downloading… 0%"
+                    status.text = tr("Downloading… 0%")
                     Thread {
                         try {
                             VoiceModel.download(this@SettingsActivity) { pct ->
-                                runOnUiThread { status.text = "Downloading… $pct%" }
+                                runOnUiThread { status.text = tr("Downloading… $pct%") }
                             }
                             runOnUiThread {
                                 voiceDownloading = false
@@ -2739,9 +2760,9 @@ class SettingsActivity : Activity() {
                                 // Do NOT rebuild UI here: that wiped the
                                 // error message before it could be read.
                                 status.visibility = android.view.View.VISIBLE
-                                status.text = "Download failed: " +
+                                status.text = tr("Download failed: " +
                                     "Check your internet connection and retry." +
-                                    " — tap Download to retry"
+                                    " — tap Download to retry")
                             }
                         }
                     }.start()
@@ -2788,14 +2809,14 @@ class SettingsActivity : Activity() {
                 ) {
                     if (nllbDownloading) return@primaryButton
                     nllbDownloading = true
-                    status.text = "Preparing NLLB download…"
+                    status.text = tr("Preparing NLLB download…")
                     cancelDownload?.visibility = android.view.View.VISIBLE
                     val worker = Thread {
                         try {
                             NllbModelManager.download(this@SettingsActivity) { file, pct ->
                                 runOnUiThread {
-                                    status.text = "Downloading and verifying " + file +
-                                        " • " + pct + "%"
+                                    status.text = tr("Downloading and verifying " + file +
+                                        " (" + pct + "%)")
                                 }
                             }
                             runOnUiThread {
@@ -2810,10 +2831,10 @@ class SettingsActivity : Activity() {
                                 nllbDownloading = false
                                 nllbDownloadThread = null
                                 cancelDownload?.visibility = android.view.View.GONE
-                                status.text = if (e is InterruptedException ||
+                                status.text = tr(if (e is InterruptedException ||
                                     e.message?.contains("cancelled", true) == true)
                                     "NLLB download cancelled."
-                                else "NLLB download failed. Check your connection and retry."
+                                else "NLLB download failed. Check your connection and retry.")
                             }
                         }
                     }
@@ -2822,7 +2843,7 @@ class SettingsActivity : Activity() {
                 }.apply { layoutParams = matchWrap(top = 10) })
                 cancelDownload = secondaryButton("Cancel download") {
                     nllbDownloadThread?.interrupt()
-                    status.text = "Cancelling NLLB download…"
+                    status.text = tr("Cancelling NLLB download…")
                 }.apply {
                     visibility = android.view.View.GONE
                     layoutParams = matchWrap(top = 8)
@@ -2830,7 +2851,7 @@ class SettingsActivity : Activity() {
                 cancelDownload?.let { addView(it) }
             } else {
                 addView(secondaryButton("Test NLLB · English → Myanmar") {
-                    status.text = "Loading NLLB and translating a test sentence…"
+                    status.text = tr("Loading NLLB and translating a test sentence…")
                     Thread {
                         val result = try {
                             val started = System.nanoTime()
@@ -2853,7 +2874,7 @@ class SettingsActivity : Activity() {
                             "NLLB test failed: " +
                                 "Check model files and available storage, then retry."
                         }
-                        runOnUiThread { status.text = result }
+                        runOnUiThread { status.text = tr(result) }
                     }.start()
                 }.apply { layoutParams = matchWrap(top = 10) })
 
@@ -2867,7 +2888,7 @@ class SettingsActivity : Activity() {
                             toast("NLLB model deleted")
                             buildUi()
                         }
-                        .show()
+                        .showTr()
                 }.apply { layoutParams = matchWrap(top = 8) })
             }
         })
@@ -3220,7 +3241,7 @@ class SettingsActivity : Activity() {
                     startExportPicker()
                 }
         }
-        dialog.show()
+        dialog.showTr()
     }
 
     /** Import popup, shown only for backups with encrypted keys.
@@ -3261,7 +3282,7 @@ class SettingsActivity : Activity() {
                     runImport(password)
                 }
         }
-        dialog.show()
+        dialog.showTr()
     }
 
     private fun stickersCard(): View = cardView {
@@ -3365,7 +3386,7 @@ class SettingsActivity : Activity() {
                         toast("Learned typing data cleared")
                         buildUi()
                     }
-                    .show()
+                    .showTr()
             }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Open autofill settings") {
                 try {
@@ -3411,7 +3432,7 @@ class SettingsActivity : Activity() {
                         android.net.Uri.parse("package:$packageName")))
                 }
                 .setNegativeButton("Not now", null)
-                .show()
+                .showTr()
             return
         }
         getSharedPreferences("linka", MODE_PRIVATE).edit()
@@ -3426,7 +3447,7 @@ class SettingsActivity : Activity() {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
                 }
                 .setNegativeButton("Not now", null)
-                .show()
+                .showTr()
         } else {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
@@ -3474,7 +3495,7 @@ class SettingsActivity : Activity() {
                         android.net.Uri.parse("package:$packageName")))
                 }
                 .setNegativeButton("Not now", null)
-                .show()
+                .showTr()
             return
         }
         getSharedPreferences("linka", MODE_PRIVATE).edit()
@@ -3489,7 +3510,7 @@ class SettingsActivity : Activity() {
                     requestPermissions(perms, REQ_PHOTOS)
                 }
                 .setNegativeButton("Not now", null)
-                .show()
+                .showTr()
         } else {
             requestPermissions(perms, REQ_PHOTOS)
         }
@@ -3729,8 +3750,47 @@ class SettingsActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, dp(top), 0, dp(bottom)) }
 
+    /** Settings language (v2.24): translate one UI string. Technical
+     *  terms stay English (see SettingsL10n). */
+    private fun tr(text: String): String =
+        SettingsL10n.t(prefs.settingsLanguage, text)
+
+    /** Translate every label/hint/content-description in a built
+     *  view tree. EditText user text is never touched (hint only),
+     *  so saved text, dictionary words and keys stay as typed. */
+    private fun translateTree(view: View) {
+        if (prefs.settingsLanguage != SettingsL10n.MY) return
+        view.contentDescription?.toString()?.let {
+            view.contentDescription = tr(it)
+        }
+        if (view is TextView && view !is EditText) {
+            view.text?.toString()?.let { view.text = tr(it) }
+        }
+        if (view is EditText) {
+            view.hint?.toString()?.let { view.hint = tr(it) }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                translateTree(view.getChildAt(i))
+            }
+        }
+    }
+
+    private fun AlertDialog.Builder.showTr(): AlertDialog {
+        val dialog = create()
+        dialog.showTr()
+        dialog.window?.decorView?.let { translateTree(it) }
+        return dialog
+    }
+
+    private fun AlertDialog.showTr(): AlertDialog {
+        show()
+        window?.decorView?.let { translateTree(it) }
+        return this
+    }
+
     private fun toast(message: String) =
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, tr(message), Toast.LENGTH_SHORT).show()
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()

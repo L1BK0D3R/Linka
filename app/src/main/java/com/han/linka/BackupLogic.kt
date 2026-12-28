@@ -21,7 +21,7 @@ object BackupLogic {
      *  (string lists are stored as one \u0001-joined String). */
     val SETTINGS_ALLOWLIST: Map<String, Char> = mapOf(
         // Appearance
-        "theme_mode" to 's', "accent" to 'i', "key_borders" to 'b',
+        "theme_mode" to 's', "accent" to 'i', "settings_language" to 's', "key_borders" to 'b',
         "key_preview" to 'b', "key_press_effect" to 'b',
         "label_size_en" to 'i', "label_size_my" to 'i',
         "suggestion_text_size_sp" to 'i', "suggestion_animation" to 'b',

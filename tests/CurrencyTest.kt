@@ -2,7 +2,7 @@ import com.han.linka.CurrencyLogic
 import java.io.File
 import kotlin.math.abs
 
-// v2.23: currency converter chip — detect, convert, overrides,
+// v2.24: currency converter chip — detect, convert, overrides,
 // API parse/cache codec, stale logic, wiring.
 private var failures = 0
 private fun check(name: String, cond: Boolean) {
@@ -135,8 +135,8 @@ fun main() {
         "app/src/main/java/com/han/linka/BackupLogic.kt").readText()
     check("backup allowlist", backup.contains("currency_overrides") &&
         !backup.contains("currency_rates_cache"))
-    check("version 2.23", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.23\""))
+    check("version 2.24", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.24\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("CurrencyTest ALL PASS")
