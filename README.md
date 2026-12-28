@@ -25,7 +25,7 @@ Linka is an all-in-one Android keyboard built for people who switch between Myan
 |---|---|
 | App | Linka (လင်္ကာ) |
 | Android package | `com.han.linka` |
-| Current app version | `2.22` |
+| Current app version | `2.23` |
 | Platform | Android |
 | Development language | Kotlin |
 | UI technology | Classic Android Views / custom IME views |
@@ -45,6 +45,7 @@ Linka uses the Android Input Method Framework. The keyboard interface is built w
 
 - **Keyboard layouts** — English QWERTY၊ မြန်မာ Unicode၊ PC keyboard၊ သီးသန့် Symbols နဲ့ Number Pad ပါဝင်ပါတယ်။
 - **စာရိုက်အကူအညီ** — မြန်မာ/English suggestions၊ autocorrect၊ learned words၊ shortcuts၊ auto-capitalization နဲ့ clipboard tools ပါဝင်ပါတယ်။
+- **Currency converter** — "100 USD" လို ရိုက်ရင် converted amount chip ပေါ်ပါတယ်။ Rate က open.er-api.com ကနေ နေ့စဉ် ယူပြီး cache သိမ်းထားလို့ offline လည်း ရပါတယ်၊ ကိုယ့် manual rate လည်း ထည့်လို့ရပါတယ်။
 - **Toolbar နဲ့ Floating mode** — အသုံးများတဲ့ tools တွေကို pin လုပ်ပြီး အစီအစဉ်ပြောင်းနိုင်သလို keyboard ကို floating အနေနဲ့ ရွှေ့/အရွယ်ပြောင်းနိုင်ပါတယ်။
 - **Emoji / GIF / Stickers** — Emoji ရှာဖွေခြင်း၊ GIPHY GIF ရှာဖွေခြင်းနဲ့ ဓာတ်ပုံမှ sticker ပြုလုပ်ခြင်းတို့ ပါဝင်ပါတယ်။
 - **Voice typing** — မြန်မာ voice typing က model ကို download လုပ်ပြီးနောက် ဖုန်းထဲမှာပဲ offline အလုပ်လုပ်ပါတယ်။ English voice transcription က Gemini ကို အသုံးပြုတဲ့အခါ အသံကို Google ထံ ပေးပို့ပါတယ်။

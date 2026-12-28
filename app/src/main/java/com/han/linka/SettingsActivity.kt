@@ -299,6 +299,12 @@ class SettingsActivity : Activity() {
                     "${RecentWords(this).all().size} words",
                 "personal dictionary learned words custom words add edit delete search vocabulary names"
             ) { listOf(personalDictionaryCard()) },
+            Page("Currency converter", Icon.SWAP,
+                if (prefs.currencyEnabled)
+                    "Convert to ${prefs.currencyDefaultTarget}"
+                else "Off",
+                "currency converter exchange rate usd qar mmk kyat dollar riyal money convert manual rate"
+            ) { listOf(currencyCard()) },
             Page("Floating keyboard", Icon.FLOATING,
                 if (prefs.floatingMode) "On • drag pill to move"
                 else "Off • docked keyboard",
@@ -499,7 +505,8 @@ class SettingsActivity : Activity() {
         val groups = listOf(
             "Keyboard setup" to listOf("Getting started", "Setup"),
             "Personalization" to listOf("Appearance", "Customize keyboard", "Floating keyboard"),
-            "Typing" to listOf("Typing", "Personal dictionary"),
+            "Typing" to listOf(
+                "Typing", "Personal dictionary", "Currency converter"),
             "Toolbar" to listOf("Toolbar"),
             "AI & language" to listOf("AI (Gemini)", "Voice", "Offline Translation"),
             "Tools & shortcuts" to listOf("Duck email", "GIF & Stickers", "Saved & Shortcuts"),
@@ -2188,6 +2195,10 @@ class SettingsActivity : Activity() {
                 currentPage = "Personal dictionary"
                 buildUi()
             }.apply { layoutParams = matchWrap(top = 8) })
+            addView(secondaryButton("Currency converter") {
+                currentPage = "Currency converter"
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 8) })
             addView(secondaryButton("Clear learned words & predictions") {
                 AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Clear typing data?")
@@ -2202,6 +2213,244 @@ class SettingsActivity : Activity() {
                     .show()
             }.apply { layoutParams = matchWrap(top = 8) })
         })
+    }
+
+    /**
+     * Currency converter (v2.23): typing "100 USD" shows a chip with
+     * the converted amount. Rates from open.er-api.com (no key,
+     * daily, cached for offline); a manual per-pair rate set here
+     * always wins. Long-pressing the chip changes the default.
+     */
+    private fun currencyCard(): View = cardView {
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(4))
+            addView(rowLabel("Currency converter"))
+            addView(body(
+                "Type an amount like \"100 USD\" or \"၁၀၀ ဒေါ်လာ\" and " +
+                    "tap the chip to insert the converted amount. " +
+                    "\"100 USD to MMK\" picks the target. Long-press " +
+                    "the chip to change the default currency."))
+        })
+        addView(switchRow("Show converter chip", null,
+            prefs.currencyEnabled) { prefs.currencyEnabled = it })
+        addView(dividerView())
+
+        fun currencyLabel(code: String): String =
+            CurrencyLogic.NAMES[code]?.let { "$code — $it" } ?: code
+
+        fun pickCurrency(
+            title: String, current: String, onPick: (String) -> Unit
+        ) {
+            val codes = CurrencyLogic.COMMON
+            val labels = codes.map { currencyLabel(it) }.toTypedArray()
+            AlertDialog.Builder(this@SettingsActivity)
+                .setTitle(title)
+                .setSingleChoiceItems(
+                    labels, codes.indexOf(current).coerceAtLeast(0)
+                ) { dialog, which ->
+                    onPick(codes[which])
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        fun valueRow(
+            label: String, value: String, onClick: () -> Unit
+        ): View = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            minimumHeight = dp(56)
+            isClickable = true
+            background = ripple(null, 0)
+            addView(rowLabel(label).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = value
+                textSize = 15f
+                setTextColor(primary)
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+            })
+            setOnClickListener { onClick() }
+        }
+
+        addView(valueRow("Convert to (default)",
+            currencyLabel(prefs.currencyDefaultTarget)) {
+            pickCurrency("Convert to", prefs.currencyDefaultTarget) {
+                prefs.currencyDefaultTarget = it
+                buildUi()
+            }
+        })
+        addView(dividerView())
+
+        val rates = CurrencyLogic.decodeRates(prefs.currencyRatesCache)
+        val overrides =
+            CurrencyLogic.decodeOverrides(prefs.currencyOverrides)
+            .toMutableMap()
+        val updatedText = if (prefs.currencyRatesAt > 0) {
+            val date = java.text.SimpleDateFormat(
+                "d MMM, HH:mm", java.util.Locale.US)
+                .format(java.util.Date(prefs.currencyRatesAt))
+            "Rates from open.er-api.com, updated $date. " +
+                "Offline, the last rates are used and the chip " +
+                "says \"old rate\"."
+        } else {
+            "Rates from open.er-api.com (free, no key) download " +
+                "the first time you type an amount."
+        }
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+            addView(rowLabel("Manual rates"))
+            addView(body(
+                "Your own rate for a pair always wins over the " +
+                    "API rate — for example if you exchange " +
+                    "QAR to MMK at a different rate. $updatedText"))
+        })
+
+        if (overrides.isEmpty()) {
+            addView(body("No manual rates yet.").apply {
+                setPadding(dp(20), dp(8), dp(20), dp(8))
+            })
+        }
+        for ((pair, rate) in overrides.entries.sortedBy { it.key }) {
+            val (from, to) = pair.split(">", limit = 2)
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(6), dp(8), dp(6))
+                minimumHeight = dp(52)
+                addView(LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = "1 $from = " +
+                            "${CurrencyLogic.formatRate(rate)} $to"
+                        textSize = 16f
+                        setTextColor(fg)
+                    })
+                    val apiRate = CurrencyLogic.rate(
+                        from, to, rates, emptyMap())
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = if (apiRate != null)
+                            "API: 1 $from = " +
+                                "${CurrencyLogic.formatRate(apiRate)} $to"
+                        else "Manual rate"
+                        textSize = 12f
+                        setTextColor(muted)
+                    })
+                })
+                addView(secondaryButton("Delete") {
+                    overrides.remove(pair)
+                    prefs.currencyOverrides =
+                        CurrencyLogic.encodeOverrides(overrides)
+                    toast("Manual rate removed")
+                    buildUi()
+                }.apply {
+                    minHeight = dp(40)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
+                })
+            })
+            addView(dividerView())
+        }
+
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+            addView(primaryButton("Add manual rate") {
+                showAddManualRateDialog(::pickCurrency)
+            }.apply { layoutParams = matchWrap() })
+            addView(secondaryButton("Reset to API rates") {
+                prefs.currencyOverrides = ""
+                prefs.currencyRatesAt = 0L
+                toast("Manual rates cleared — API rates will refresh")
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 8) })
+        })
+    }
+
+    private fun showAddManualRateDialog(
+        pickCurrency: (String, String, (String) -> Unit) -> Unit
+    ) {
+        var from = "QAR"
+        var to = "MMK"
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        lateinit var fromButton: Button
+        lateinit var toButton: Button
+        fun refreshButtons() {
+            fromButton.text = "From: $from"
+            toButton.text = "To: $to"
+        }
+        fromButton = secondaryButton("From: $from") {
+            pickCurrency("From currency", from) {
+                from = it; refreshButtons()
+            }
+        }
+        toButton = secondaryButton("To: $to") {
+            pickCurrency("To currency", to) {
+                to = it; refreshButtons()
+            }
+        }
+        val rateField = inputField("Rate — 1 QAR = ? MMK").apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSingleLine(true)
+            layoutParams = matchWrap(top = 10)
+        }
+        container.addView(fromButton.apply {
+            layoutParams = matchWrap()
+        })
+        container.addView(toButton.apply {
+            layoutParams = matchWrap(top = 8)
+        })
+        container.addView(rateField)
+        container.addView(body(
+            "Example: if 1 QAR exchanges for 600 MMK, " +
+                "pick QAR → MMK and enter 600.").apply {
+            setPadding(0, dp(10), 0, 0)
+        })
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Add manual rate")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val rate = rateField.text.toString()
+                        .replace(",", "").toDoubleOrNull()
+                    when {
+                        from == to ->
+                            toast("Pick two different currencies")
+                        rate == null || rate <= 0 ->
+                            toast("Enter a rate above 0")
+                        else -> {
+                            val overrides = CurrencyLogic
+                                .decodeOverrides(prefs.currencyOverrides)
+                                .toMutableMap()
+                            overrides["$from>$to"] = rate
+                            prefs.currencyOverrides =
+                                CurrencyLogic.encodeOverrides(overrides)
+                            toast("1 $from = " +
+                                "${CurrencyLogic.formatRate(rate)} $to")
+                            dialog.dismiss()
+                            buildUi()
+                        }
+                    }
+                }
+        }
+        dialog.show()
     }
 
     /**

@@ -5456,6 +5456,14 @@ class LinkaKeyboardService : InputMethodService() {
                 updateSuggestionsSoon()
             })
         }
+        // Currency converter (v2.23): "100 USD" -> "= 364 QAR" chip.
+        // Tap inserts the result; long-press picks the target
+        // currency and makes it the default.
+        if (prefs.currencyEnabled) {
+            CurrencyLogic.detect(beforeText)?.let { hit ->
+                bar.addView(currencyChip(hit))
+            }
+        }
         val prefix = currentWord()
         // Number/mixed token ("123", "၁၂၃", "12.5", "abc123"): no
         // dictionary word is being typed, but the strip behaves
@@ -5611,6 +5619,157 @@ class LinkaKeyboardService : InputMethodService() {
                 }
             })
         }
+    }
+
+    // ---- Currency converter (v2.23) ----
+    @Volatile private var currencyFetchInFlight = false
+    @Volatile private var currencyFetchFailedAt = 0L
+
+    /** Refresh cached rates in the background when due. The chip
+     *  renders from cache meanwhile; a fresh fetch re-renders it. */
+    private fun maybeFetchCurrencyRates() {
+        val now = System.currentTimeMillis()
+        if (currencyFetchInFlight) return
+        if (!CurrencyLogic.needsFetch(prefs.currencyRatesAt, now)) return
+        // Offline: retry at most every 10 minutes, not per keystroke.
+        if (now - currencyFetchFailedAt < 10 * 60 * 1000) return
+        currencyFetchInFlight = true
+        Thread {
+            var ok = false
+            try {
+                val conn = (java.net.URL(
+                    "https://open.er-api.com/v6/latest/USD"
+                ).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Accept", "application/json")
+                }
+                try {
+                    if (conn.responseCode == 200) {
+                        val json = conn.inputStream.bufferedReader()
+                            .use { it.readText() }
+                        CurrencyLogic.parseApiResponse(json)?.let { parsed ->
+                            prefs.currencyRatesCache =
+                                CurrencyLogic.encodeRates(parsed.rates)
+                            prefs.currencyRatesAt =
+                                System.currentTimeMillis()
+                            ok = true
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                // Offline: keep serving the cache (labelled stale).
+            }
+            if (!ok) currencyFetchFailedAt = System.currentTimeMillis()
+            currencyFetchInFlight = false
+            if (ok) updateSuggestionsSoon()
+        }.apply { isDaemon = true; name = "linka-currency" }.start()
+    }
+
+    private fun currencyChip(hit: CurrencyLogic.Hit): TextView {
+        maybeFetchCurrencyRates()
+        val target = CurrencyLogic.resolveTarget(
+            hit, prefs.currencyDefaultTarget)
+        val rates = CurrencyLogic.decodeRates(prefs.currencyRatesCache)
+        val overrides =
+            CurrencyLogic.decodeOverrides(prefs.currencyOverrides)
+        val converted = CurrencyLogic.convert(
+            hit.amount, hit.from, target, rates, overrides)
+        val stale = converted != null &&
+            overrides["${hit.from}>$target"] == null &&
+            overrides["$target>${hit.from}"] == null &&
+            CurrencyLogic.isStale(
+                prefs.currencyRatesAt, System.currentTimeMillis())
+        val label = when {
+            converted == null ->
+                "${CurrencyLogic.format(hit.amount)} ${hit.from} → $target …"
+            stale ->
+                "= ${CurrencyLogic.format(converted)} $target · old rate"
+            else -> "= ${CurrencyLogic.format(converted)} $target"
+        }
+        return chip(label) {
+            if (converted != null) {
+                val tail = currentInputConnection
+                    ?.getTextBeforeCursor(64, 0)?.toString() ?: ""
+                val insert = "${CurrencyLogic.format(converted)} $target"
+                commit(if (tail.endsWith(" ") || tail.endsWith("="))
+                    "= $insert" else " = $insert")
+                updateSuggestionsSoon()
+            } else {
+                Toast.makeText(this,
+                    "No exchange rate yet — check internet",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            maxWidth = dp(240)
+            setOnLongClickListener {
+                feedback()
+                showCurrencyPicker(this, hit)
+                true
+            }
+        }
+    }
+
+    /** Long-press on the currency chip: pick target, set as default. */
+    private fun showCurrencyPicker(anchor: View, hit: CurrencyLogic.Hit) {
+        val over = overlay ?: return
+        clearOverlayExceptRings()
+        val codes = CurrencyLogic.COMMON.filter { it != hit.from }
+        val perRow = 5
+        val cellW = dp(64)
+        val cellH = dp(48)
+        val rows = (codes.size + perRow - 1) / perRow
+        val w = perRow * cellW + dp(10)
+        val h = rows * cellH + dp(10)
+        val (x, y) = overlayPos(anchor, w, h)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(palette.keyBackground, 14, palette.outline)
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            elevation = dp(8).toFloat()
+            layoutParams = FrameLayout.LayoutParams(w, h).apply {
+                leftMargin = x; topMargin = y
+            }
+        }
+        var i = 0
+        while (i < codes.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for (j in 0 until perRow) {
+                val code = codes.getOrNull(i + j) ?: break
+                val isDefault = code == prefs.currencyDefaultTarget
+                row.addView(TextView(this).apply {
+                    text = code
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.create(
+                        "sans-serif-medium",
+                        if (isDefault) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(
+                        if (isDefault) palette.onAccent else palette.keyText)
+                    background = rounded(
+                        if (isDefault) palette.accent
+                        else palette.specialKeyBackground, 10)
+                    layoutParams = LinearLayout.LayoutParams(
+                        cellW - dp(4), cellH - dp(4)
+                    ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                    attachPressEffect(this)
+                    setOnClickListener {
+                        feedback()
+                        prefs.currencyDefaultTarget = code
+                        hideOverlay()
+                        updateSuggestions()
+                    }
+                })
+            }
+            box.addView(row)
+            i += perRow
+        }
+        over.addView(box)
+        over.setOnClickListener { hideOverlay() }
     }
 
     private fun chip(label: String, onClick: () -> Unit): TextView =

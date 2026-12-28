@@ -44,6 +44,9 @@ object BackupLogic {
         "double_tap_window_ms" to 'i',
         "whatsapp_enter_newline" to 'b', "quick_paste" to 'b',
         "language" to 's',
+        // Currency converter (rates cache itself is not backed up)
+        "currency_enabled" to 'b', "currency_default_target" to 's',
+        "currency_overrides" to 's',
         // Floating: mode only, never the frame geometry
         "floating_mode" to 'b',
         // AI / translate

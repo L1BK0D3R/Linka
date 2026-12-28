@@ -1,0 +1,269 @@
+package com.han.linka
+
+import java.util.Locale
+
+/**
+ * Currency converter (v2.23): typing "100 USD" offers a suggestion
+ * chip with the converted amount. Rates come from open.er-api.com
+ * (no key, daily) and are cached; a manual per-pair rate set in
+ * Settings always wins over the API rate. Pure logic — network and
+ * storage live in the service / Prefs.
+ */
+object CurrencyLogic {
+
+    /** Picker list: Han's common currencies first. */
+    val COMMON = listOf(
+        "USD", "QAR", "MMK", "THB", "EUR", "GBP", "JPY", "CNY",
+        "SGD", "AED", "SAR", "KWD", "INR", "MYR", "KRW"
+    )
+
+    val NAMES = mapOf(
+        "USD" to "US dollar", "QAR" to "Qatari riyal",
+        "MMK" to "Myanmar kyat", "THB" to "Thai baht",
+        "EUR" to "Euro", "GBP" to "British pound",
+        "JPY" to "Japanese yen", "CNY" to "Chinese yuan",
+        "SGD" to "Singapore dollar", "AED" to "UAE dirham",
+        "SAR" to "Saudi riyal", "KWD" to "Kuwaiti dinar",
+        "INR" to "Indian rupee", "MYR" to "Malaysian ringgit",
+        "KRW" to "Korean won"
+    )
+
+    /** Every code the API serves (166) — typed codes validate
+     *  against this so prose like "100 XYZ" never shows a chip. */
+    val ALL_CODES: Set<String> = (
+        "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD " +
+        "BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLF CLP " +
+        "CNH CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR " +
+        "FJD FKP FOK GBP GEL GGP GHS GIP GMD GNF GTQ GYD HKD HNL HRK " +
+        "HTG HUF IDR ILS IMP INR IQD IRR ISK JEP JMD JOD JPY KES KGS " +
+        "KHR KID KMF KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL " +
+        "MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO " +
+        "NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB " +
+        "RWF SAR SBD SCR SDG SEK SGD SHP SLE SLL SOS SRD SSP STN SYP " +
+        "SZL THB TJS TMT TND TOP TRY TTD TVD TWD TZS UAH UGX USD UYU " +
+        "UZS VES VND VUV WST XAF XCD XCG XDR XOF XPF YER ZAR ZMW ZWG ZWL"
+    ).split(" ").toSet()
+
+    /** Typed words / symbols that mean a currency. */
+    private val WORDS = mapOf(
+        "dollar" to "USD", "dollars" to "USD", "ဒေါ်လာ" to "USD",
+        "riyal" to "QAR", "riyals" to "QAR", "ရီယယ်" to "QAR",
+        "kyat" to "MMK", "kyats" to "MMK", "ကျပ်" to "MMK",
+        "baht" to "THB", "ဘတ်" to "THB",
+        "euro" to "EUR", "euros" to "EUR", "ယူရို" to "EUR",
+        "pound" to "GBP", "pounds" to "GBP",
+        "yen" to "JPY", "ယန်း" to "JPY",
+        "yuan" to "CNY", "ယွမ်" to "CNY",
+        "won" to "KRW", "rupee" to "INR", "rupees" to "INR",
+        "ringgit" to "MYR", "dinar" to "KWD", "dirham" to "AED"
+    )
+
+    private val SYMBOLS = mapOf(
+        '$' to "USD", '€' to "EUR", '£' to "GBP", '¥' to "JPY",
+        '฿' to "THB"
+    )
+
+    data class Hit(
+        val amount: Double,
+        val from: String,
+        /** Explicit target typed by the user, or null = use default. */
+        val to: String?,
+        /** The matched text, for display. */
+        val matched: String
+    )
+
+    private val myDigits = mapOf(
+        '၀' to '0', '၁' to '1', '၂' to '2', '၃' to '3', '၄' to '4',
+        '၅' to '5', '၆' to '6', '၇' to '7', '၈' to '8', '၉' to '9'
+    )
+
+    private fun codeOf(token: String): String? {
+        val t = token.trim()
+        if (t.length == 1) SYMBOLS[t[0]]?.let { return it }
+        WORDS[t.lowercase(Locale.US)]?.let { return it }
+        val upper = t.uppercase(Locale.US)
+        return if (upper in ALL_CODES) upper else null
+    }
+
+    /**
+     * Detect a trailing amount+currency in [beforeCursor]:
+     * "100 USD", "100 USD to MMK", "100 USD MMK", "၁၀၀ ဒေါ်လာ",
+     * "$100", "USD 100", "1,000.50 eur". Returns null for prose.
+     */
+    fun detect(beforeCursor: String): Hit? {
+        val tail = beforeCursor.takeLast(48)
+        // amount [currency] [(to|in|->) currency]
+        val amountFirst = Regex(
+            """(?<![\p{L}\p{N}.])(\d[\d,]*(?:\.\d+)?|[၀-၉][၀-၉,]*(?:\.[၀-၉]+)?)\s*([A-Za-z]{3}|[$€£¥฿]|[^\s\d,.;:!?()\[\]{}<>\"']+?)(?:\s+(?:to|in|->|→)\s*([A-Za-z]{3}|[^\s\d,.;:!?()\[\]{}<>\"']+)|\s+([A-Za-z]{3}))?\s*$""",
+            RegexOption.IGNORE_CASE
+        )
+        amountFirst.find(tail)?.let { m ->
+            val from = codeOf(m.groupValues[2])
+            if (from != null) {
+                val amount = parseAmount(m.groupValues[1])
+                if (amount != null && amount > 0) {
+                    val toToken = m.groupValues[3].ifEmpty { m.groupValues[4] }
+                    val to = if (toToken.isEmpty()) null else codeOf(toToken)
+                    // A typed target that is not a currency means this
+                    // is prose ("100 USD tomorrow" has no match here
+                    // because the tail must end at the currency).
+                    if (toToken.isEmpty() || to != null) {
+                        return Hit(amount, from, to, m.value.trim())
+                    }
+                }
+            }
+        }
+        // currency amount: "$100", "USD 100"
+        val currencyFirst = Regex(
+            """(?<![\p{L}\p{N}])([$€£¥฿]|[A-Za-z]{3})\s*(\d[\d,]*(?:\.\d+)?|[၀-၉][၀-၉,]*(?:\.[၀-၉]+)?)\s*$""",
+            RegexOption.IGNORE_CASE
+        )
+        currencyFirst.find(tail)?.let { m ->
+            val from = codeOf(m.groupValues[1]) ?: return null
+            val amount = parseAmount(m.groupValues[2]) ?: return null
+            if (amount <= 0) return null
+            return Hit(amount, from, null, m.value.trim())
+        }
+        return null
+    }
+
+    private fun parseAmount(raw: String): Double? {
+        val latin = raw.map { myDigits[it] ?: it }.joinToString("")
+        // Commas only as thousands separators.
+        if (',' in latin &&
+            !Regex("""\d{1,3}(,\d{3})+(\.\d+)?""").matches(latin)
+        ) return null
+        return latin.replace(",", "").toDoubleOrNull()
+    }
+
+    /** Target when the user typed none: the default, unless that is
+     *  the source itself (QAR with QAR default converts to MMK). */
+    fun resolveTarget(hit: Hit, defaultTarget: String): String {
+        hit.to?.let { if (it != hit.from) return it }
+        val def = defaultTarget.uppercase(Locale.US)
+            .takeIf { it in ALL_CODES } ?: "QAR"
+        if (def != hit.from) return def
+        return if (hit.from == "MMK") "QAR" else "MMK"
+    }
+
+    /**
+     * Convert [amount] from→to. [rates] are USD-based (1 USD = rate).
+     * [overrides] maps "FROM>TO" to a manual rate (1 FROM = rate TO)
+     * and wins over the API, including via its inverse. Null when
+     * neither source knows the pair.
+     */
+    fun convert(
+        amount: Double, from: String, to: String,
+        rates: Map<String, Double>, overrides: Map<String, Double>
+    ): Double? {
+        if (from == to) return amount
+        overrides["$from>$to"]?.let { if (it > 0) return amount * it }
+        overrides["$to>$from"]?.let { if (it > 0) return amount / it }
+        val fromRate = rates[from] ?: return null
+        val toRate = rates[to] ?: return null
+        if (fromRate <= 0 || toRate <= 0) return null
+        return amount / fromRate * toRate
+    }
+
+    /** Effective 1-from rate in to, for Settings display. */
+    fun rate(
+        from: String, to: String,
+        rates: Map<String, Double>, overrides: Map<String, Double>
+    ): Double? = convert(1.0, from, to, rates, overrides)
+
+    /** Human amount: grouped, decimals only when they matter. */
+    fun format(value: Double): String {
+        if (value.isNaN() || value.isInfinite()) return "—"
+        val abs = kotlin.math.abs(value)
+        val decimals = when {
+            abs >= 10000 -> 0
+            abs >= 100 -> 2
+            abs >= 1 -> 2
+            abs >= 0.01 -> 4
+            else -> 6
+        }
+        var s = String.format(Locale.US, "%,.${decimals}f", value)
+        if ('.' in s) s = s.trimEnd('0').trimEnd('.')
+        return s
+    }
+
+    fun formatRate(value: Double): String {
+        if (value.isNaN() || value.isInfinite() || value <= 0) return "—"
+        val abs = kotlin.math.abs(value)
+        val decimals = when {
+            abs >= 1000 -> 2
+            abs >= 1 -> 4
+            abs >= 0.01 -> 6
+            else -> 8
+        }
+        var s = String.format(Locale.US, "%,.${decimals}f", value)
+        if ('.' in s) s = s.trimEnd('0').trimEnd('.')
+        return s
+    }
+
+    // ---- API response / cache codec (pure, testable) ----
+
+    data class Rates(val rates: Map<String, Double>, val updatedUnix: Long)
+
+    /** Parse open.er-api.com /v6/latest/USD JSON without org.json. */
+    fun parseApiResponse(json: String): Rates? {
+        if (!json.contains("\"result\":\"success\"") &&
+            !json.contains("\"result\": \"success\"")) return null
+        val updated = Regex(""""time_last_update_unix"\s*:\s*(\d+)""")
+            .find(json)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val ratesStart = json.indexOf("\"rates\"")
+        if (ratesStart < 0) return null
+        val body = json.substring(ratesStart)
+        val rates = mutableMapOf<String, Double>()
+        for (m in Regex(""""([A-Z]{3})"\s*:\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)""")
+            .findAll(body)) {
+            val v = m.groupValues[2].toDoubleOrNull() ?: continue
+            if (v > 0) rates[m.groupValues[1]] = v
+        }
+        if (rates.size < 50 || "USD" !in rates) return null
+        return Rates(rates, updated)
+    }
+
+    fun encodeRates(rates: Map<String, Double>): String =
+        rates.entries.sortedBy { it.key }
+            .joinToString(",") { "${it.key}=${it.value}" }
+
+    fun decodeRates(encoded: String): Map<String, Double> {
+        if (encoded.isBlank()) return emptyMap()
+        val out = mutableMapOf<String, Double>()
+        for (part in encoded.split(",")) {
+            val kv = part.split("=", limit = 2)
+            if (kv.size != 2) continue
+            val v = kv[1].toDoubleOrNull() ?: continue
+            if (kv[0] in ALL_CODES && v > 0) out[kv[0]] = v
+        }
+        return out
+    }
+
+    fun encodeOverrides(overrides: Map<String, Double>): String =
+        overrides.entries.sortedBy { it.key }
+            .joinToString(";") { "${it.key}=${it.value}" }
+
+    fun decodeOverrides(encoded: String): Map<String, Double> {
+        if (encoded.isBlank()) return emptyMap()
+        val out = mutableMapOf<String, Double>()
+        for (part in encoded.split(";")) {
+            val kv = part.split("=", limit = 2)
+            if (kv.size != 2) continue
+            val pair = kv[0].split(">", limit = 2)
+            if (pair.size != 2) continue
+            if (pair[0] !in ALL_CODES || pair[1] !in ALL_CODES) continue
+            if (pair[0] == pair[1]) continue
+            val v = kv[1].toDoubleOrNull() ?: continue
+            if (v > 0) out[kv[0]] = v
+        }
+        return out
+    }
+
+    /** Cache is stale once it is older than the API's daily cycle. */
+    fun isStale(fetchedAtMs: Long, nowMs: Long): Boolean =
+        fetchedAtMs <= 0 || nowMs - fetchedAtMs > 26L * 60 * 60 * 1000
+
+    fun needsFetch(fetchedAtMs: Long, nowMs: Long): Boolean =
+        fetchedAtMs <= 0 || nowMs - fetchedAtMs > 12L * 60 * 60 * 1000
+}

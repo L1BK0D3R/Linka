@@ -53,8 +53,8 @@ fun main() {
     val features = File(
         "app/src/main/java/com/han/linka/Features.kt").readText()
     check("backup custom words", "\"customWords\"" in features)
-    check("version 2.22", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.22\""))
+    check("version 2.23", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.23\""))
 
     if (failures > 0) {
         println("PersonalDictionaryTest: $failures FAILURES")

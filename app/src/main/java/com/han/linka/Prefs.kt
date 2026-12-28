@@ -128,6 +128,28 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_QUICK_PASTE, true)
         set(v) = sp.edit().putBoolean(KEY_QUICK_PASTE, v).apply()
 
+    // ---- Currency converter (v2.23) ----
+    var currencyEnabled: Boolean
+        get() = sp.getBoolean("currency_enabled", true)
+        set(v) = sp.edit().putBoolean("currency_enabled", v).apply()
+    /** Currency the chip converts to when none is typed. */
+    var currencyDefaultTarget: String
+        get() = sp.getString("currency_default_target", "QAR") ?: "QAR"
+        set(v) = sp.edit().putString(
+            "currency_default_target", v.uppercase()).apply()
+    /** Manual per-pair rates, encoded by CurrencyLogic. Wins over API. */
+    var currencyOverrides: String
+        get() = sp.getString("currency_overrides", "") ?: ""
+        set(v) = sp.edit().putString("currency_overrides", v).apply()
+    /** Cached USD-based API rates, encoded by CurrencyLogic. */
+    var currencyRatesCache: String
+        get() = sp.getString("currency_rates_cache", "") ?: ""
+        set(v) = sp.edit().putString("currency_rates_cache", v).apply()
+    /** Epoch ms the cached rates were fetched (0 = never). */
+    var currencyRatesAt: Long
+        get() = sp.getLong("currency_rates_at", 0L)
+        set(v) = sp.edit().putLong("currency_rates_at", v).apply()
+
     /** Capitalize the first English letter of a sentence. */
     var autoCapitalize: Boolean
         get() = sp.getBoolean(KEY_AUTO_CAP, true)
