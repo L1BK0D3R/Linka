@@ -4,6 +4,8 @@ import kotlin.math.abs
 
 // v2.24: currency converter chip — detect, convert, overrides,
 // API parse/cache codec, stale logic, wiring.
+// v2.26: shared Google Sheet rates — CSV parse, precedence
+// manual > shared > API (incl. inverse), hourly shared refresh.
 private var failures = 0
 private fun check(name: String, cond: Boolean) {
     if (cond) println("PASS $name") else { println("FAIL $name"); failures++ }
@@ -73,6 +75,83 @@ fun main() {
     check("override without api",
         near(CurrencyLogic.convert(2.0, "QAR", "MMK", emptyMap(), ov), 1200.0))
 
+    // Shared sheet CSV parse (v2.26): gviz quotes every field
+    val csv = "\"From\",\"To\",\"Rate\"\n" +
+        "\"QAR\",\"MMK\",\"600\"\n" +
+        "\"USD\",\"MMK\",\"4200\"\n" +
+        "\"USD\",\"QAR\",\"3.64\"\n" +
+        "\"THB\",\"MMK\",\"120\"\n" +
+        "\"SGD\",\"MMK\",\"3200\"\n"
+    val shared = CurrencyLogic.parseSharedCsv(csv)
+    check("shared csv initial rows", shared == mapOf(
+        "QAR>MMK" to 600.0, "USD>MMK" to 4200.0, "USD>QAR" to 3.64,
+        "THB>MMK" to 120.0, "SGD>MMK" to 3200.0))
+    check("shared csv unquoted + lowercase + spaces",
+        CurrencyLogic.parseSharedCsv(
+            "From,To,Rate\n qar , mmk , 610 \n") ==
+            mapOf("QAR>MMK" to 610.0))
+    check("shared csv thousands comma quoted",
+        CurrencyLogic.parseSharedCsv(
+            "\"USD\",\"MMK\",\"4,200\"") ==
+            mapOf("USD>MMK" to 4200.0))
+    check("shared csv thousands comma unquoted",
+        CurrencyLogic.parseSharedCsv("USD,MMK,4,200") ==
+            mapOf("USD>MMK" to 4200.0))
+    check("shared csv junk rows skipped, later row wins",
+        CurrencyLogic.parseSharedCsv(
+            "From,To,Rate\nXX,MMK,5\nQAR,QAR,1\nQAR,MMK,-3\n" +
+                "QAR,MMK,abc\nQAR,MMK,600\nQAR,MMK,615\n\n") ==
+            mapOf("QAR>MMK" to 615.0))
+    check("shared csv login html rejected",
+        CurrencyLogic.parseSharedCsv(
+            "<!DOCTYPE html><html><head><title>Sign in</title>" +
+                "</head><body>Google</body></html>") == null)
+    check("shared csv empty rejected",
+        CurrencyLogic.parseSharedCsv("") == null &&
+            CurrencyLogic.parseSharedCsv("From,To,Rate\n") == null)
+    check("shared codec round trip",
+        CurrencyLogic.decodeShared(
+            CurrencyLogic.encodeShared(shared!!)) == shared)
+    check("shared sheet urls",
+        CurrencyLogic.SHARED_CSV_URL.endsWith("/gviz/tq?tqx=out:csv") &&
+            CurrencyLogic.SHARED_SHEET_URL.endsWith("/edit") &&
+            CurrencyLogic.SHARED_CSV_URL.contains(
+                CurrencyLogic.SHARED_SHEET_ID))
+
+    // Precedence: manual > shared > API, inverse too
+    val apiRates = mapOf("USD" to 1.0, "QAR" to 3.64, "MMK" to 2098.32)
+    check("shared beats api",
+        near(CurrencyLogic.convert(100.0, "QAR", "MMK",
+            apiRates, emptyMap(), shared), 60000.0))
+    check("shared inverse beats api",
+        near(CurrencyLogic.convert(60000.0, "MMK", "QAR",
+            apiRates, emptyMap(), shared), 100.0))
+    check("manual beats shared",
+        near(CurrencyLogic.convert(100.0, "QAR", "MMK",
+            apiRates, mapOf("QAR>MMK" to 650.0), shared), 65000.0))
+    check("manual inverse beats shared",
+        near(CurrencyLogic.convert(65000.0, "MMK", "QAR",
+            apiRates, mapOf("QAR>MMK" to 650.0), shared), 100.0))
+    check("api when no shared pair",
+        near(CurrencyLogic.convert(100.0, "USD", "MMK",
+            apiRates, emptyMap(), mapOf("QAR>MMK" to 600.0)),
+            209832.0))
+    check("shared without api or manual",
+        near(CurrencyLogic.convert(2.0, "THB", "MMK",
+            emptyMap(), emptyMap(), shared), 240.0))
+    check("source precedence",
+        CurrencyLogic.source("QAR", "MMK", apiRates,
+            mapOf("QAR>MMK" to 650.0), shared) ==
+            CurrencyLogic.Source.MANUAL &&
+        CurrencyLogic.source("QAR", "MMK", apiRates,
+            emptyMap(), shared) == CurrencyLogic.Source.SHARED &&
+        CurrencyLogic.source("MMK", "QAR", apiRates,
+            emptyMap(), shared) == CurrencyLogic.Source.SHARED &&
+        CurrencyLogic.source("USD", "MMK", apiRates,
+            emptyMap(), emptyMap()) == CurrencyLogic.Source.API &&
+        CurrencyLogic.source("USD", "THB", apiRates,
+            emptyMap(), emptyMap()) == null)
+
     // Format
     check("format 364", CurrencyLogic.format(364.0) == "364")
     check("format grouped", CurrencyLogic.format(57654.32) == "57,654")
@@ -110,6 +189,16 @@ fun main() {
         CurrencyLogic.needsFetch(now - 13L * 3600 * 1000, now))
     check("no fetch when fresh",
         !CurrencyLogic.needsFetch(now - 3600_000, now))
+    // Shared refresh: hourly, faster than the API cycle
+    check("shared never fetched needs fetch",
+        CurrencyLogic.needsSharedFetch(0, now))
+    check("shared fresh no fetch",
+        !CurrencyLogic.needsSharedFetch(now - 59L * 60 * 1000, now))
+    check("shared fetch after 1h",
+        CurrencyLogic.needsSharedFetch(now - 61L * 60 * 1000, now))
+    check("shared stale for old-rate label",
+        CurrencyLogic.isStale(now - 27L * 3600 * 1000, now) &&
+            !CurrencyLogic.isStale(now - 2L * 3600 * 1000, now))
 
     // Common list: exactly Han's 15, no gold
     check("common 15", CurrencyLogic.COMMON == listOf(
@@ -124,19 +213,31 @@ fun main() {
         service.contains("showCurrencyPicker") &&
         service.contains("open.er-api.com/v6/latest/USD") &&
         service.contains("old rate"))
+    check("shared fetch wired",
+        service.contains("CurrencyLogic.SHARED_CSV_URL") &&
+            service.contains("parseSharedCsv") &&
+            service.contains("needsSharedFetch") &&
+            service.contains("currencySharedCache") &&
+            service.contains("Source.SHARED"))
     check("long-press sets default",
         service.contains("prefs.currencyDefaultTarget = code"))
     val settings = File(
         "app/src/main/java/com/han/linka/SettingsActivity.kt").readText()
     check("settings page", settings.contains("Currency converter") &&
         settings.contains("Add manual rate") &&
-        settings.contains("Reset to API rates"))
+        settings.contains("Clear manual rates"))
+    check("settings shared section",
+        settings.contains("Shared rates") &&
+            settings.contains("Open shared sheet") &&
+            settings.contains("SHARED_SHEET_URL") &&
+            settings.contains("currencySharedAt"))
     val backup = File(
         "app/src/main/java/com/han/linka/BackupLogic.kt").readText()
     check("backup allowlist", backup.contains("currency_overrides") &&
-        !backup.contains("currency_rates_cache"))
-    check("version 2.25", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.25\""))
+        !backup.contains("currency_rates_cache") &&
+        !backup.contains("currency_shared_cache"))
+    check("version 2.26", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.26\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("CurrencyTest ALL PASS")

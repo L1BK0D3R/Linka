@@ -44,9 +44,9 @@ fun main() {
     check("old inline lists gone",
         !svc.contains("\"good morning\", \"cat\", \"dance\"") &&
             !svc.contains("\"star\", \"heart\", \"food\", \"money\", \"party\""))
-    check("version 2.25",
+    check("version 2.26",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.25\""))
+            .contains("versionName = \"2.26\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

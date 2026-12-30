@@ -2167,9 +2167,10 @@ class SettingsActivity : Activity() {
 
     /**
      * Currency converter (v2.23): typing "100 USD" shows a chip with
-     * the converted amount. Rates from open.er-api.com (no key,
-     * daily, cached for offline); a manual per-pair rate set here
-     * always wins. Long-pressing the chip changes the default.
+     * the converted amount. Precedence (v2.26): manual per-pair rate
+     * set here > shared Google Sheet > open.er-api.com (no key,
+     * daily), all cached for offline. Long-pressing the chip
+     * changes the default.
      */
     private fun currencyCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
@@ -2242,6 +2243,52 @@ class SettingsActivity : Activity() {
         val overrides =
             CurrencyLogic.decodeOverrides(prefs.currencyOverrides)
             .toMutableMap()
+        val shared =
+            CurrencyLogic.decodeShared(prefs.currencySharedCache)
+
+        // Shared rates (v2.26): Han's Google Sheet, hand-edited.
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+            addView(rowLabel("Shared rates"))
+            addView(body(
+                if (prefs.currencySharedAt > 0) {
+                    val date = java.text.SimpleDateFormat(
+                        "d MMM, HH:mm", java.util.Locale.US)
+                        .format(java.util.Date(prefs.currencySharedAt))
+                    "Shared rates from Google Sheet, updated $date. " +
+                        "They win over API rates; your manual rate " +
+                        "still wins over shared. Edit the sheet and " +
+                        "the chip picks it up within an hour."
+                } else {
+                    "Shared rates from Google Sheet download when " +
+                        "you type an amount. They win over API " +
+                        "rates; your manual rate still wins over " +
+                        "shared. The sheet must be shared as " +
+                        "Anyone with the link can view."
+                }))
+        })
+        for ((pair, rate) in shared.entries.sortedBy { it.key }) {
+            val (from, to) = pair.split(">", limit = 2)
+            addView(body("1 $from = " +
+                "${CurrencyLogic.formatRate(rate)} $to").apply {
+                setPadding(dp(20), dp(2), dp(20), dp(2))
+            })
+        }
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+            addView(secondaryButton("Open shared sheet") {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse(CurrencyLogic.SHARED_SHEET_URL)))
+                } catch (e: Exception) {
+                    toast("No app to open the sheet")
+                }
+            }.apply { layoutParams = matchWrap() })
+        })
+        addView(dividerView())
+
         val updatedText = if (prefs.currencyRatesAt > 0) {
             val date = java.text.SimpleDateFormat(
                 "d MMM, HH:mm", java.util.Locale.US)
@@ -2258,8 +2305,9 @@ class SettingsActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(4))
             addView(rowLabel("Manual rates"))
             addView(body(
-                "Your own rate for a pair always wins over the " +
-                    "API rate — for example if you exchange " +
+                "Your own rate for a pair always wins over " +
+                    "shared and API rates — for example if you " +
+                    "exchange " +
                     "QAR to MMK at a different rate. $updatedText"))
         })
 
@@ -2285,13 +2333,20 @@ class SettingsActivity : Activity() {
                         textSize = 16f
                         setTextColor(fg)
                     })
+                    val sharedRate = CurrencyLogic.rate(
+                        from, to, emptyMap(), emptyMap(), shared)
                     val apiRate = CurrencyLogic.rate(
                         from, to, rates, emptyMap())
                     addView(TextView(this@SettingsActivity).apply {
-                        text = if (apiRate != null)
-                            "API: 1 $from = " +
-                                "${CurrencyLogic.formatRate(apiRate)} $to"
-                        else "Manual rate"
+                        text = when {
+                            sharedRate != null ->
+                                "Shared: 1 $from = " +
+                                    "${CurrencyLogic.formatRate(sharedRate)} $to"
+                            apiRate != null ->
+                                "API: 1 $from = " +
+                                    "${CurrencyLogic.formatRate(apiRate)} $to"
+                            else -> "Manual rate"
+                        }
                         textSize = 12f
                         setTextColor(muted)
                     })
@@ -2317,10 +2372,11 @@ class SettingsActivity : Activity() {
             addView(primaryButton("Add manual rate") {
                 showAddManualRateDialog(::pickCurrency)
             }.apply { layoutParams = matchWrap() })
-            addView(secondaryButton("Reset to API rates") {
+            addView(secondaryButton("Clear manual rates") {
                 prefs.currencyOverrides = ""
                 prefs.currencyRatesAt = 0L
-                toast("Manual rates cleared — API rates will refresh")
+                prefs.currencySharedAt = 0L
+                toast("Manual rates cleared — shared/API rates apply")
                 buildUi()
             }.apply { layoutParams = matchWrap(top = 8) })
         })

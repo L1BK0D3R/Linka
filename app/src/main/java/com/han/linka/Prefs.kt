@@ -144,10 +144,21 @@ class Prefs(context: Context) {
         get() = sp.getString("currency_default_target", "QAR") ?: "QAR"
         set(v) = sp.edit().putString(
             "currency_default_target", v.uppercase()).apply()
-    /** Manual per-pair rates, encoded by CurrencyLogic. Wins over API. */
+    /** Manual per-pair rates, encoded by CurrencyLogic.
+     *  Wins over shared sheet and API. */
     var currencyOverrides: String
         get() = sp.getString("currency_overrides", "") ?: ""
         set(v) = sp.edit().putString("currency_overrides", v).apply()
+    /** Cached shared Google Sheet rates (v2.26), encoded by
+     *  CurrencyLogic. Wins over API, loses to manual. Cache only —
+     *  not in Backup, refetched from the sheet. */
+    var currencySharedCache: String
+        get() = sp.getString("currency_shared_cache", "") ?: ""
+        set(v) = sp.edit().putString("currency_shared_cache", v).apply()
+    /** Epoch ms the shared rates were fetched (0 = never). */
+    var currencySharedAt: Long
+        get() = sp.getLong("currency_shared_at", 0L)
+        set(v) = sp.edit().putLong("currency_shared_at", v).apply()
     /** Cached USD-based API rates, encoded by CurrencyLogic. */
     var currencyRatesCache: String
         get() = sp.getString("currency_rates_cache", "") ?: ""

@@ -5621,50 +5621,81 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    // ---- Currency converter (v2.23) ----
+    // ---- Currency converter (v2.23, shared sheet v2.26) ----
     @Volatile private var currencyFetchInFlight = false
     @Volatile private var currencyFetchFailedAt = 0L
+    @Volatile private var currencySharedFailedAt = 0L
 
-    /** Refresh cached rates in the background when due. The chip
-     *  renders from cache meanwhile; a fresh fetch re-renders it. */
+    /** GET [url] as text, or null on any failure. A private shared
+     *  sheet redirects to a Google sign-in page (HTML, HTTP 200) —
+     *  callers parse strictly, so that counts as failure and the
+     *  cache keeps serving. */
+    private fun fetchText(url: String, accept: String): String? = try {
+        val conn = (java.net.URL(url).openConnection()
+            as java.net.HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("Accept", accept)
+        }
+        try {
+            if (conn.responseCode == 200) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else null
+        } finally {
+            conn.disconnect()
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Refresh cached rates in the background when due: shared
+     *  sheet hourly (hand-edited), API every 12h. Each fails on its
+     *  own 10-minute backoff — a still-private sheet must not block
+     *  API rates, and vice versa. The chip renders from cache
+     *  meanwhile; a fresh fetch re-renders it. Called when the
+     *  currency chip appears. */
     private fun maybeFetchCurrencyRates() {
         val now = System.currentTimeMillis()
         if (currencyFetchInFlight) return
-        if (!CurrencyLogic.needsFetch(prefs.currencyRatesAt, now)) return
-        // Offline: retry at most every 10 minutes, not per keystroke.
-        if (now - currencyFetchFailedAt < 10 * 60 * 1000) return
+        val wantShared = CurrencyLogic.needsSharedFetch(
+            prefs.currencySharedAt, now) &&
+            now - currencySharedFailedAt >= 10 * 60 * 1000
+        val wantApi = CurrencyLogic.needsFetch(
+            prefs.currencyRatesAt, now) &&
+            now - currencyFetchFailedAt >= 10 * 60 * 1000
+        if (!wantShared && !wantApi) return
         currencyFetchInFlight = true
         Thread {
-            var ok = false
-            try {
-                val conn = (java.net.URL(
-                    "https://open.er-api.com/v6/latest/USD"
-                ).openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/json")
+            var changed = false
+            if (wantShared) {
+                val parsed = fetchText(
+                    CurrencyLogic.SHARED_CSV_URL, "text/csv")
+                    ?.let { CurrencyLogic.parseSharedCsv(it) }
+                if (parsed != null) {
+                    prefs.currencySharedCache =
+                        CurrencyLogic.encodeShared(parsed)
+                    prefs.currencySharedAt = System.currentTimeMillis()
+                    changed = true
+                } else {
+                    currencySharedFailedAt = System.currentTimeMillis()
                 }
-                try {
-                    if (conn.responseCode == 200) {
-                        val json = conn.inputStream.bufferedReader()
-                            .use { it.readText() }
-                        CurrencyLogic.parseApiResponse(json)?.let { parsed ->
-                            prefs.currencyRatesCache =
-                                CurrencyLogic.encodeRates(parsed.rates)
-                            prefs.currencyRatesAt =
-                                System.currentTimeMillis()
-                            ok = true
-                        }
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (e: Exception) {
-                // Offline: keep serving the cache (labelled stale).
             }
-            if (!ok) currencyFetchFailedAt = System.currentTimeMillis()
+            if (wantApi) {
+                val parsed = fetchText(
+                    "https://open.er-api.com/v6/latest/USD",
+                    "application/json")
+                    ?.let { CurrencyLogic.parseApiResponse(it) }
+                if (parsed != null) {
+                    prefs.currencyRatesCache =
+                        CurrencyLogic.encodeRates(parsed.rates)
+                    prefs.currencyRatesAt = System.currentTimeMillis()
+                    changed = true
+                } else {
+                    currencyFetchFailedAt = System.currentTimeMillis()
+                }
+            }
             currencyFetchInFlight = false
-            if (ok) updateSuggestionsSoon()
+            if (changed) updateSuggestionsSoon()
         }.apply { isDaemon = true; name = "linka-currency" }.start()
     }
 
@@ -5675,13 +5706,21 @@ class LinkaKeyboardService : InputMethodService() {
         val rates = CurrencyLogic.decodeRates(prefs.currencyRatesCache)
         val overrides =
             CurrencyLogic.decodeOverrides(prefs.currencyOverrides)
+        val shared =
+            CurrencyLogic.decodeShared(prefs.currencySharedCache)
         val converted = CurrencyLogic.convert(
-            hit.amount, hit.from, target, rates, overrides)
-        val stale = converted != null &&
-            overrides["${hit.from}>$target"] == null &&
-            overrides["$target>${hit.from}"] == null &&
-            CurrencyLogic.isStale(
+            hit.amount, hit.from, target, rates, overrides, shared)
+        // "old rate" only when the source that priced it is old:
+        // manual never, shared/API by their own fetch time.
+        val stale = converted != null && when (
+            CurrencyLogic.source(hit.from, target, rates, overrides,
+                shared)) {
+            CurrencyLogic.Source.SHARED -> CurrencyLogic.isStale(
+                prefs.currencySharedAt, System.currentTimeMillis())
+            CurrencyLogic.Source.API -> CurrencyLogic.isStale(
                 prefs.currencyRatesAt, System.currentTimeMillis())
+            else -> false
+        }
         val label = when {
             converted == null ->
                 "${CurrencyLogic.format(hit.amount)} ${hit.from} → $target …"

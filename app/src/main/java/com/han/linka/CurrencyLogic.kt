@@ -4,12 +4,24 @@ import java.util.Locale
 
 /**
  * Currency converter (v2.23): typing "100 USD" offers a suggestion
- * chip with the converted amount. Rates come from open.er-api.com
- * (no key, daily) and are cached; a manual per-pair rate set in
- * Settings always wins over the API rate. Pure logic — network and
- * storage live in the service / Prefs.
+ * chip with the converted amount. Rate precedence (v2.26): a manual
+ * per-pair rate set in Settings wins, then Han's shared Google Sheet
+ * (From/To/Rate rows, edited by hand so MMK pairs can follow the
+ * street rate), then open.er-api.com (no key, daily). All cached.
+ * Pure logic — network and storage live in the service / Prefs.
  */
 object CurrencyLogic {
+
+    /** Shared rates sheet (v2.26). CSV fetch only works once the
+     *  sheet is shared "Anyone with the link can view"; until then
+     *  the fetch fails and the chip falls back to manual/API. */
+    const val SHARED_SHEET_ID =
+        "11JILkP7zxGWxi-uEF0Q8RI4qCkaWYGEz28aPUJCm8QA"
+    const val SHARED_SHEET_URL =
+        "https://docs.google.com/spreadsheets/d/$SHARED_SHEET_ID/edit"
+    const val SHARED_CSV_URL =
+        "https://docs.google.com/spreadsheets/d/$SHARED_SHEET_ID" +
+            "/gviz/tq?tqx=out:csv"
 
     /** Picker list: Han's common currencies first. */
     val COMMON = listOf(
@@ -146,19 +158,43 @@ object CurrencyLogic {
         return if (hit.from == "MMK") "QAR" else "MMK"
     }
 
+    /** Which source would price a pair, in precedence order. */
+    enum class Source { MANUAL, SHARED, API }
+
+    fun source(
+        from: String, to: String,
+        rates: Map<String, Double>, overrides: Map<String, Double>,
+        shared: Map<String, Double> = emptyMap()
+    ): Source? {
+        if (from == to) return null
+        if ((overrides["$from>$to"] ?: 0.0) > 0 ||
+            (overrides["$to>$from"] ?: 0.0) > 0) return Source.MANUAL
+        if ((shared["$from>$to"] ?: 0.0) > 0 ||
+            (shared["$to>$from"] ?: 0.0) > 0) return Source.SHARED
+        val f = rates[from] ?: return null
+        val t = rates[to] ?: return null
+        return if (f > 0 && t > 0) Source.API else null
+    }
+
     /**
      * Convert [amount] from→to. [rates] are USD-based (1 USD = rate).
-     * [overrides] maps "FROM>TO" to a manual rate (1 FROM = rate TO)
-     * and wins over the API, including via its inverse. Null when
-     * neither source knows the pair.
+     * [overrides] (manual, Settings) and [shared] (Google Sheet) map
+     * "FROM>TO" to a per-pair rate (1 FROM = rate TO). Precedence:
+     * manual > shared > API, each including via its inverse — so a
+     * sheet row QAR>MMK also prices MMK→QAR, and beats the API even
+     * when the API could cross-rate the pair. Null when no source
+     * knows the pair.
      */
     fun convert(
         amount: Double, from: String, to: String,
-        rates: Map<String, Double>, overrides: Map<String, Double>
+        rates: Map<String, Double>, overrides: Map<String, Double>,
+        shared: Map<String, Double> = emptyMap()
     ): Double? {
         if (from == to) return amount
         overrides["$from>$to"]?.let { if (it > 0) return amount * it }
         overrides["$to>$from"]?.let { if (it > 0) return amount / it }
+        shared["$from>$to"]?.let { if (it > 0) return amount * it }
+        shared["$to>$from"]?.let { if (it > 0) return amount / it }
         val fromRate = rates[from] ?: return null
         val toRate = rates[to] ?: return null
         if (fromRate <= 0 || toRate <= 0) return null
@@ -168,8 +204,9 @@ object CurrencyLogic {
     /** Effective 1-from rate in to, for Settings display. */
     fun rate(
         from: String, to: String,
-        rates: Map<String, Double>, overrides: Map<String, Double>
-    ): Double? = convert(1.0, from, to, rates, overrides)
+        rates: Map<String, Double>, overrides: Map<String, Double>,
+        shared: Map<String, Double> = emptyMap()
+    ): Double? = convert(1.0, from, to, rates, overrides, shared)
 
     /** Human amount: grouped, decimals only when they matter. */
     fun format(value: Double): String {
@@ -260,10 +297,77 @@ object CurrencyLogic {
         return out
     }
 
+    // ---- Shared Google Sheet CSV (v2.26) ----
+
+    /** One CSV line -> fields, honouring "quoted, fields" and "". */
+    private fun csvFields(line: String): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                quoted && c == '"' && i + 1 < line.length &&
+                    line[i + 1] == '"' -> { cur.append('"'); i++ }
+                c == '"' -> quoted = !quoted
+                c == ',' && !quoted -> {
+                    out.add(cur.toString()); cur.clear()
+                }
+                else -> cur.append(c)
+            }
+            i++
+        }
+        out.add(cur.toString())
+        return out
+    }
+
+    /**
+     * Parse the shared sheet CSV: header From,To,Rate then rows like
+     * QAR,MMK,600 (gviz quotes every field). Returns "FROM>TO" ->
+     * rate, or null when no valid row exists — a private sheet
+     * redirects to a Google sign-in HTML page, and that (or an
+     * emptied sheet) must never wipe the cached rates. Junk rows
+     * (bad codes, same pair, rate <= 0 / not a number) are skipped;
+     * a later row for the same pair wins. Rates may carry thousands
+     * commas ("4,200" quoted, or unquoted 4,200 splitting fields).
+     */
+    fun parseSharedCsv(csv: String): Map<String, Double>? {
+        val out = mutableMapOf<String, Double>()
+        for (rawLine in csv.removePrefix("\uFEFF").lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val fields = csvFields(line)
+            if (fields.size < 3) continue
+            val from = fields[0].trim().uppercase(Locale.US)
+            val to = fields[1].trim().uppercase(Locale.US)
+            if (from !in ALL_CODES || to !in ALL_CODES) continue
+            if (from == to) continue
+            val rateText = fields.drop(2).joinToString(",")
+                .replace(",", "").trim()
+            val rate = rateText.toDoubleOrNull() ?: continue
+            if (rate <= 0 || rate.isNaN() || rate.isInfinite()) continue
+            out["$from>$to"] = rate
+        }
+        return out.ifEmpty { null }
+    }
+
+    /** Shared cache codec: same "FROM>TO=rate;…" shape as manual. */
+    fun encodeShared(shared: Map<String, Double>): String =
+        encodeOverrides(shared)
+
+    fun decodeShared(encoded: String): Map<String, Double> =
+        decodeOverrides(encoded)
+
     /** Cache is stale once it is older than the API's daily cycle. */
     fun isStale(fetchedAtMs: Long, nowMs: Long): Boolean =
         fetchedAtMs <= 0 || nowMs - fetchedAtMs > 26L * 60 * 60 * 1000
 
     fun needsFetch(fetchedAtMs: Long, nowMs: Long): Boolean =
         fetchedAtMs <= 0 || nowMs - fetchedAtMs > 12L * 60 * 60 * 1000
+
+    /** Shared sheet is hand-edited, so refresh it hourly (when the
+     *  chip appears) instead of on the API's 12h cycle. */
+    fun needsSharedFetch(fetchedAtMs: Long, nowMs: Long): Boolean =
+        fetchedAtMs <= 0 || nowMs - fetchedAtMs > 60L * 60 * 1000
 }
