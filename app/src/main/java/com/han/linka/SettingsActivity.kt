@@ -1020,7 +1020,7 @@ class SettingsActivity : Activity() {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 layoutParams = matchWrap(top = 12)
             })
-            addView(body("Globe key or long-press space cycles " +
+            addView(body("Globe key cycles " +
                 "EN / မြန်မာ / PC.").apply { setPadding(0, dp(8), 0, 0) })
         })
     }

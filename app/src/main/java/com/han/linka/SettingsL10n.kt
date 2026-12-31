@@ -215,8 +215,8 @@ object SettingsL10n {
         "Switch keyboard" to "Keyboard ပြောင်းရန်",
         "3. Try typing" to "3. စာရိုက်ကြည့်ပါ",
         "Type here to test keyboard…" to "Keyboard စမ်းဖို့ ဒီမှာ ရိုက်ကြည့်ပါ…",
-        "Globe key or long-press space cycles EN / မြန်မာ / PC." to
-            "Globe key ဒါမှမဟုတ် space ကို ဖိထားရင် EN / မြန်မာ / PC ပြောင်းတယ်။",
+        "Globe key cycles EN / မြန်မာ / PC." to
+            "Globe key နှိပ်ရင် EN / မြန်မာ / PC ပြောင်းတယ်။",
         "Done" to "ပြီးပြီ",
         "Open ›" to "ဖွင့်ရန် ›",
 

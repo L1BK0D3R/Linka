@@ -3007,7 +3007,8 @@ class LinkaKeyboardService : InputMethodService() {
      * - press shows a key preview bubble (in-IME overlay, never a window)
      * - hold opens alternates above the key; slide to choose, release inserts
      * - backspace deletes on press, repeats on hold, swipe-left deletes word
-     * - Space: hold+drag moves cursor, quick flick switches language
+     * - Space: tap inserts, hold+drag moves cursor, quick flick
+     *   switches language; no long-press action (removed v2.34)
      */
     private fun attachKeyHandlers(view: View, key: KeyDef, position: Int = -1) {
         var downX = 0f; var downY = 0f; var downAt = 0L
@@ -3043,7 +3044,6 @@ class LinkaKeyboardService : InputMethodService() {
                         rebuildKeyboard()
                     }
                 }
-                KeyType.SPACE -> switchLanguage()
                 KeyType.SWITCH_LANG -> {
                     // Hold globe = Android's input method picker
                     // (Gboard); tap still cycles EN/မြန်မာ/PC.
@@ -3113,9 +3113,13 @@ class LinkaKeyboardService : InputMethodService() {
                         // release instead of a plain delete.
                         if (!(pcMode() && (ctrlState > 0 || altState > 0))) deleteOne()
                     }
-                    handler.postDelayed(longPressRunnable,
-                        if (key.type == KeyType.BACKSPACE) 300L
-                        else prefs.longPressMs.toLong())
+                    // Space has no long-press action: hold+release
+                    // inserts a space, hold+drag moves the cursor.
+                    if (key.type != KeyType.SPACE) {
+                        handler.postDelayed(longPressRunnable,
+                            if (key.type == KeyType.BACKSPACE) 300L
+                            else prefs.longPressMs.toLong())
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -3190,8 +3194,7 @@ class LinkaKeyboardService : InputMethodService() {
                         // vertical moves up/down a line. Starts on real
                         // movement, not after a hold; a fast short flick
                         // still switches language on release because no
-                        // drag step has consumed it yet. Once dragging,
-                        // the long-press language switch is cancelled.
+                        // drag step has consumed it yet.
                         if (spaceDragSteps != 0 ||
                             (kotlin.math.abs(dx) > dp(30) && held > 120)) {
                             handler.removeCallbacks(longPressRunnable)
@@ -4057,7 +4060,7 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun switchLanguage() {
         resolveMyanmarEPending()
-        // Globe key / long-press Space / Space flick cycle:
+        // Globe key / Space flick cycle:
         // English -> မြန်မာ -> Computer (PC) -> English …
         PcToggleLogic.rememberReturn(language)?.let {
             prefs.pcReturnLanguage = it
