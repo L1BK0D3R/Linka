@@ -303,7 +303,7 @@ class SettingsActivity : Activity() {
                     "${prefs.keyHeightDp}dp keys • ${prefs.keyboardWidthPercent}% width",
                 "customize live preview keyboard height key height spacing width layout size reset"
             ) { listOf(customizerCard()) },
-            Page("Typing", Icon.KEYBOARD, typingBits,
+            Page("Typing", Icon.EDIT, typingBits,
                 "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume preview capitalize double space paste long press learned myanmar smart input mode e pre vowel unicode reorder") { listOf(typingCard()) },
             Page("Personal dictionary", Icon.BOOKMARK,
                 "${RecentWords(this).customWords().size} custom • " +
@@ -325,7 +325,7 @@ class SettingsActivity : Activity() {
                 if (VoiceModel.isInstalled(this)) "Offline မြန်မာ • ready"
                 else "Voice input • model not downloaded",
                 "voice offline myanmar speech model download mic dictate english") { listOf(voiceCard()) },
-            Page("Offline Translation", Icon.GLOBE,
+            Page("Offline Translation", Icon.TRANSLATE,
                 if (NllbModelManager.isInstalled(this)) "Ready • NLLB-200"
                 else "Download NLLB-200 • about 658 MB",
                 "offline translate translation english myanmar burmese model download") {
@@ -436,9 +436,8 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
-        // Gboard-style app bar: back arrow + title, no logo.
-        // Home back finishes, sub-page back returns home.
-        root.addView(LinearLayout(this).apply {
+        // App bar on sub-pages only; home has its own header.
+        if (page != null) root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(14), dp(20), dp(6))
@@ -479,7 +478,7 @@ class SettingsActivity : Activity() {
         }
         if (!SetupGateLogic.isComplete(
                 isKeyboardEnabled(), isKeyboardSelected()) &&
-            currentPage != "Setup") {
+            currentPage != null && currentPage != "Setup") {
             content.addView(setupNeededBanner().apply {
                 layoutParams = matchWrap(top = 6, bottom = 6)
             })
@@ -554,44 +553,58 @@ class SettingsActivity : Activity() {
                 buildUi()
             }.apply { layoutParams = matchWrap(top = 12) })
         }
-        // Clean Pixel-style identity header with a restrained accent surface.
+        // v2.30 colourful-modern header (Han's pick): app icon,
+        // "Linka / Settings", search icon that focuses the pill.
+        var searchField: EditText? = null
         content.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(14), dp(2), dp(12))
+            setPadding(dp(2), dp(10), dp(2), dp(8))
             layoutParams = matchWrap()
-            addView(FrameLayout(this@SettingsActivity).apply {
-                background = null
-                layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
-                addView(ImageView(this@SettingsActivity).apply {
-                    setImageResource(applicationInfo.icon)
-                    contentDescription = "Linka app icon"
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    layoutParams = FrameLayout.LayoutParams(dp(56), dp(56)).apply {
-                        gravity = Gravity.CENTER
-                    }
-                })
+            addView(ImageView(this@SettingsActivity).apply {
+                setImageResource(applicationInfo.icon)
+                contentDescription = "Linka app icon"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
             })
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), 0, 0, 0)
+                setPadding(dp(12), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 addView(TextView(this@SettingsActivity).apply {
                     text = "Linka"
-                    textSize = 25f
-                    letterSpacing = -0.025f
+                    textSize = 22f
+                    letterSpacing = -0.02f
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(fg)
                 })
                 addView(TextView(this@SettingsActivity).apply {
-                    text = "Your keyboard, your way  ·  " +
-                        Updater.installedDisplay(this@SettingsActivity)
-                    textSize = 12.5f
+                    text = "Settings"
+                    textSize = 13f
                     setTextColor(muted)
-                    setPadding(0, dp(2), 0, 0)
                 })
             })
+            addView(IconView(this@SettingsActivity, Icon.SEARCH, fg, 22f).apply {
+                contentDescription = "Search settings"
+                background = ripple(null, 999)
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                setOnClickListener {
+                    searchField?.requestFocus()
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                        ?.showSoftInput(searchField, 0)
+                }
+            })
         })
+        // Setup stepper card stays on home until Linka is enabled
+        // AND selected (v2.29 gate, v2.30 design; no rainbow bar).
+        if (!SetupGateLogic.isComplete(
+                isKeyboardEnabled(), isKeyboardSelected())) {
+            content.addView(setupStepsCard(showOpenSetup = false).apply {
+                layoutParams = matchWrap(top = 6, bottom = 2)
+            })
+        }
         var clearSearch: View? = null
         // Search pill with a leading magnifier, like Gboard.
         content.addView(LinearLayout(this).apply {
@@ -605,6 +618,7 @@ class SettingsActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
             })
             addView(EditText(this@SettingsActivity).apply {
+                searchField = this
                 hint = "Search settings"
                 contentDescription = "Search settings"
                 textSize = 15.5f
@@ -679,14 +693,29 @@ class SettingsActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = matchWrap(top = 18)
             }
-            groupWrap.addView(TextView(this).apply {
-                text = groupTitle
-                textSize = 13f
-                typeface = Typeface.create(
-                    "sans-serif-medium", Typeface.NORMAL)
-                setTextColor(muted)
-                setPadding(dp(6), 0, 0, dp(6))
-                if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            val cat = SettingsCategoryColors.forGroup(groupTitle, dark)
+            groupWrap.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6), 0, 0, dp(7))
+                addView(View(this@SettingsActivity).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(cat.foreground)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = groupTitle.uppercase()
+                    textSize = 12.5f
+                    letterSpacing = 0.08f
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(cat.foreground)
+                    setPadding(dp(8), 0, 0, 0)
+                    if (Build.VERSION.SDK_INT >= 28)
+                        isAccessibilityHeading = true
+                })
             })
             val groupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -699,7 +728,7 @@ class SettingsActivity : Activity() {
                 val entry = allPages[label] ?: continue
                 val divider = if (first) null else dividerView()
                 if (divider != null) groupCard.addView(divider)
-                val row = sectionRow(entry)
+                val row = sectionRow(entry, groupTitle)
                 groupCard.addView(row)
                 rows.add(RowEntry(entry, row, divider, groupWrap, groupTitle))
                 first = false
@@ -709,12 +738,14 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** One Gboard-style section row: bare icon, title, summary. */
-    private fun sectionRow(page: Page): View = LinearLayout(this).apply {
+    /** One section row: category-tinted icon chip, title, summary. */
+    private fun sectionRow(page: Page, groupTitle: String): View =
+        LinearLayout(this).apply {
+        val cat = SettingsCategoryColors.forGroup(groupTitle, dark)
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(20), dp(14), dp(12), dp(14))
-        minimumHeight = dp(64)
+        setPadding(dp(14), dp(10), dp(10), dp(10))
+        minimumHeight = dp(60)
         isClickable = true
         background = ripple(null, 0)
         contentDescription = page.label
@@ -722,32 +753,37 @@ class SettingsActivity : Activity() {
             if (page.label == "Customize keyboard") customizerDraft = null
             currentPage = page.label; buildUi()
         }
-        addView(IconView(this@SettingsActivity, page.icon, muted, 24f).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+        addView(FrameLayout(this@SettingsActivity).apply {
+            background = rounded(cat.container, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            addView(IconView(this@SettingsActivity, page.icon,
+                cat.foreground, 21f).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(40), dp(40))
+            })
         })
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), 0, 0, 0)
+            setPadding(dp(14), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@SettingsActivity).apply {
                 text = page.label
-                textSize = 16f
+                textSize = 15.5f
                 typeface = Typeface.create(
                     "sans-serif-medium", Typeface.NORMAL)
                 setTextColor(fg)
             })
             addView(TextView(this@SettingsActivity).apply {
                 text = page.summary
-                textSize = 13.5f
+                textSize = 12.5f
                 setTextColor(muted)
-                setPadding(0, dp(2), 0, 0)
+                setPadding(0, dp(1), 0, 0)
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
         })
-        addView(IconView(this@SettingsActivity, Icon.CHEVRON_RIGHT, muted, 20f).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(48))
+        addView(IconView(this@SettingsActivity, Icon.CHEVRON_RIGHT, muted, 19f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(44))
         })
     }
 
@@ -901,15 +937,18 @@ class SettingsActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(12), 0, dp(12))
+        val taskDone = status in setOf(
+            "Completed", "Granted", "Ready", "Configured")
         addView(TextView(this@SettingsActivity).apply {
-            text = number
+            text = if (taskDone) "✓" else number
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(primary)
+            setTextColor(if (taskDone) Color.WHITE else primary)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(primaryContainer)
+                setColor(if (taskDone) 0xFF10B981.toInt()
+                    else primaryContainer)
             }
             layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
         })
@@ -3415,46 +3454,142 @@ class SettingsActivity : Activity() {
             packageName)
 
     /**
-     * Persistent setup banner shown on home and every sub-page while
-     * Linka is not enabled and/or not the current keyboard. It only
-     * disappears once both steps are done (checked on every rebuild,
-     * including onResume after returning from system settings).
+     * Setup stepper card (v2.30 design): Setup + "x of 3 done",
+     * 1 Enable Linka -> 2 Select Linka as keyboard -> 3 Done, with
+     * the action button on the current step. Shown on home and as
+     * the persistent banner on sub-pages until both steps are done
+     * (checked on every rebuild, including onResume). Deliberately
+     * NO rainbow bar on top (Han removed it from the mockup).
      */
-    private fun setupNeededBanner(): View = cardView {
+    private fun setupStepsCard(showOpenSetup: Boolean): View = cardView {
         val enabled = isKeyboardEnabled()
+        val selected = isKeyboardSelected()
+        val doneCount = (if (enabled) 1 else 0) + (if (selected) 1 else 0)
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(16))
-            addView(rowLabel("Complete your keyboard setup"))
-            addView(body(
-                if (!enabled)
-                    "Step 1 of 2: enable Linka in Android’s keyboard " +
-                        "settings, then choose it as your keyboard."
-                else
-                    "Step 2 of 2: Linka is enabled — now choose it as " +
-                        "your current keyboard."
-            ).apply { layoutParams = matchWrap(top = 6) })
-            if (!enabled) {
-                addView(primaryButton("Enable Linka") {
-                    startActivity(
-                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Setup"
+                    textSize = 17f
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(fg)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "$doneCount of 3 done"
+                    textSize = 12.5f
+                    setTextColor(muted)
+                })
+            })
+            addView(setupStep(
+                1, "Enable Linka", done = enabled,
+                current = !enabled, last = false,
+                subtitle = if (enabled) null else
+                    "Allow Linka in Android’s keyboard settings.",
+                actionLabel = if (enabled) null else "Enable Linka"
+            ) {
+                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            }.apply { layoutParams = matchWrap(top = 14) })
+            addView(setupStep(
+                2, "Select Linka as keyboard", done = selected,
+                current = enabled && !selected, last = false,
+                subtitle = if (enabled && !selected)
+                    "Choose Linka as your current keyboard" else null,
+                actionLabel = if (enabled && !selected)
+                    "Choose keyboard" else null
+            ) {
+                getSystemService(InputMethodManager::class.java)
+                    ?.showInputMethodPicker()
+            })
+            addView(setupStep(
+                3, "Done", done = enabled && selected,
+                current = false, last = true,
+                subtitle = null, actionLabel = null
+            ) {})
+            if (showOpenSetup) {
+                addView(secondaryButton("Open setup") {
+                    currentPage = "Setup"
+                    buildUi()
                 }.apply { layoutParams = matchWrap(top = 12) })
             }
-            addView(
-                (if (enabled) primaryButton("Choose keyboard") {
-                    getSystemService(InputMethodManager::class.java)
-                        ?.showInputMethodPicker()
-                } else secondaryButton("Choose keyboard") {
-                    toast("Enable Linka first, then choose it here")
-                    startActivity(
-                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                }).apply { layoutParams = matchWrap(top = 10) })
-            addView(secondaryButton("Open setup") {
-                currentPage = "Setup"
-                buildUi()
-            }.apply { layoutParams = matchWrap(top = 10) })
         })
     }
+
+    /** One stepper row: check/number circle, connector, label. */
+    private fun setupStep(
+        num: Int, title: String, done: Boolean, current: Boolean,
+        last: Boolean, subtitle: String?, actionLabel: String?,
+        onAction: () -> Unit
+    ): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        val green = 0xFF10B981.toInt()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                dp(28), ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(TextView(this@SettingsActivity).apply {
+                text = if (done) "✓" else num.toString()
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(when {
+                    done -> Color.WHITE
+                    current -> primary
+                    else -> muted
+                })
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (done) setColor(green) else {
+                        setColor(Color.TRANSPARENT)
+                        setStroke(maxOf(1, dp(2)),
+                            if (current) primary else outlineColor)
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            })
+            if (!last) addView(View(this@SettingsActivity).apply {
+                setBackgroundColor(divider)
+                layoutParams = LinearLayout.LayoutParams(
+                    maxOf(1, dp(2)), 0, 1f).apply {
+                    setMargins(0, dp(4), 0, dp(4))
+                }
+            })
+        })
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(3), 0, if (last) 0 else dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@SettingsActivity).apply {
+                text = title
+                textSize = 15.5f
+                typeface = if (current) Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+                    else Typeface.DEFAULT
+                setTextColor(if (current) fg else muted)
+            })
+            if (subtitle != null) addView(body(subtitle).apply {
+                layoutParams = matchWrap(top = 3)
+            })
+            if (actionLabel != null) addView(
+                primaryButton(actionLabel, onAction).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, dp(10), 0, 0) }
+                })
+        })
+    }
+
+    /** Persistent setup banner on sub-pages (stepper card). */
+    private fun setupNeededBanner(): View =
+        setupStepsCard(showOpenSetup = true)
 
     private fun requestMic() {
         val askedBefore = getSharedPreferences("linka", MODE_PRIVATE)

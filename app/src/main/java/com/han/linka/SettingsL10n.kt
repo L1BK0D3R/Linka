@@ -98,6 +98,7 @@ object SettingsL10n {
         Regex("""Downloaded ✓ \((\d+) MB\)""") to "Download ပြီးပြီ ✓ ({1} MB)",
         Regex("""Incomplete/corrupt \(model (.+) of (.+) bytes\) — download again""") to "မပြည့်စုံဘူး/ပျက်နေတယ် (model {1} / {2} bytes) — ပြန် download လုပ်ပါ",
         Regex("""Incomplete NLLB model • (.+)""") to "NLLB model မပြည့်စုံဘူး • {1}",
+        Regex("""(\\d+) of 3 done""") to "3 ဆင့်မှာ {1} ဆင့် ပြီးပြီ",
         Regex("""✓ (.+)""") to "✓ {1}"
     )
 
@@ -149,6 +150,9 @@ object SettingsL10n {
         "Enabled" to "ဖွင့်ထား",
         "Open settings" to "Settings ဖွင့်ရန်",
         "Choose Linka as your keyboard" to "Linka ကို keyboard အဖြစ် ရွေးပါ",
+        "Select Linka as keyboard" to "Linka ကို keyboard အဖြစ် ရွေးပါ",
+        "Choose Linka as your current keyboard" to
+            "Linka ကို အခု သုံးမယ့် keyboard အဖြစ် ရွေးပါ",
         "Select Linka from the keyboard picker." to
             "Keyboard picker ထဲက Linka ကို ရွေးပါ။",
         "After step 1" to "အဆင့် ၁ ပြီးမှ",
