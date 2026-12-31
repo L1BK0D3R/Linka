@@ -2817,18 +2817,12 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /**
-     * Myanmar vowel/medial signs are combining marks: shown alone, Android
-     * renders them on a dotted circle (◌ေ) which looks broken on a key.
-     * Prefixing a no-break space gives the mark a base to attach to, so the
-     * key shows just the sign, Gboard-style. Output text is unaffected.
+     * Myanmar combining marks are shown on a dotted circle (◌ာ ◌်)
+     * on the key, hint, long-press popup and preview. Display only:
+     * committed output never contains the dotted circle.
      */
-    private fun displayLabel(label: String): String {
-        if (label.length != 1) return label
-        val type = Character.getType(label[0])
-        return if (type == Character.NON_SPACING_MARK.toInt() ||
-            type == Character.COMBINING_SPACING_MARK.toInt()
-        ) "\u00A0" + label else label
-    }
+    private fun displayLabel(label: String): String =
+        KeyLabelLogic.display(label)
 
     /** Faint colour for secondary hints: muted text, slightly softened,
      *  so the hint reads dimmer than the main label but stays readable
@@ -2989,7 +2983,7 @@ class LinkaKeyboardService : InputMethodService() {
         )
         frame.addView(view)
         frame.addView(TextView(this).apply {
-            text = secondary
+            text = displayLabel(secondary)
             textSize = if (pc) 9f else 10.5f
             // Faint vs the main label, but clearly readable.
             setTextColor(faintHintColor())
