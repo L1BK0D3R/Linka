@@ -2372,7 +2372,9 @@ class LinkaKeyboardService : InputMethodService() {
     /** One cell of the ⋯ overflow grid. */
     private data class OverflowItem(
         val icon: Icon, val label: String, val active: Boolean,
-        val action: () -> Unit)
+        val action: () -> Unit,
+        /** Catalog tool id when this cell can be drag-arranged. */
+        val toolId: String? = null, val pinned: Boolean = false)
 
     /**
      * More tools occupy the keyboard's own content frame. The toolbar
@@ -2409,14 +2411,10 @@ class LinkaKeyboardService : InputMethodService() {
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val overflowIds = PcToggleLogic.overflowToolIds(
             toolbarCatalog().map { it.id }, mainRowIds)
-        val items = mutableListOf<OverflowItem>()
-        for (tool in toolbarCatalog().filter { it.id in overflowIds }) {
-            items.add(OverflowItem(tool.icon, tool.label, tool.isActive(panel)) {
+        fun toolItem(tool: ToolbarTool, pinned: Boolean) = OverflowItem(
+            tool.icon, tool.label, tool.isActive(panel), {
                 when {
                     tool.action != null -> {
-                        // PC toggle keeps the open panel (v2.37);
-                        // other actions open their own panel or
-                        // need the plain keyboard first.
                         if (tool.id != PcToggleLogic.TOOL_ID)
                             showPanel(Panel.KEYBOARD)
                         tool.action.invoke()
@@ -2427,25 +2425,30 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     tool.panel != null -> showPanel(tool.panel)
                 }
-            })
-        }
-        items.add(OverflowItem(Icon.INCOGNITO, "Incognito", incognito()) {
+            }, toolId = tool.id, pinned = pinned)
+        val catalog = toolbarCatalog()
+        val pinnedItems = mainRowIds.mapNotNull { id ->
+            catalog.firstOrNull { it.id == id }?.let { toolItem(it, true) } }
+        val moreItems = catalog.filter { it.id in overflowIds }
+            .map { toolItem(it, false) }
+        val extraItems = mutableListOf<OverflowItem>()
+        extraItems.add(OverflowItem(Icon.INCOGNITO, "Incognito", incognito()) {
             incognitoSession = !incognitoSession
             refresh()
         })
-        items.add(OverflowItem(Icon.COMPRESS_VERTICAL, "Keyboard smaller", false) {
+        extraItems.add(OverflowItem(Icon.COMPRESS_VERTICAL, "Keyboard smaller", false) {
             prefs.keyHeightDp -= 4
             refresh()
         })
-        items.add(OverflowItem(Icon.EXPAND_VERTICAL, "Keyboard bigger", false) {
+        extraItems.add(OverflowItem(Icon.EXPAND_VERTICAL, "Keyboard bigger", false) {
             prefs.keyHeightDp += 4
             refresh()
         })
-        items.add(OverflowItem(Icon.FLOATING, "Floating keyboard", prefs.floatingMode) {
+        extraItems.add(OverflowItem(Icon.FLOATING, "Floating keyboard", prefs.floatingMode) {
             showPanel(Panel.KEYBOARD)
             toggleFloating()
         })
-        items.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
+        extraItems.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
             if (panel == Panel.EMOJI &&
                 (emojiSearchMode || gifSearchMode) && !searchKeysCollapsed)
                 collapseSearchKeys()
@@ -2456,23 +2459,65 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(7), dp(3), dp(7), dp(8))
         }
-        items.chunked(4).forEach { rowItems ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(68))
-            }
-            rowItems.forEach { item ->
-                row.addView(overflowGridCell(item),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                        setMargins(dp(3), dp(3), dp(3), dp(3))
-                    })
-            }
-            repeat(4 - rowItems.size) {
-                row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-            }
-            grid.addView(row)
+        fun sectionTitle(text: String, pinnedSection: Boolean) {
+            grid.addView(TextView(this).apply {
+                this.text = text
+                textSize = 11f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.mutedText)
+                setPadding(dp(6), dp(8), dp(6), dp(2))
+                // Drop on the header = pin to end / unpin.
+                setOnDragListener { _, event ->
+                    when (event.action) {
+                        android.view.DragEvent.ACTION_DRAG_STARTED ->
+                            event.localState is String
+                        android.view.DragEvent.ACTION_DROP -> {
+                            val dragged = event.localState as? String
+                            if (dragged != null) applyToolbarDrop(
+                                ToolbarArrangeLogic.dropOnSection(
+                                    prefs.toolbarTools, dragged,
+                                    pinnedSection, Prefs.MAX_TOOLBAR_TOOLS))
+                            true
+                        }
+                        else -> true
+                    }
+                }
+            })
         }
+        fun addGrid(items: List<OverflowItem>) {
+            items.chunked(4).forEach { rowItems ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(68))
+                }
+                rowItems.forEach { item ->
+                    row.addView(overflowGridCell(item),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                            setMargins(dp(3), dp(3), dp(3), dp(3))
+                        })
+                }
+                repeat(4 - rowItems.size) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                }
+                grid.addView(row)
+            }
+        }
+        grid.addView(TextView(this).apply {
+            text = "Hold and drag tools to pin, unpin or reorder"
+            textSize = 11f
+            setTextColor(palette.mutedText)
+            setPadding(dp(6), dp(2), dp(6), dp(0))
+        })
+        sectionTitle("ON TOOLBAR (${pinnedItems.size}/${Prefs.MAX_TOOLBAR_TOOLS})", true)
+        if (pinnedItems.isEmpty()) grid.addView(TextView(this).apply {
+            text = "Nothing pinned — drag a tool here"
+            textSize = 12f; setTextColor(palette.mutedText)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }) else addGrid(pinnedItems)
+        sectionTitle("MORE TOOLS", false)
+        addGrid(moreItems)
+        addGrid(extraItems)
         container.addView(ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -2515,7 +2560,57 @@ class LinkaKeyboardService : InputMethodService() {
             isFocusable = true
             attachPressEffect(this)
             setOnClickListener { feedback(); item.action() }
+            if (item.toolId != null) {
+                isLongClickable = true
+                setOnLongClickListener { source ->
+                    feedback()
+                    val clip = android.content.ClipData.newPlainText(
+                        "toolbar_tool", item.toolId)
+                    val shadow = View.DragShadowBuilder(source)
+                    if (android.os.Build.VERSION.SDK_INT >= 24)
+                        source.startDragAndDrop(clip, shadow, item.toolId, 0)
+                    else @Suppress("DEPRECATION")
+                        source.startDrag(clip, shadow, item.toolId, 0)
+                    true
+                }
+                setOnDragListener { target, event ->
+                    when (event.action) {
+                        android.view.DragEvent.ACTION_DRAG_STARTED ->
+                            event.localState is String
+                        android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                            target.alpha = 0.6f; true }
+                        android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                            target.alpha = 1f; true }
+                        android.view.DragEvent.ACTION_DROP -> {
+                            target.alpha = 1f
+                            val dragged = event.localState as? String
+                            if (dragged != null && item.toolId != null)
+                                applyToolbarDrop(ToolbarArrangeLogic.drop(
+                                    prefs.toolbarTools, dragged, item.toolId,
+                                    item.pinned, Prefs.MAX_TOOLBAR_TOOLS))
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                            target.alpha = 1f; true }
+                        else -> true
+                    }
+                }
+            }
         }
+    }
+
+    /** Persist a drag-arrange result; toast when the toolbar is full. */
+    private fun applyToolbarDrop(result: List<String>?) {
+        if (result == null) {
+            if (prefs.toolbarTools.size >= Prefs.MAX_TOOLBAR_TOOLS)
+                Toast.makeText(this,
+                    "Toolbar full (${Prefs.MAX_TOOLBAR_TOOLS} max) — drag one down first",
+                    Toast.LENGTH_SHORT).show()
+            return
+        }
+        prefs.toolbarTools = result
+        feedback()
+        refresh()
     }
 
     private fun toolbarButton(

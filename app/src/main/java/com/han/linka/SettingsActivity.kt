@@ -1806,6 +1806,7 @@ class SettingsActivity : Activity() {
             "saved" to "Saved", "notepad" to "Notepad",
             "dictionary" to "Dictionary", "snippets" to "Snippets",
             "calculator" to "Calculator", "translate" to "Translate",
+            "password" to "Password",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
             PcToggleLogic.TOOL_ID to "PC layout",
