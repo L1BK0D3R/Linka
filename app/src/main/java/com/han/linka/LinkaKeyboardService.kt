@@ -2372,9 +2372,9 @@ class LinkaKeyboardService : InputMethodService() {
     /** One cell of the ⋯ overflow grid. */
     private data class OverflowItem(
         val icon: Icon, val label: String, val active: Boolean,
-        val action: () -> Unit,
         /** Catalog tool id when this cell can be drag-arranged. */
-        val toolId: String? = null, val pinned: Boolean = false)
+        val toolId: String? = null, val pinned: Boolean = false,
+        val action: () -> Unit)
 
     /**
      * More tools occupy the keyboard's own content frame. The toolbar
@@ -2412,7 +2412,8 @@ class LinkaKeyboardService : InputMethodService() {
         val overflowIds = PcToggleLogic.overflowToolIds(
             toolbarCatalog().map { it.id }, mainRowIds)
         fun toolItem(tool: ToolbarTool, pinned: Boolean) = OverflowItem(
-            tool.icon, tool.label, tool.isActive(panel), {
+            tool.icon, tool.label, tool.isActive(panel),
+            toolId = tool.id, pinned = pinned, action = {
                 when {
                     tool.action != null -> {
                         if (tool.id != PcToggleLogic.TOOL_ID)
@@ -2425,7 +2426,7 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     tool.panel != null -> showPanel(tool.panel)
                 }
-            }, toolId = tool.id, pinned = pinned)
+            })
         val catalog = toolbarCatalog()
         val pinnedItems = mainRowIds.mapNotNull { id ->
             catalog.firstOrNull { it.id == id }?.let { toolItem(it, true) } }
