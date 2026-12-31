@@ -464,7 +464,8 @@ class Prefs(context: Context) {
         const val DEFAULT_ACCENT: Int = 0xFF91ABFF.toInt() // muted blue
         /** All customizable toolbar tools, in catalog order. */
         val TOOLBAR_TOOL_IDS: List<String> = listOf(
-            "clipboard", "edit", "ai", "voice", "saved", "notepad", "translate",
+            "clipboard", "edit", "ai", "voice", "saved", "notepad",
+            "dictionary", "snippets", "calculator", "translate",
             PcToggleLogic.TOOL_ID, "settings")
         // PC is not pinned by default; it remains in the overflow menu
         // until the user pins or reorders it.

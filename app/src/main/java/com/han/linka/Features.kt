@@ -67,6 +67,13 @@ object Backup {
             notes.put(JSONObject().put("id", n.id).put("t", n.text).put("ts", n.updatedAt))
         }
         root.put("notes", notes)
+        val snippets = JSONArray()
+        for (sn in SnippetStore(context).all()) {
+            snippets.put(JSONObject().put("id", sn.id)
+                .put("t", sn.title).put("b", sn.body)
+                .put("ts", sn.updatedAt))
+        }
+        root.put("snippets", snippets)
         val words = JSONArray()
         RecentWords(context).all().forEach { words.put(it) }
         root.put("learnedWords", words)
@@ -171,6 +178,26 @@ object Backup {
                 noteCount++
             }
             noteStore.replaceAll(merged)
+        }
+
+        var snippetCount = 0
+        val snippetStore = SnippetStore(context)
+        val snippetsArr = root.optJSONArray("snippets")
+        if (snippetsArr != null) {
+            val existing = snippetStore.all()
+            val knownIds = existing.map { it.id }.toSet()
+            val merged = existing.toMutableList()
+            for (i in 0 until snippetsArr.length()) {
+                val o = snippetsArr.optJSONObject(i) ?: continue
+                val body = o.optString("b").trim()
+                val id = o.optLong("id")
+                if (body.isEmpty() || id in knownIds) continue
+                merged.add(Snippet(id,
+                    SnippetLogic.titleFor(o.optString("t"), body), body,
+                    o.optLong("ts", System.currentTimeMillis())))
+                snippetCount++
+            }
+            snippetStore.replaceAll(merged)
         }
 
         var wordCount = 0
@@ -283,7 +310,8 @@ object Backup {
         val settingsNote = if (settingsCount >= 0)
             ", $settingsCount settings" else ""
         return "Imported $savedCount saved text, $shortcutCount shortcuts, " +
-            "$noteCount notes, $wordCount learned words" +
+            "$noteCount notes, $snippetCount snippets, " +
+            "$wordCount learned words" +
             settingsNote + secretsNote
     }
 }

@@ -25,6 +25,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -99,6 +100,7 @@ class SettingsActivity : Activity() {
     // Sub-page navigation: null = home list, else the open section label.
     // Kept across buildUi() rebuilds (resume, theme change, saves).
     private var currentPage: String? = null
+    private var snippetEditingId: Long? = null
     // Model/API setup pages opened from the first-run checklist return to it.
     private var returnToWizard = false
     // Scroll position per page ("" = home list), so opening a section
@@ -346,7 +348,7 @@ class SettingsActivity : Activity() {
             Page("Saved & Shortcuts", Icon.BOOKMARK,
                 "${SavedTextStore(this).all().size} saved • " +
                     "${ShortcutStore(this).all().size} shortcuts",
-                "saved text replies address links bookmark shortcuts expand abbreviation omw") { listOf(savedTextCard(), shortcutsCard()) },
+                "saved text replies address links bookmark shortcuts expand abbreviation omw snippets dictionary calculator") { listOf(savedTextCard(), snippetsCard(), shortcutsCard()) },
             Page("Permissions", Icon.LOCK,
                 listOf(
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -1801,7 +1803,9 @@ class SettingsActivity : Activity() {
         val toolLabels = linkedMapOf(
             "clipboard" to "Clipboard", "edit" to "Text editing",
             "ai" to "AI assistant", "voice" to "Voice input",
-            "saved" to "Saved", "notepad" to "Notepad", "translate" to "Translate",
+            "saved" to "Saved", "notepad" to "Notepad",
+            "dictionary" to "Dictionary", "snippets" to "Snippets",
+            "calculator" to "Calculator", "translate" to "Translate",
             "sticker" to "Sticker", "emoji" to "Emoji",
             "duck" to "Duck email",
             PcToggleLogic.TOOL_ID to "PC layout",
@@ -1869,6 +1873,9 @@ class SettingsActivity : Activity() {
                         "voice" -> Icon.MIC
                         "saved" -> Icon.BOOKMARK
                         "notepad" -> Icon.NOTE
+                        "dictionary" -> Icon.BOOK
+                        "snippets" -> Icon.SNIPPET
+                        "calculator" -> Icon.CALCULATOR
                         "translate" -> Icon.TRANSLATE
                         "password" -> Icon.LOCK
                         "sticker" -> Icon.STICKER
@@ -3059,6 +3066,113 @@ class SettingsActivity : Activity() {
                     contentDescription = "Delete saved text"
                     layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
                     setOnClickListener { store.remove(entry.text); buildUi() }
+                })
+            })
+        }
+    }
+
+    private fun snippetsCard(): View = cardView {
+        val store = SnippetStore(this@SettingsActivity)
+        val editing = snippetEditingId?.let { id ->
+            store.all().firstOrNull { it.id == id }
+        }
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(body("Snippets — named text blocks from the " +
+                "Snippets tool. Variables expand on insert: " +
+                "{date} {time} {day} {datetime} {year} {clipboard}."))
+            val titleField = inputField("Snippet title…").apply {
+                setText(editing?.title ?: "")
+                layoutParams = matchWrap(top = 8)
+            }
+            addView(titleField)
+            val bodyField = inputField("Snippet text…").apply {
+                setText(editing?.body ?: "")
+                minLines = 2
+                gravity = Gravity.TOP
+                layoutParams = matchWrap(top = 8)
+            }
+            addView(bodyField)
+            // Variable picker: tap to append the token to the body.
+            val varRow = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            addView(HorizontalScrollView(this@SettingsActivity).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = matchWrap(top = 8)
+                addView(varRow)
+            })
+            for (variable in SnippetLogic.VARIABLES) {
+                varRow.addView(secondaryButton(variable) {
+                    val at = bodyField.selectionStart
+                        .takeIf { it >= 0 } ?: bodyField.text.length
+                    bodyField.text.insert(at, variable)
+                    bodyField.setSelection(at + variable.length)
+                    bodyField.requestFocus()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, dp(6), 0) }
+                })
+            }
+            addView(primaryButton(
+                if (editing != null) "Save snippet" else "Add snippet") {
+                store.upsert(editing?.id,
+                    titleField.text.toString(),
+                    bodyField.text.toString())
+                snippetEditingId = null
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 10) })
+            if (editing != null) {
+                addView(secondaryButton("Cancel editing") {
+                    snippetEditingId = null
+                    buildUi()
+                }.apply { layoutParams = matchWrap(top = 8) })
+            }
+        })
+        for (entry in store.all()) {
+            addView(dividerView())
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(8), dp(8), dp(8))
+                addView(LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = entry.title
+                        textSize = 15f
+                        maxLines = 1
+                        setTextColor(fg)
+                    })
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = entry.body
+                        textSize = 13f
+                        maxLines = 2
+                        setTextColor(muted)
+                    })
+                })
+                addView(IconView(this@SettingsActivity, Icon.EDIT, muted).apply {
+                    contentDescription = "Edit snippet ${entry.title}"
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    setOnClickListener {
+                        snippetEditingId = entry.id
+                        buildUi()
+                    }
+                })
+                addView(IconView(this@SettingsActivity, Icon.CLOSE, muted).apply {
+                    contentDescription = "Delete snippet ${entry.title}"
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    setOnClickListener {
+                        if (snippetEditingId == entry.id) {
+                            snippetEditingId = null
+                        }
+                        store.remove(entry.id)
+                        buildUi()
+                    }
                 })
             })
         }

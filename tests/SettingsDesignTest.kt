@@ -36,9 +36,9 @@ fun main() {
         SettingsL10n.t("my", "1 of 3 done") != "1 of 3 done" &&
         SettingsL10n.t("my", "Select Linka as keyboard") !=
             "Select Linka as keyboard")
-    check("version 2.34",
+    check("version 2.35",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.34\""))
+            .contains("versionName = \"2.35\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

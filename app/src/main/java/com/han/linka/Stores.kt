@@ -423,3 +423,47 @@ class NoteStore(context: Context) {
 
     companion object { private const val KEY = "notes" }
 }
+
+/** Plain-text snippets (title + body), on-device only. */
+class SnippetStore(context: Context) {
+    private val sp = context.getSharedPreferences("linka_snippets", Context.MODE_PRIVATE)
+
+    fun all(): List<Snippet> {
+        val raw = sp.getString(KEY, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val out = ArrayList<Snippet>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val body = o.optString("b")
+            if (body.isNotEmpty()) {
+                out.add(Snippet(o.optLong("id"),
+                    SnippetLogic.titleFor(o.optString("t"), body),
+                    body, o.optLong("ts")))
+            }
+        }
+        return SnippetLogic.sorted(out)
+    }
+
+    fun upsert(id: Long?, title: String, body: String): List<Snippet> {
+        val next = SnippetLogic.upsert(
+            all(), id, title, body, System.currentTimeMillis())
+        save(next)
+        return next
+    }
+
+    fun remove(id: Long) = save(SnippetLogic.delete(all(), id))
+
+    fun replaceAll(snippets: List<Snippet>) =
+        save(SnippetLogic.sorted(snippets).take(SnippetLogic.MAX_SNIPPETS))
+
+    private fun save(snippets: List<Snippet>) {
+        val arr = JSONArray()
+        for (s in snippets) {
+            arr.put(JSONObject().put("id", s.id).put("t", s.title)
+                .put("b", s.body).put("ts", s.updatedAt))
+        }
+        sp.edit().putString(KEY, arr.toString()).apply()
+    }
+
+    companion object { private const val KEY = "snippets" }
+}

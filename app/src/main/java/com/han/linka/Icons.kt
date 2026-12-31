@@ -20,7 +20,7 @@ enum class Icon {
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
     TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL, FLOATING,
-    DRAG_HANDLE, NOTE
+    DRAG_HANDLE, NOTE, BOOK, SNIPPET, CALCULATOR
 }
 
 class IconView(
@@ -293,6 +293,39 @@ class IconView(
             Icon.PLUS -> {
                 line(c, 12f, 5f, 12f, 19f)
                 line(c, 5f, 12f, 19f, 12f)
+            }
+            Icon.BOOK -> {
+                // Open book: dictionary.
+                path(c, close = true) {
+                    moveTo(12f, 6f)
+                    cubicTo(10f, 4.6f, 7.4f, 4f, 4.5f, 4.2f)
+                    lineTo(4.5f, 19f)
+                    cubicTo(7.4f, 18.8f, 10f, 19.4f, 12f, 20.8f)
+                    cubicTo(14f, 19.4f, 16.6f, 18.8f, 19.5f, 19f)
+                    lineTo(19.5f, 4.2f)
+                    cubicTo(16.6f, 4f, 14f, 4.6f, 12f, 6f)
+                }
+                line(c, 12f, 6f, 12f, 20.8f)
+            }
+            Icon.SNIPPET -> {
+                // Code brackets: snippet.
+                path(c) {
+                    moveTo(8.5f, 7f); lineTo(4.5f, 12f); lineTo(8.5f, 17f)
+                }
+                path(c) {
+                    moveTo(15.5f, 7f); lineTo(19.5f, 12f); lineTo(15.5f, 17f)
+                }
+                line(c, 13.2f, 5.5f, 10.8f, 18.5f)
+            }
+            Icon.CALCULATOR -> {
+                roundRect(c, 6f, 3.5f, 18f, 20.5f, 2.2f)
+                line(c, 9f, 7.5f, 15f, 7.5f)
+                line(c, 9f, 12f, 9.01f, 12f)
+                line(c, 12f, 12f, 12.01f, 12f)
+                line(c, 15f, 12f, 15.01f, 12f)
+                line(c, 9f, 15.5f, 9.01f, 15.5f)
+                line(c, 12f, 15.5f, 12.01f, 15.5f)
+                line(c, 15f, 15.5f, 15.01f, 15.5f)
             }
             Icon.SEARCH -> {
                 circle(c, 10.5f, 10.5f, 6.2f)

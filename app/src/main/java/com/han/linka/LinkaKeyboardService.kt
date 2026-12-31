@@ -120,7 +120,7 @@ private class VoiceWaveView(context: Context) : View(context) {
 class LinkaKeyboardService : InputMethodService() {
 
     private enum class Shift { OFF, ONCE, CAPS }
-    private enum class Panel { KEYBOARD, TOOLS, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK, NOTEPAD }
+    private enum class Panel { KEYBOARD, TOOLS, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK, NOTEPAD, DICTIONARY, SNIPPETS, CALCULATOR }
 
     private lateinit var prefs: Prefs
     private lateinit var clipboardStore: ClipboardStore
@@ -147,6 +147,7 @@ class LinkaKeyboardService : InputMethodService() {
     private lateinit var gifRecents: GifRecents
     private lateinit var shortcuts: ShortcutStore
     private lateinit var noteStore: NoteStore
+    private lateinit var snippetStore: SnippetStore
     @Volatile private var incognitoSession = false
     @Volatile private var fieldIncognito = false
     private var fieldNoCorrect = false
@@ -264,6 +265,21 @@ class LinkaKeyboardService : InputMethodService() {
     private var noteEditingId: Long? = null
     private var noteCursorPosition: Int? = null
     private var notePreview: EditText? = null
+    // Dictionary (v2.35): capture search field over the keys,
+    // auto-lookup selection/word before cursor on open.
+    private var dictCapture = false
+    private var dictQuery = ""
+    private var dictSelStart = 0
+    private var dictSelEnd = 0
+    private var dictField: EditText? = null
+    private var dictEntry: DictionaryLogic.Entry? = null
+    private var dictStatus = ""
+    private var dictBusy = false
+    private var dictLookedUp = ""
+    private var dictGeneration = 0
+    private val dictDebounce = Runnable { lookupDictionary(dictQuery) }
+    private var calcExpr = ""
+    private var calcHistory: List<String> = emptyList()
     private var translateInput = ""
     private var translateCursorPosition: Int? = null
     private var translateMyanmarEPreviewAt: Int? = null
@@ -419,6 +435,7 @@ class LinkaKeyboardService : InputMethodService() {
         gifRecents = GifRecents(this)
         shortcuts = ShortcutStore(this)
         noteStore = NoteStore(this)
+        snippetStore = SnippetStore(this)
         language = prefs.language
         DictionaryAssets.loadAsync(this)
         val cm = getSystemService(ClipboardManager::class.java)
@@ -463,7 +480,7 @@ class LinkaKeyboardService : InputMethodService() {
             val panelOrCaptureOpen = panel != Panel.KEYBOARD ||
                 emojiSearchMode || gifSearchMode || emojiSearchCapture ||
                 gifSearchCapture || translateCapture || noteCapture ||
-                langPickerSide != null
+                dictCapture || langPickerSide != null
             val searchKeysVisible = panel == Panel.EMOJI &&
                 (emojiSearchMode || gifSearchMode) && !searchKeysCollapsed
             when (BackPreserveLogic.backAction(
@@ -1271,7 +1288,7 @@ class LinkaKeyboardService : InputMethodService() {
             if (language == "pc" && !prefs.pcLayoutEnabled) language = "en"
             myanmarEState = MyanmarEInputLogic.State()
             myanmarEPreviewActive = false
-            emojiSearchMode = false; emojiSearchCapture = false
+            emojiSearchMode = false; emojiSearchCapture = false; dictCapture = false
             gifSearchMode = false; gifSearchCapture = false
             searchKeysCollapsed = false
             splitPrevLanguage = null
@@ -1747,7 +1764,7 @@ class LinkaKeyboardService : InputMethodService() {
         // one left the search UI up over the board and the restore
         // could later undo the toggle. The PC board is the whole
         // keyboard; no capture mode survives switching to/from it.
-        emojiSearchMode = false; emojiSearchCapture = false
+        emojiSearchMode = false; emojiSearchCapture = false; dictCapture = false
         gifSearchMode = false; gifSearchCapture = false; translateCapture = false
         searchKeysCollapsed = false
         if (noteCapture) saveNoteDraft()
@@ -1909,6 +1926,8 @@ class LinkaKeyboardService : InputMethodService() {
         panel == Panel.EMOJI -> emojiPanelHeightDp()
         // Notepad editor: header + preview + actions above the keys.
         panel == Panel.NOTEPAD && noteCapture -> panelHeightDp() + 176
+        // Dictionary: search + entry above the keys.
+        panel == Panel.DICTIONARY -> panelHeightDp() + 264
         else -> panelHeightDp()
     }
 
@@ -2264,6 +2283,11 @@ class LinkaKeyboardService : InputMethodService() {
         ToolbarTool("voice", "Voice input", Icon.MIC, null) { startVoice() },
         ToolbarTool("saved", "Saved", Icon.BOOKMARK, Panel.SAVED),
         ToolbarTool("notepad", "Notepad", Icon.NOTE, Panel.NOTEPAD),
+        ToolbarTool("dictionary", "Dictionary", Icon.BOOK, Panel.DICTIONARY) {
+            openDictionary()
+        },
+        ToolbarTool("snippets", "Snippets", Icon.SNIPPET, Panel.SNIPPETS),
+        ToolbarTool("calculator", "Calculator", Icon.CALCULATOR, Panel.CALCULATOR),
         ToolbarTool("translate", "Translate", Icon.GLOBE, Panel.TRANSLATE),
         ToolbarTool("password", "Password", Icon.LOCK, Panel.PASSWORD) { openPasswordPanel() },
                 ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
@@ -2582,7 +2606,7 @@ class LinkaKeyboardService : InputMethodService() {
             suggestionsEnabled = prefs.suggestions,
             captureActive = emojiSearchMode || langPickerSide != null ||
                 gifSearchCapture || emojiSearchCapture || translateCapture ||
-                noteCapture,
+                noteCapture || dictCapture,
             // A selection means the user is editing, not composing:
             // keep every tool visible (Edit/Copy/Cut one tap away).
             hasSelection =
@@ -2676,6 +2700,10 @@ class LinkaKeyboardService : InputMethodService() {
         // tap) saves the draft first — capture must never stay on
         // over the plain keyboard, swallowing typing invisibly.
         if (target != Panel.NOTEPAD && noteCapture) saveNoteDraft()
+        if (target != Panel.DICTIONARY && dictCapture) {
+            dictCapture = false
+            handler.removeCallbacks(dictDebounce)
+        }
         val changed = panel != target
         if (changed && target == Panel.EMOJI && !emojiSearchMode) {
             setSearchQuery(SearchField.EMOJI, "")
@@ -2714,6 +2742,9 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.PASSWORD -> buildPasswordPanel()
                 Panel.DUCK -> buildDuckPanel()
                 Panel.NOTEPAD -> buildNotepadPanel()
+                Panel.DICTIONARY -> buildDictionaryPanel()
+                Panel.SNIPPETS -> buildSnippetsPanel()
+                Panel.CALCULATOR -> buildCalculatorPanel()
             }
         )
     }
@@ -3680,6 +3711,8 @@ class LinkaKeyboardService : InputMethodService() {
                             insertIntoSearch(SearchField.EMOJI, " ", false)
                         langPickerSide != null ->
                             insertIntoSearch(SearchField.LANG, " ", false)
+                        dictCapture ->
+                            insertIntoSearch(SearchField.DICT, " ", false)
                         noteCapture -> appendNoteDraft(" ")
                         else -> appendTranslateInput(" ")
                     }
@@ -3697,6 +3730,11 @@ class LinkaKeyboardService : InputMethodService() {
                 } else handleSpace()
             }
             KeyType.ENTER -> {
+                if (dictCapture) {
+                    handler.removeCallbacks(dictDebounce)
+                    lookupDictionary(dictQuery)
+                    return
+                }
                 if (gifSearchCapture) {
                     submitGifSearch()
                     return
@@ -4170,16 +4208,17 @@ class LinkaKeyboardService : InputMethodService() {
     /** Typing is being captured by a search/translate field. */
     private fun captureActive(): Boolean =
         gifSearchCapture || emojiSearchCapture || translateCapture ||
-            noteCapture || langPickerSide != null
+            noteCapture || dictCapture || langPickerSide != null
 
 
     // ------------------------------------------------ capture cursor
     /** Which of Linka's own search fields is capturing typing. */
-    private enum class SearchField { EMOJI, GIF, LANG }
+    private enum class SearchField { EMOJI, GIF, LANG, DICT }
 
     private fun activeSearchField(): SearchField? = when {
         gifSearchCapture -> SearchField.GIF
         emojiSearchCapture -> SearchField.EMOJI
+        dictCapture -> SearchField.DICT
         langPickerSide != null -> SearchField.LANG
         else -> null
     }
@@ -4188,6 +4227,7 @@ class LinkaKeyboardService : InputMethodService() {
         SearchField.EMOJI -> emojiQuery
         SearchField.GIF -> gifQuery
         SearchField.LANG -> langQuery
+        SearchField.DICT -> dictQuery
     }
 
     private fun searchSelection(f: SearchField): Pair<Int, Int> =
@@ -4195,10 +4235,12 @@ class LinkaKeyboardService : InputMethodService() {
             SearchField.EMOJI -> emojiSelStart
             SearchField.GIF -> gifSelStart
             SearchField.LANG -> langSelStart
+            SearchField.DICT -> dictSelStart
         }, when (f) {
             SearchField.EMOJI -> emojiSelEnd
             SearchField.GIF -> gifSelEnd
             SearchField.LANG -> langSelEnd
+            SearchField.DICT -> dictSelEnd
         })
 
     private fun setSearchEdit(f: SearchField, edit: CaptureCursorLogic.Edit) {
@@ -4215,6 +4257,10 @@ class LinkaKeyboardService : InputMethodService() {
                 langQuery = edit.text
                 langSelStart = edit.selStart; langSelEnd = edit.selEnd
             }
+            SearchField.DICT -> {
+                dictQuery = edit.text
+                dictSelStart = edit.selStart; dictSelEnd = edit.selEnd
+            }
         }
     }
 
@@ -4224,8 +4270,11 @@ class LinkaKeyboardService : InputMethodService() {
 
     /** Adopt the field's live selection (tap / drag handle) as state. */
     private fun syncSearchSelection(f: SearchField) {
-        val field = if (f == SearchField.LANG) langSearchField
-            else emojiSearchField
+        val field = when (f) {
+            SearchField.LANG -> langSearchField
+            SearchField.DICT -> dictField
+            else -> emojiSearchField
+        }
         val start = field?.selectionStart?.takeIf { it >= 0 } ?: return
         val end = field?.selectionEnd?.takeIf { it >= 0 } ?: start
         val (from, to) = CaptureCursorLogic.bounds(searchQuery(f), start, end)
@@ -4471,6 +4520,11 @@ class LinkaKeyboardService : InputMethodService() {
                 handler.removeCallbacks(emojiSearchDebounce)
                 handler.postDelayed(emojiSearchDebounce, 90)
             }
+            dictCapture -> {
+                updateDictField()
+                handler.removeCallbacks(dictDebounce)
+                handler.postDelayed(dictDebounce, 400)
+            }
             langPickerSide != null -> {
                 updateLangSearchField()
                 handler.removeCallbacks(langSearchDebounce)
@@ -4669,6 +4723,8 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> insertIntoSearch(SearchField.GIF, text, false)
                 emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, text, false)
                 langPickerSide != null -> insertIntoSearch(SearchField.LANG, text, false)
+            dictCapture -> insertIntoSearch(SearchField.DICT, text, false)
+                dictCapture -> insertIntoSearch(SearchField.DICT, text, false)
                 noteCapture -> { appendNoteDraft(text); return }
                 else -> {
                     appendTranslateInput(text)
@@ -4717,6 +4773,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> insertIntoSearch(SearchField.GIF, output, true)
                 emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, output, true)
                 langPickerSide != null -> insertIntoSearch(SearchField.LANG, output, true)
+                dictCapture -> insertIntoSearch(SearchField.DICT, output, true)
                 noteCapture -> {
                     appendNoteCaptureChar(output)
                     return
@@ -4891,6 +4948,7 @@ class LinkaKeyboardService : InputMethodService() {
         gifSearchCapture -> searchBeforeCursor(SearchField.GIF, maxLen)
         emojiSearchCapture -> searchBeforeCursor(SearchField.EMOJI, maxLen)
         langPickerSide != null -> searchBeforeCursor(SearchField.LANG, maxLen)
+        dictCapture -> searchBeforeCursor(SearchField.DICT, maxLen)
         noteCapture -> {
             val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
                 ?: noteDraft.length).coerceIn(0, noteDraft.length)
@@ -4912,6 +4970,7 @@ class LinkaKeyboardService : InputMethodService() {
             gifSearchCapture -> deleteSearchCount(SearchField.GIF, count)
             emojiSearchCapture -> deleteSearchCount(SearchField.EMOJI, count)
             langPickerSide != null -> deleteSearchCount(SearchField.LANG, count)
+            dictCapture -> deleteSearchCount(SearchField.DICT, count)
             noteCapture -> {
                 val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
                     ?: noteDraft.length).coerceIn(0, noteDraft.length)
@@ -4961,6 +5020,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> deleteSearchOne(SearchField.GIF)
                 emojiSearchCapture -> deleteSearchOne(SearchField.EMOJI)
                 langPickerSide != null -> deleteSearchOne(SearchField.LANG)
+                dictCapture -> deleteSearchOne(SearchField.DICT)
                 noteCapture -> {
                     val editor = notePreview
                     val start = editor?.selectionStart?.takeIf { it >= 0 } ?: noteDraft.length
@@ -5119,6 +5179,7 @@ class LinkaKeyboardService : InputMethodService() {
                 gifSearchCapture -> deleteSearchWord(SearchField.GIF)
                 emojiSearchCapture -> deleteSearchWord(SearchField.EMOJI)
                 langPickerSide != null -> deleteSearchWord(SearchField.LANG)
+                dictCapture -> deleteSearchWord(SearchField.DICT)
                 noteCapture -> {
                     val editor = notePreview
                     val start = editor?.selectionStart?.takeIf { it >= 0 }
@@ -8401,6 +8462,524 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(body)
         })
+        return container
+    }
+
+    // ------------------------------------------------------------ dictionary
+    /** Open dictionary: auto-lookup selection / word before cursor. */
+    private fun openDictionary() {
+        if (panel == Panel.DICTIONARY) {
+            dictCapture = false
+            handler.removeCallbacks(dictDebounce)
+            showPanel(Panel.KEYBOARD)
+            return
+        }
+        dictCapture = true
+        val ic = currentInputConnection
+        val word = DictionaryLogic.wordAtCursor(
+            ic?.getTextBeforeCursor(80, 0)?.toString() ?: "",
+            ic?.getSelectedText(0)?.toString())
+        if (word.isNotEmpty()) {
+            setSearchQuery(SearchField.DICT, word)
+            showPanel(Panel.DICTIONARY)
+            lookupDictionary(word)
+        } else {
+            showPanel(Panel.DICTIONARY)
+        }
+        updateSuggestionsSoon()
+    }
+
+    private fun updateDictField() {
+        dictField?.apply {
+            if (text.toString() != dictQuery) {
+                setText(dictQuery)
+                val (from, to) = searchSelection(SearchField.DICT)
+                setSelection(from, to)
+            }
+            hint = "Search word…"
+            setHintTextColor(palette.mutedText)
+            setTextColor(palette.keyText)
+            isCursorVisible = dictCapture
+        }
+    }
+
+    private fun lookupDictionary(raw: String) {
+        val word = DictionaryLogic.normalize(raw)
+        if (word.isEmpty()) {
+            dictEntry = null; dictStatus = ""; dictBusy = false
+            dictLookedUp = ""
+            if (panel == Panel.DICTIONARY) showPanel(Panel.DICTIONARY)
+            return
+        }
+        if (word == dictLookedUp && (dictBusy || dictEntry != null)) return
+        dictLookedUp = word
+        dictBusy = true
+        dictStatus = "Looking up \"$word\"…"
+        val generation = ++dictGeneration
+        if (panel == Panel.DICTIONARY) showPanel(Panel.DICTIONARY)
+        Thread {
+            val result = fetchDictionary(word)
+            handler.post {
+                if (generation != dictGeneration) return@post
+                dictBusy = false
+                dictEntry = result
+                dictStatus = if (result == null) {
+                    "No definition found for \"$word\". " +
+                        "Check spelling or connection."
+                } else ""
+                if (panel == Panel.DICTIONARY) showPanel(Panel.DICTIONARY)
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Cache -> Free Dictionary API (EN) -> Wiktionary (EN + MY). */
+    private fun fetchDictionary(
+        word: String
+    ): DictionaryLogic.Entry? {
+        val cacheFile = java.io.File(
+            java.io.File(filesDir, "dict-cache"),
+            word.hashCode().toUInt().toString(16) + ".json")
+        try {
+            if (cacheFile.isFile) {
+                val cached = cacheFile.readText()
+                val entry = DictionaryLogic.parseFreeDictionary(cached, word)
+                    ?: DictionaryLogic.parseWiktionary(cached, word)
+                if (entry != null) return entry
+            }
+        } catch (e: Exception) { /* cache is best-effort */ }
+        val urls = if (DictionaryLogic.isMyanmar(word)) {
+            listOf(DictionaryLogic.wiktionaryUrl(word))
+        } else {
+            listOf(DictionaryLogic.freeDictionaryUrl(word),
+                DictionaryLogic.wiktionaryUrl(word))
+        }
+        for (url in urls) {
+            val json = httpGet(url) ?: continue
+            val entry = DictionaryLogic.parseFreeDictionary(json, word)
+                ?: DictionaryLogic.parseWiktionary(json, word)
+            if (entry != null) {
+                try {
+                    cacheFile.parentFile?.mkdirs()
+                    cacheFile.writeText(json)
+                } catch (e: Exception) { /* best-effort */ }
+                return entry
+            }
+        }
+        return null
+    }
+
+    private fun httpGet(url: String): String? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(url).openConnection()
+                as java.net.HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "Linka keyboard")
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode !in 200..299) null
+            else conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun buildDictionaryPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Dictionary", Icon.BOOK,
+            Icon.SEARCH, "Look up") {
+            handler.removeCallbacks(dictDebounce)
+            lookupDictionary(dictQuery)
+        })
+        // Search field (capture: typing goes here, keys stay up).
+        val fieldRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        val field = EditText(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 15f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = true
+            setText(dictQuery)
+            val (selFrom, selTo) = searchSelection(SearchField.DICT)
+            setSelection(selFrom, selTo)
+            background = rounded(palette.keyBackground, 21, palette.outline)
+            setPadding(dp(14), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+        }
+        attachTapCursor(field) { offset ->
+            setSearchEdit(SearchField.DICT,
+                CaptureCursorLogic.Edit(dictQuery, offset, offset))
+        }
+        dictField = field
+        fieldRow.addView(field)
+        fieldRow.addView(IconView(
+            this, Icon.CLOSE, palette.mutedText, 20f).apply {
+            contentDescription = "Clear search"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+            visibility = if (dictQuery.isEmpty()) View.INVISIBLE
+                else View.VISIBLE
+            attachPressEffect(this)
+            setOnClickListener {
+                feedback()
+                setSearchQuery(SearchField.DICT, "")
+                dictEntry = null; dictStatus = ""; dictLookedUp = ""
+                showPanel(Panel.DICTIONARY)
+            }
+        })
+        container.addView(fieldRow)
+        updateDictField()
+        field.requestFocus()
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
+        val entry = dictEntry
+        if (entry == null) {
+            body.addView(TextView(this).apply {
+                text = dictStatus.ifBlank {
+                    "Type a word, or select a word and open Dictionary. " +
+                        "English definitions + Burmese headwords."
+                }
+                textSize = 14f
+                setTextColor(palette.mutedText)
+                setPadding(0, dp(10), 0, dp(10))
+            })
+        } else {
+            body.addView(TextView(this).apply {
+                text = entry.word + if (entry.phonetic.isNotBlank())
+                    "  ${entry.phonetic}" else ""
+                textSize = 20f
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.keyText)
+            })
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(4), 0, dp(2))
+            }
+            actions.addView(iconActionButton(Icon.INSERT,
+                "Insert word", primary = true) {
+                dictCapture = false
+                handler.removeCallbacks(dictDebounce)
+                insertWithUndo(entry.word)
+                showPanel(Panel.KEYBOARD)
+            })
+            actions.addView(iconActionButton(Icon.COPY, "Copy entry") {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText(
+                        "dictionary", DictionaryLogic.formatEntry(entry)))
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Copied", Toast.LENGTH_SHORT).show()
+            })
+            body.addView(actions)
+            for (meaning in entry.meanings) {
+                body.addView(TextView(this).apply {
+                    text = meaning.partOfSpeech
+                    textSize = 13f
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.ITALIC)
+                    setTextColor(palette.accent)
+                    setPadding(0, dp(8), 0, dp(2))
+                })
+                meaning.definitions.forEachIndexed { i, def ->
+                    body.addView(TextView(this).apply {
+                        text = "${i + 1}. ${def.text}" +
+                            if (def.example.isNotBlank())
+                                "\n\"${def.example}\"" else ""
+                        textSize = 14.5f
+                        setTextColor(palette.keyText)
+                        setPadding(dp(4), dp(2), 0, dp(2))
+                    })
+                }
+                val chips = (meaning.synonyms.map { it to "Synonym" } +
+                    meaning.antonyms.map { it to "Antonym" })
+                if (chips.isNotEmpty()) {
+                    val chipRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                    }
+                    val scroll = HorizontalScrollView(this).apply {
+                        isHorizontalScrollBarEnabled = false
+                        addView(chipRow)
+                    }
+                    for ((word, kind) in chips) {
+                        chipRow.addView(chip(word) {
+                            setSearchQuery(SearchField.DICT, word)
+                            dictLookedUp = ""
+                            showPanel(Panel.DICTIONARY)
+                            lookupDictionary(word)
+                        }.apply {
+                            contentDescription = "$kind: $word. Tap to look up."
+                        })
+                    }
+                    body.addView(scroll)
+                }
+            }
+            body.addView(TextView(this).apply {
+                text = entry.source
+                textSize = 11f
+                setTextColor(palette.mutedText)
+                setPadding(0, dp(10), 0, 0)
+            })
+        }
+        container.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        })
+        container.addView(buildKeyboard())
+        return container
+    }
+
+    // ------------------------------------------------------------ snippets
+    private fun buildSnippetsPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Snippets", Icon.SNIPPET,
+            Icon.PLUS, "Add selected or clipboard text as snippet") {
+            val selected = currentInputConnection
+                ?.getSelectedText(0)?.toString()?.trim().orEmpty()
+            val text = selected.ifBlank {
+                captureClipboard(immediate = true)
+                clipboardStore.all().firstOrNull()?.text.orEmpty()
+            }
+            if (text.isNotBlank()) {
+                snippetStore.upsert(null, "", text)
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Snippet saved", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@LinkaKeyboardService,
+                    "Select or copy text first, or add in Settings",
+                    Toast.LENGTH_SHORT).show()
+            }
+            showPanel(Panel.SNIPPETS)
+        })
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val entries = snippetStore.all()
+        if (entries.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "Named text blocks — tap to insert. Variables " +
+                    "{date} {time} {day} {clipboard} expand on insert. " +
+                    "Add from selected/clipboard text with +, " +
+                    "or add and edit in Settings → Saved & Shortcuts."
+                textSize = 14f
+                setTextColor(palette.mutedText)
+                setPadding(dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP),
+                    dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP))
+            })
+        }
+        for (entry in entries) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(palette.keyBackground,
+                    PanelMetrics.LIST_ROW_RADIUS_DP, palette.outline)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_H_DP),
+                    dp(PanelMetrics.LIST_ROW_MARGIN_V_DP)) }
+                setPadding(dp(PanelMetrics.LIST_ROW_PAD_L_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_R_DP),
+                    dp(PanelMetrics.LIST_ROW_PAD_V_DP))
+            }
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                attachPressEffect(this)
+                setOnClickListener {
+                    feedback()
+                    // Variables expand on insert ({date} etc).
+                    captureClipboard(immediate = true)
+                    insertWithUndo(SnippetLogic.expand(
+                        entry.body, System.currentTimeMillis(),
+                        clipboardStore.all().firstOrNull()?.text ?: ""))
+                    showPanel(Panel.KEYBOARD)
+                }
+            }
+            texts.addView(TextView(this).apply {
+                text = entry.title
+                contentDescription = "Snippet ${entry.title}. Tap to insert."
+                textSize = PanelMetrics.LIST_TEXT_SP
+                typeface = Typeface.create(
+                    "sans-serif-medium", Typeface.NORMAL)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(palette.keyText)
+            })
+            texts.addView(TextView(this).apply {
+                text = entry.body
+                textSize = 13f
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(palette.mutedText)
+            })
+            row.addView(texts)
+            row.addView(iconButton(Icon.EDIT, "Edit snippet",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
+                openSettings("Saved & Shortcuts")
+            })
+            row.addView(iconButton(Icon.CLOSE, "Delete snippet",
+                sizeDp = PanelMetrics.LIST_ROW_BUTTON_DP) {
+                snippetStore.remove(entry.id)
+                showPanel(Panel.SNIPPETS)
+            })
+            list.addView(row)
+        }
+        container.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(list)
+        })
+        return container
+    }
+
+    // ------------------------------------------------------------ calculator
+    private fun buildCalculatorPanel(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(panelHeader("Calculator", Icon.CALCULATOR,
+            Icon.INSERT, "Insert result") {
+            val result = CalculatorLogic.preview(calcExpr)
+            if (result.isNotEmpty()) {
+                insertWithUndo(result)
+                showPanel(Panel.KEYBOARD)
+            }
+        })
+        val preview = CalculatorLogic.preview(calcExpr)
+        container.addView(TextView(this).apply {
+            text = calcExpr.ifBlank { "0" }
+            contentDescription = "Expression: ${calcExpr.ifBlank { "0" }}"
+            textSize = 26f
+            gravity = Gravity.END
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.START
+            setTextColor(palette.keyText)
+            setPadding(dp(14), dp(4), dp(14), 0)
+        })
+        container.addView(TextView(this).apply {
+            text = if (preview.isNotEmpty() &&
+                CalculatorLogic.normalizeDigits(calcExpr)
+                    .replace(" ", "") != preview.replace(",", "")) {
+                "= $preview"
+            } else ""
+            contentDescription = "Result: $preview"
+            textSize = 17f
+            gravity = Gravity.END
+            setTextColor(palette.accent)
+            setPadding(dp(14), 0, dp(14), dp(4))
+        })
+        if (calcHistory.isNotEmpty()) {
+            val historyRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            container.addView(HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(historyRow)
+            })
+            for (item in calcHistory) {
+                historyRow.addView(chip(item) {
+                    calcExpr = item.substringAfterLast("= ").trim()
+                        .replace(",", "")
+                    showPanel(Panel.CALCULATOR)
+                })
+            }
+        }
+        val rows = listOf(
+            listOf("C", "(", ")", "⌫", "÷"),
+            listOf("7", "8", "9", "×", "√"),
+            listOf("4", "5", "6", "-", "x²"),
+            listOf("1", "2", "3", "+", "%"),
+            listOf("+/-", "0", ".", "π", "=")
+        )
+        for (rowKeys in rows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+            }
+            for (key in rowKeys) {
+                val isEquals = key == "="
+                val isOperator = key in listOf(
+                    "C", "(", ")", "⌫", "÷", "×", "√", "-", "x²",
+                    "+", "%", "+/-", "π")
+                row.addView(TextView(this).apply {
+                    text = key
+                    contentDescription = when (key) {
+                        "⌫" -> "Delete"
+                        "÷" -> "Divide"
+                        "×" -> "Multiply"
+                        "√" -> "Square root"
+                        "x²" -> "Square"
+                        "+/-" -> "Plus minus"
+                        "=" -> "Equals"
+                        else -> key
+                    }
+                    textSize = 19f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(when {
+                        isEquals -> palette.onAccent
+                        isOperator -> palette.accent
+                        else -> palette.keyText
+                    })
+                    background = rounded(when {
+                        isEquals -> palette.accent
+                        isOperator -> palette.accentContainer
+                        else -> palette.keyBackground
+                    }, 14, palette.outline)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+                    ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                    attachPressEffect(this)
+                    setOnClickListener {
+                        feedback()
+                        if (key == "=") {
+                            val result =
+                                CalculatorLogic.preview(calcExpr)
+                            if (result.isNotEmpty()) {
+                                val entry = "$calcExpr = $result"
+                                calcHistory = (listOf(entry) +
+                                    calcHistory.filter { it != entry })
+                                    .take(10)
+                                calcExpr = result.replace(",", "")
+                            }
+                        } else {
+                            calcExpr = CalculatorLogic.appendKey(
+                                calcExpr, key)
+                        }
+                        showPanel(Panel.CALCULATOR)
+                    }
+                })
+            }
+            container.addView(row)
+        }
         return container
     }
 
