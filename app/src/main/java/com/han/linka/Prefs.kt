@@ -209,6 +209,14 @@ class Prefs(context: Context) {
             v.filter { it in TOOLBAR_TOOL_IDS }.distinct()
                 .take(MAX_TOOLBAR_TOOLS))
 
+    /** Recently used toolbar tools, most recent first (v2.43). */
+    var recentTools: List<String>
+        get() = stringList("recent_tools")
+            .filter { it in TOOLBAR_TOOL_IDS }.distinct()
+        set(v) = putStringList("recent_tools",
+            v.filter { it in TOOLBAR_TOOL_IDS }.distinct()
+                .take(RecentToolsLogic.MAX_RECENT))
+
     /** Toolbar tools as round chips (Samsung-style) instead of plain icons. */
     /** Floating keyboard (default off = v1.97 docked). Frame in dp; -1 = default. */
     var floatingMode: Boolean

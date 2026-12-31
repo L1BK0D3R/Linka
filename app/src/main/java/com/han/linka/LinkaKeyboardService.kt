@@ -1750,6 +1750,7 @@ class LinkaKeyboardService : InputMethodService() {
         toolbarView = toolbar
         view.addView(toolbar, 0)
         if (prefs.floatingMode) view.addView(buildFloatingHandle(), 0)
+        else view.addView(buildDockedResizeHandle(), 0)
         if (inlineSuggestions.isNotEmpty() &&
             Build.VERSION.SDK_INT >= 30) {
             // Full rebuild detached the old row/chips; ensureAutofillRow
@@ -2100,6 +2101,58 @@ class LinkaKeyboardService : InputMethodService() {
     /** Fixed strip height for BOTH states (tools / suggestions) so
      *  the toolbar never changes size when typing starts or ends,
      *  whatever the icon size or pinned-tool count (8 included). */
+    /**
+     * Inline docked drag-resize (WM stage 5): thin grip above the
+     * toolbar; drag up/down to change keyboard height percent
+     * (85..115, same pref as Customize). Release rebuilds once.
+     */
+    private fun buildDockedResizeHandle(): View {
+        var startY = 0f
+        var startPercent = prefs.keyboardHeightPercent
+        var pending = startPercent
+        return View(this).apply {
+            contentDescription = "Drag to resize keyboard"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(palette.outline)
+                cornerRadius = dp(2).toFloat()
+            }
+            // Inset the visible grip via padding-like margins.
+            (layoutParams as LinearLayout.LayoutParams).setMargins(
+                dp(120), dp(3), dp(120), dp(3))
+            setOnTouchListener { v, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        startY = event.rawY
+                        startPercent = prefs.keyboardHeightPercent
+                        pending = startPercent
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dyDp = (event.rawY - startY) /
+                            resources.displayMetrics.density
+                        pending = RecentToolsLogic.heightPercentAfterDrag(
+                            startPercent, dyDp)
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (pending != prefs.keyboardHeightPercent) {
+                            prefs.keyboardHeightPercent = pending
+                            feedback()
+                            refresh()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+    }
+
     private fun toolbarStripHeightDp(): Int =
         // Keep the toolbar comfortable to tap at the default icon size.
         // Icon + vertical breathing room + margins fit without clipping.
@@ -2185,7 +2238,8 @@ class LinkaKeyboardService : InputMethodService() {
             .sortedBy { mainRowIds.indexOf(it.id) }) {
             val button = toolbarButton(tool.icon, tool.label, tool.panel,
                 tool.isActive(panel), tool.action,
-                solidActive = tool.id == PcToggleLogic.TOOL_ID)
+                solidActive = tool.id == PcToggleLogic.TOOL_ID,
+                toolId = tool.id)
             button.tag = tool.id
             toolViews.add(button)
             row.addView(button)
@@ -2423,6 +2477,7 @@ class LinkaKeyboardService : InputMethodService() {
         fun toolItem(tool: ToolbarTool, pinned: Boolean) = OverflowItem(
             tool.icon, tool.label, tool.isActive(panel),
             toolId = tool.id, pinned = pinned, action = {
+                recordRecentTool(tool.id)
                 when {
                     tool.action != null -> {
                         if (tool.id != PcToggleLogic.TOOL_ID)
@@ -2439,7 +2494,8 @@ class LinkaKeyboardService : InputMethodService() {
         val catalog = toolbarCatalog()
         val pinnedItems = mainRowIds.mapNotNull { id ->
             catalog.firstOrNull { it.id == id }?.let { toolItem(it, true) } }
-        val moreItems = catalog.filter { it.id in overflowIds }
+        val moreItems = RecentToolsLogic.order(overflowIds, prefs.recentTools)
+            .mapNotNull { id -> catalog.firstOrNull { it.id == id } }
             .map { toolItem(it, false) }
         val extraItems = mutableListOf<OverflowItem>()
         extraItems.add(OverflowItem(Icon.INCOGNITO, "Incognito", incognito()) {
@@ -2623,10 +2679,14 @@ class LinkaKeyboardService : InputMethodService() {
         refresh()
     }
 
+    private fun recordRecentTool(id: String) {
+        prefs.recentTools = RecentToolsLogic.record(prefs.recentTools, id)
+    }
+
     private fun toolbarButton(
         icon: Icon, desc: String, target: Panel?, active: Boolean,
         onClick: (() -> Unit)? = null, solidActive: Boolean = false,
-        refreshAfterClick: Boolean = true
+        refreshAfterClick: Boolean = true, toolId: String? = null
     ): View {
         // solidActive (PC on/off, v1.93): ON is a solid accent chip
         // so the switch state reads at a glance; OFF is plain.
@@ -2640,9 +2700,14 @@ class LinkaKeyboardService : InputMethodService() {
             prefs.toolbarIconSizeDp.toFloat()
         ).apply {
             contentDescription = desc
-            // Icon-only toolbar actions expose their names on long press.
+            // Hold a tool = its Settings page (WM stage 5); tools
+            // without a page fall back to the name toast.
             setOnLongClickListener {
-                Toast.makeText(this@LinkaKeyboardService, desc, Toast.LENGTH_SHORT).show()
+                feedback()
+                val page = toolId?.let { ToolRegistry.byId(it)?.settingsPage }
+                if (page != null) openSettings(page)
+                else Toast.makeText(this@LinkaKeyboardService, desc,
+                    Toast.LENGTH_SHORT).show()
                 true
             }
             background = when {
@@ -2660,7 +2725,7 @@ class LinkaKeyboardService : InputMethodService() {
             attachPressEffect(this)
             setOnClickListener {
                 feedback()
-
+                if (toolId != null) recordRecentTool(toolId)
                 if (onClick != null) onClick()
                 else if (target == Panel.TRANSLATE) openTranslateComposer()
                 else if (target != null) togglePanel(target)

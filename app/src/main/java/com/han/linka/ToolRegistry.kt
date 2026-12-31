@@ -30,7 +30,7 @@ object ToolRegistry {
     val all: List<Meta> = listOf(
         Meta("clipboard", "Clipboard", Group.TYPING, "CLIPBOARD"),
         Meta("edit", "Text editing", Group.TYPING, "EDIT"),
-        Meta("ai", "AI", Group.TOOLS, "AI", settingsPage = "AI"),
+        Meta("ai", "AI", Group.TOOLS, "AI", settingsPage = "AI (Gemini)"),
         Meta("voice", "Voice input", Group.TYPING, null,
             settingsPage = "Voice"),
         Meta("saved", "Saved", Group.TOOLS, "SAVED",
