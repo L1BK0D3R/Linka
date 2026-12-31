@@ -102,10 +102,7 @@ fun main() {
     check("shared gist urls stable raw",
         CurrencyLogic.SHARED_RAW_URL ==
             "https://gist.githubusercontent.com/L1BK0D3R/" +
-            CurrencyLogic.SHARED_GIST_ID + "/raw/rates.json" &&
-            CurrencyLogic.SHARED_GIST_URL ==
-            "https://gist.github.com/L1BK0D3R/" +
-            CurrencyLogic.SHARED_GIST_ID)
+            CurrencyLogic.SHARED_GIST_ID + "/raw/rates.json")
 
     // Precedence: manual > shared > API, inverse too
     val apiRates = mapOf("USD" to 1.0, "QAR" to 3.64, "MMK" to 2098.32)
@@ -215,18 +212,18 @@ fun main() {
     check("settings page", settings.contains("Currency converter") &&
         settings.contains("Add manual rate") &&
         settings.contains("Clear manual rates"))
-    check("settings shared section",
+    check("settings shared section, no gist link button",
         settings.contains("Shared rates") &&
-            settings.contains("Open shared gist") &&
-            settings.contains("SHARED_GIST_URL") &&
+            !settings.contains("Open shared gist") &&
+            !settings.contains("SHARED_GIST_URL") &&
             settings.contains("currencySharedAt"))
     val backup = File(
         "app/src/main/java/com/han/linka/BackupLogic.kt").readText()
     check("backup allowlist", backup.contains("currency_overrides") &&
         !backup.contains("currency_rates_cache") &&
         !backup.contains("currency_shared_cache"))
-    check("version 2.27", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.27\""))
+    check("version 2.28", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.28\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("CurrencyTest ALL PASS")

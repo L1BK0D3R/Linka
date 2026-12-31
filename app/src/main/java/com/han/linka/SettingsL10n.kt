@@ -345,8 +345,6 @@ object SettingsL10n {
         "Shared rates" to "Shared rate တွေ",
         "Shared rates from GitHub Gist download when you type an amount. They win over API rates; your manual rate still wins over shared. No account needed to read them." to
             "Shared rate တွေက GitHub Gist ကနေ ပမာဏ ရိုက်တဲ့အခါ download လုပ်မယ်။ API rate ထက် အရင် အသုံးခံမယ်၊ ကိုယ်ထည့်ထားတဲ့ manual rate ကတော့ shared ထက်လည်း အရင် အသုံးခံမယ်။ ဖတ်ဖို့ account မလိုဘူး။",
-        "Open shared gist" to "Shared gist ဖွင့်ရန်",
-        "No app to open the gist" to "Gist ဖွင့်ဖို့ app မရှိဘူး",
         "Manual rate removed" to "Manual rate ဖျက်ပြီးပြီ",
         "From currency" to "From currency ရွေးရန်",
         "To currency" to "To currency ရွေးရန်",

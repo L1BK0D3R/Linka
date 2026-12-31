@@ -2258,8 +2258,7 @@ class SettingsActivity : Activity() {
                         .format(java.util.Date(prefs.currencySharedAt))
                     "Shared rates from GitHub Gist, updated $date. " +
                         "They win over API rates; your manual rate " +
-                        "still wins over shared. Edit the gist and " +
-                        "the chip picks it up within an hour."
+                        "still wins over shared."
                 } else {
                     "Shared rates from GitHub Gist download when " +
                         "you type an amount. They win over API " +
@@ -2274,18 +2273,6 @@ class SettingsActivity : Activity() {
                 setPadding(dp(20), dp(2), dp(20), dp(2))
             })
         }
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(12))
-            addView(secondaryButton("Open shared gist") {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW,
-                        Uri.parse(CurrencyLogic.SHARED_GIST_URL)))
-                } catch (e: Exception) {
-                    toast("No app to open the gist")
-                }
-            }.apply { layoutParams = matchWrap() })
-        })
         addView(dividerView())
 
         val updatedText = if (prefs.currencyRatesAt > 0) {

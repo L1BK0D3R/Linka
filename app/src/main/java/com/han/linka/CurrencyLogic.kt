@@ -16,8 +16,6 @@ object CurrencyLogic {
      *  edits rates.json on GitHub. The raw URL has no revision, so
      *  it always serves the latest edit. */
     const val SHARED_GIST_ID = "c22cad6523bdfd9b54d047c8f0f2c651"
-    const val SHARED_GIST_URL =
-        "https://gist.github.com/L1BK0D3R/$SHARED_GIST_ID"
     const val SHARED_RAW_URL =
         "https://gist.githubusercontent.com/L1BK0D3R/" +
             "$SHARED_GIST_ID/raw/rates.json"
