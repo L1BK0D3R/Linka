@@ -83,6 +83,20 @@ object PcToggleLogic {
         catalogIds: List<String>, mainRowIds: List<String>
     ): List<String> = catalogIds.filter { it !in mainRowIds }
 
+    /**
+     * Next language in the globe-key / Space-flick cycle:
+     * English -> မြန်မာ -> Computer (PC) -> English … PC is skipped
+     * when the layout is disabled in Settings. Unknown values fall
+     * back to English. The switch never closes an open tool panel
+     * (v2.37) — the panel rebuilds with the new keys under it.
+     */
+    fun nextLanguage(current: String, pcLayoutEnabled: Boolean): String =
+        when (current) {
+            "en" -> "my"
+            "my" -> if (pcLayoutEnabled) "pc" else "en"
+            else -> "en"
+        }
+
     /** Button description naming the current state + tap result. */
     fun buttonDescription(pcOn: Boolean): String =
         if (pcOn) "PC layout on — tap for normal keyboard"

@@ -159,18 +159,18 @@ fun main() {
     val catalogTools = service.split("ToolbarTool(").size - 1
     check("catalog has 13 tools (was 12 + pc)", catalogTools == 14)
 
-    // 10. The PC toggle clears capture/split modes that could cover
-    //     or reverse the change,
-    //     records a diagnostic, toasts, and click targets are
-    //     explicit (overflow icon child cannot eat the tile tap).
+    // 10. The PC toggle keeps the open panel + capture modes
+    //     (v2.37) but clears the forced-English restore that could
+    //     reverse it, records a diagnostic, toasts, and click
+    //     targets are explicit (overflow icon child cannot eat
+    //     the tile tap).
     check("event label en->pc",
         PcToggleLogic.eventLabel("en", "pc") == "en -> pc")
     check("event label pc->my",
         PcToggleLogic.eventLabel("pc", "my") == "pc -> my")
     for (needle in listOf(
-        "emojiSearchMode = false; emojiSearchCapture = false",
-        "gifSearchCapture = false; translateCapture = false",
-        "langPickerSide = null", "splitPrevLanguage = null",
+        "splitPrevLanguage = null",
+        "searchKeysCollapsed = false",
         "prefs.lastPcEvent = PcToggleLogic.eventLabel(from, next)",
         "\"PC layout on\"", "\"PC layout off\"",
         "isClickable = false; isFocusable = false")) {

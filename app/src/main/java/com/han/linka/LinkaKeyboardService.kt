@@ -1758,20 +1758,17 @@ class LinkaKeyboardService : InputMethodService() {
         prefs.language = language
         symbolsLayer = false; numpadLayer = false; moreSymbolsLayer = false
         shift = Shift.OFF; capsLock = false; ctrlState = 0; altState = 0
-        // Clear every capture/split mode (v1.92,  PC button did
-        // nothing): emoji-search / language-picker force English and
-        // remember a language to restore, so toggling PC from inside
-        // one left the search UI up over the board and the restore
-        // could later undo the toggle. The PC board is the whole
-        // keyboard; no capture mode survives switching to/from it.
-        emojiSearchMode = false; emojiSearchCapture = false; dictCapture = false
-        gifSearchMode = false; gifSearchCapture = false; translateCapture = false
-        searchKeysCollapsed = false
-        if (noteCapture) saveNoteDraft()
-        langPickerSide = null; setSearchQuery(SearchField.LANG, "")
+        // The open tool panel stays open (v2.37, same rule as the
+        // globe/flick language switch): refresh() rebuilds it with
+        // the PC/normal keys under it, capture modes (emoji/GIF
+        // search, dictionary, notepad editor, translate, language
+        // picker) and their queries/drafts survive. Two guards from
+        // the v1.92 "PC button did nothing" fix remain: the explicit
+        // toggle wins over the forced-English search restore, and
+        // collapsed search keys expand so the new board is visible.
         splitPrevLanguage = null
-        selecting = false
-        panel = Panel.KEYBOARD
+        searchKeysCollapsed = false
+        if (panel != Panel.EDIT) selecting = false
 
         // Diagnostic (Settings -> Appearance) + visible feedback, so
         // a tap that registers can never look like a dead button.
@@ -2388,7 +2385,11 @@ class LinkaKeyboardService : InputMethodService() {
             items.add(OverflowItem(tool.icon, tool.label, tool.isActive(panel)) {
                 when {
                     tool.action != null -> {
-                        showPanel(Panel.KEYBOARD)
+                        // PC toggle keeps the open panel (v2.37);
+                        // other actions open their own panel or
+                        // need the plain keyboard first.
+                        if (tool.id != PcToggleLogic.TOOL_ID)
+                            showPanel(Panel.KEYBOARD)
                         tool.action.invoke()
                     }
                     tool.panel == Panel.TRANSLATE -> {
@@ -4103,23 +4104,26 @@ class LinkaKeyboardService : InputMethodService() {
         PcToggleLogic.rememberReturn(language)?.let {
             prefs.pcReturnLanguage = it
         }
-        language = when (language) {
-            "en" -> "my"
-            "my" -> if (prefs.pcLayoutEnabled) "pc" else "en"
-            else -> "en"
-        }
+        language = PcToggleLogic.nextLanguage(
+            language, prefs.pcLayoutEnabled)
         prefs.language = language
         symbolsLayer = false
         numpadLayer = false
         moreSymbolsLayer = false
         shift = Shift.OFF
         capsLock = false; ctrlState = 0; altState = 0
-        // In split search/picker modes stay in the panel; the rebuilt
-        // keyboard just changes language under the results/list.
-        if (!emojiSearchMode && langPickerSide == null &&
-            panel != Panel.TRANSLATE) {
-            panel = Panel.KEYBOARD
-        }
+        // An explicit switch wins over the forced-English restore
+        // remembered for emoji/GIF/language search: exiting search
+        // must not undo the language the user just picked (v2.37).
+        splitPrevLanguage = null
+        // Every tool panel stays open on a language switch (v2.37,
+        // Han: panel အကုန်): refresh() rebuilds the current panel,
+        // so panels with keys under them (dictionary, notepad
+        // editor, emoji/GIF search, translate, language picker)
+        // just change language under the panel, and panels without
+        // keys keep showing until closed onto the new language.
+        // Panel/capture state (queries, drafts, cursors) lives in
+        // fields, so the rebuild preserves it.
         refresh()
     }
 
