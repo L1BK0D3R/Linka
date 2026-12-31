@@ -278,8 +278,6 @@ class LinkaKeyboardService : InputMethodService() {
     private var dictLookedUp = ""
     private var dictGeneration = 0
     private val dictDebounce = Runnable { lookupDictionary(dictQuery) }
-    private var calcExpr = ""
-    private var calcHistory: List<String> = emptyList()
     private var translateInput = ""
     private var translateCursorPosition: Int? = null
     private var translateMyanmarEPreviewAt: Int? = null
@@ -9139,130 +9137,34 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------------------ calculator
-    private fun buildCalculatorPanel(): View {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        container.addView(panelHeader("Calculator", Icon.CALCULATOR,
-            Icon.INSERT, "Insert result") {
-            val result = CalculatorLogic.preview(calcExpr)
-            if (result.isNotEmpty()) {
-                insertWithUndo(result)
-                showPanel(Panel.KEYBOARD)
-            }
-        })
-        val preview = CalculatorLogic.preview(calcExpr)
-        container.addView(TextView(this).apply {
-            text = calcExpr.ifBlank { "0" }
-            contentDescription = "Expression: ${calcExpr.ifBlank { "0" }}"
-            textSize = 26f
-            gravity = Gravity.END
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.START
-            setTextColor(palette.keyText)
-            setPadding(dp(14), dp(4), dp(14), 0)
-        })
-        container.addView(TextView(this).apply {
-            text = if (preview.isNotEmpty() &&
-                CalculatorLogic.normalizeDigits(calcExpr)
-                    .replace(" ", "") != preview.replace(",", "")) {
-                "= $preview"
-            } else ""
-            contentDescription = "Result: $preview"
-            textSize = 17f
-            gravity = Gravity.END
-            setTextColor(palette.accent)
-            setPadding(dp(14), 0, dp(14), dp(4))
-        })
-        if (calcHistory.isNotEmpty()) {
-            val historyRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            container.addView(HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(historyRow)
-            })
-            for (item in calcHistory) {
-                historyRow.addView(chip(item) {
-                    calcExpr = item.substringAfterLast("= ").trim()
-                        .replace(",", "")
-                    showPanel(Panel.CALCULATOR)
-                })
-            }
-        }
-        val rows = listOf(
-            listOf("C", "(", ")", "⌫", "÷"),
-            listOf("7", "8", "9", "×", "√"),
-            listOf("4", "5", "6", "-", "x²"),
-            listOf("1", "2", "3", "+", "%"),
-            listOf("+/-", "0", ".", "π", "=")
-        )
-        for (rowKeys in rows) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                setPadding(dp(4), dp(2), dp(4), dp(2))
-            }
-            for (key in rowKeys) {
-                val isEquals = key == "="
-                val isOperator = key in listOf(
-                    "C", "(", ")", "⌫", "÷", "×", "√", "-", "x²",
-                    "+", "%", "+/-", "π")
-                row.addView(TextView(this).apply {
-                    text = key
-                    contentDescription = when (key) {
-                        "⌫" -> "Delete"
-                        "÷" -> "Divide"
-                        "×" -> "Multiply"
-                        "√" -> "Square root"
-                        "x²" -> "Square"
-                        "+/-" -> "Plus minus"
-                        "=" -> "Equals"
-                        else -> key
-                    }
-                    textSize = 19f
-                    gravity = Gravity.CENTER
-                    typeface = Typeface.create(
-                        "sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(when {
-                        isEquals -> palette.onAccent
-                        isOperator -> palette.accent
-                        else -> palette.keyText
-                    })
-                    background = rounded(when {
-                        isEquals -> palette.accent
-                        isOperator -> palette.accentContainer
-                        else -> palette.keyBackground
-                    }, 14, palette.outline)
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
-                    ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
-                    attachPressEffect(this)
-                    setOnClickListener {
-                        feedback()
-                        if (key == "=") {
-                            val result =
-                                CalculatorLogic.preview(calcExpr)
-                            if (result.isNotEmpty()) {
-                                val entry = "$calcExpr = $result"
-                                calcHistory = (listOf(entry) +
-                                    calcHistory.filter { it != entry })
-                                    .take(10)
-                                calcExpr = result.replace(",", "")
-                            }
-                        } else {
-                            calcExpr = CalculatorLogic.appendKey(
-                                calcExpr, key)
-                        }
-                        showPanel(Panel.CALCULATOR)
-                    }
-                })
-            }
-            container.addView(row)
-        }
-        return container
-    }
+    private val calcState = com.han.linka.panels.CalculatorPanel.State()
+
+    private fun buildCalculatorPanel(): View =
+        com.han.linka.panels.CalculatorPanel.build(
+            object : com.han.linka.panels.CalculatorPanel.Host {
+                override val context: android.content.Context
+                    get() = this@LinkaKeyboardService
+                override val palette: Palette
+                    get() = this@LinkaKeyboardService.palette
+                override fun dp(value: Int) =
+                    this@LinkaKeyboardService.dp(value)
+                override fun rounded(color: Int, radiusDp: Int, stroke: Int?) =
+                    this@LinkaKeyboardService.rounded(color, radiusDp, stroke)
+                override fun chip(label: String, onClick: () -> Unit) =
+                    this@LinkaKeyboardService.chip(label, onClick)
+                override fun panelHeader(title: String, icon: Icon?,
+                    actionIcon: Icon?, actionDesc: String,
+                    onAction: () -> Unit) =
+                    this@LinkaKeyboardService.panelHeader(
+                        title, icon, actionIcon, actionDesc, null, onAction)
+                override fun attachPressEffect(view: View) =
+                    this@LinkaKeyboardService.attachPressEffect(view)
+                override fun feedback() =
+                    this@LinkaKeyboardService.feedback()
+                override fun insert(text: String) = insertWithUndo(text)
+                override fun close() = showPanel(Panel.KEYBOARD)
+                override fun rebuild() = showPanel(Panel.CALCULATOR)
+            }, calcState)
 
     // -------------------------------------------------------------- translate
     /**
