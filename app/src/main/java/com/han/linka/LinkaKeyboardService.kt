@@ -336,6 +336,11 @@ class LinkaKeyboardService : InputMethodService() {
     private val clipThumbCache = HashMap<String, android.graphics.Bitmap?>()
     private var undoInsert: String? = null
     private var selecting = false
+    // Last host selection range seen (v2.38 selection actions bar):
+    // onUpdateSelection only refreshes the strip when the range
+    // actually changes, not on every cursor move while typing.
+    private var lastSelStart = -1
+    private var lastSelEnd = -1
     private var duckAddress = ""
     private var duckStatus = ""
     private var duckBusy = false
@@ -1398,7 +1403,31 @@ class LinkaKeyboardService : InputMethodService() {
         fieldEmail = false
         voiceActive = false
         voicePartial = ""
+        lastSelStart = -1; lastSelEnd = -1
         super.onFinishInputView(finishingInput)
+    }
+
+    /**
+     * Selection actions (v2.38): the host reports every selection
+     * change here — selecting text raises the action bar in the
+     * suggestion strip, clearing it brings suggestions back. Only a
+     * changed range refreshes, so plain cursor moves while typing
+     * cost nothing extra.
+     */
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int,
+        newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd,
+            newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (newSelStart == lastSelStart && newSelEnd == lastSelEnd) return
+        val hadSelection = lastSelStart >= 0 && lastSelStart != lastSelEnd
+        lastSelStart = newSelStart; lastSelEnd = newSelEnd
+        val hasSelection = newSelStart >= 0 && newSelStart != newSelEnd
+        // Refresh when a selection appears, moves, or clears. A
+        // caret-only move (typing) already refreshes via commit.
+        if (hasSelection || hadSelection) updateSuggestionsSoon()
     }
 
     // ------------------------------------------------- inline autofill
@@ -5402,6 +5431,26 @@ class LinkaKeyboardService : InputMethodService() {
             inflateInlineChips()
             return
         }
+        // Selection actions (v2.38): text selected in the host app
+        // turns the strip into an action bar (Copy/Cut/Paste/
+        // Translate/AI/Dictionary + context actions). Keyboard
+        // panel only — tool panels keep their own strip; password/
+        // login/incognito fields never raise it, so selected
+        // secrets are never read, shared or sent to AI/Translate.
+        if (panel == Panel.KEYBOARD && !fieldLogin && !incognito()) {
+            val selected = currentInputConnection
+                ?.getSelectedText(0)?.toString()
+            val actions = SelectionActionsLogic.actionsFor(
+                selected, hasClipboardText())
+            if (actions.isNotEmpty()) {
+                for (action in actions) {
+                    bar.addView(selectionActionChip(
+                        action,
+                        SelectionActionsLogic.cleaned(selected)))
+                }
+                return
+            }
+        }
         if (fieldEmail) {
             // Learn only a complete address typed into an email field.
             // Password/no-learning fields are excluded by incognito().
@@ -5933,6 +5982,138 @@ class LinkaKeyboardService : InputMethodService() {
             .apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
+    }
+
+    /** Clipboard holds something Paste could insert. */
+    private fun hasClipboardText(): Boolean = try {
+        val cm = getSystemService(ClipboardManager::class.java)
+        cm?.hasPrimaryClip() == true &&
+            (cm.primaryClip?.itemCount ?: 0) > 0
+    } catch (e: Exception) {
+        false
+    }
+
+    /** One selection-action chip: icon + label, like WM's bar. */
+    private fun selectionActionChip(
+        action: SelectionActionsLogic.Action, selected: String
+    ): View {
+        val label = SelectionActionsLogic.label(action)
+        val icon = when (action) {
+            SelectionActionsLogic.Action.SELECT_ALL -> Icon.SELECT_ALL
+            SelectionActionsLogic.Action.CALL -> Icon.SPEAKER
+            SelectionActionsLogic.Action.MESSAGE -> Icon.MAIL
+            SelectionActionsLogic.Action.EMAIL -> Icon.MAIL
+            SelectionActionsLogic.Action.OPEN -> Icon.GLOBE
+            SelectionActionsLogic.Action.COPY -> Icon.COPY
+            SelectionActionsLogic.Action.CUT -> Icon.CUT
+            SelectionActionsLogic.Action.PASTE -> Icon.PASTE
+            SelectionActionsLogic.Action.DELETE -> Icon.BACKSPACE
+            SelectionActionsLogic.Action.SHARE -> Icon.INSERT
+            SelectionActionsLogic.Action.TRANSLATE -> Icon.TRANSLATE
+            SelectionActionsLogic.Action.AI -> Icon.SPARKLE
+            SelectionActionsLogic.Action.DICTIONARY -> Icon.BOOK
+            SelectionActionsLogic.Action.SAVE_NOTE -> Icon.NOTE
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            contentDescription = label
+            background = rounded(palette.specialKeyBackground, 18)
+            setPadding(dp(10), 0, dp(12), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(toolbarStripHeightDp() - 10)
+            ).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
+        }
+        row.addView(IconView(this, icon, palette.keyText, 18f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+        })
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 13.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.keyText)
+            isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(5) }
+        })
+        row.isClickable = true
+        attachPressEffect(row)
+        row.setOnClickListener {
+            feedback()
+            runSelectionAction(action, selected)
+        }
+        return row
+    }
+
+    /** Runs one selection action against the live host selection. */
+    private fun runSelectionAction(
+        action: SelectionActionsLogic.Action, selected: String
+    ) {
+        val ic = currentInputConnection
+        fun contextMenu(id: Int) {
+            ic?.performContextMenuAction(id)
+        }
+        fun openIntent(intent: Intent, fail: String) {
+            try {
+                startActivity(intent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) {
+                Toast.makeText(this, fail, Toast.LENGTH_SHORT).show()
+            }
+        }
+        when (action) {
+            SelectionActionsLogic.Action.SELECT_ALL ->
+                contextMenu(android.R.id.selectAll)
+            SelectionActionsLogic.Action.COPY ->
+                contextMenu(android.R.id.copy)
+            SelectionActionsLogic.Action.CUT -> {
+                contextMenu(android.R.id.cut); selecting = false
+            }
+            SelectionActionsLogic.Action.PASTE -> {
+                contextMenu(android.R.id.paste); selecting = false
+            }
+            SelectionActionsLogic.Action.DELETE -> {
+                // Empty commit replaces the selection.
+                ic?.commitText("", 1); selecting = false
+            }
+            SelectionActionsLogic.Action.CALL -> openIntent(
+                Intent(Intent.ACTION_DIAL, Uri.parse(
+                    "tel:" + SelectionActionsLogic.phoneDigits(selected))),
+                "No dialer found")
+            SelectionActionsLogic.Action.MESSAGE -> openIntent(
+                Intent(Intent.ACTION_SENDTO, Uri.parse(
+                    "smsto:" + SelectionActionsLogic.phoneDigits(selected))),
+                "No messaging app found")
+            SelectionActionsLogic.Action.EMAIL -> openIntent(
+                Intent(Intent.ACTION_SENDTO,
+                    Uri.parse("mailto:$selected")),
+                "No email app found")
+            SelectionActionsLogic.Action.OPEN -> openIntent(
+                Intent(Intent.ACTION_VIEW, Uri.parse(
+                    SelectionActionsLogic.openUrl(selected))),
+                "No browser found")
+            SelectionActionsLogic.Action.SHARE -> openIntent(
+                Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, selected)
+                }, "Share"),
+                "Nothing to share with")
+            // Translate composer / AI panel / Dictionary all read
+            // the live selection themselves on open.
+            SelectionActionsLogic.Action.TRANSLATE ->
+                openTranslateComposer()
+            SelectionActionsLogic.Action.AI -> showPanel(Panel.AI)
+            SelectionActionsLogic.Action.DICTIONARY -> openDictionary()
+            SelectionActionsLogic.Action.SAVE_NOTE -> {
+                noteStore.upsert(null, selected)
+                Toast.makeText(this, "Saved to Notepad",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        updateSuggestionsSoon()
     }
 
     /** Icon-only panel action button (Insert / Copy / Play …). */

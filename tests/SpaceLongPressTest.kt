@@ -42,9 +42,9 @@ fun main() {
         !settings.contains("long-press space") &&
             !l10n.contains("long-press space") &&
             settings.contains("Globe key cycles "))
-    check("version 2.37",
+    check("version 2.38",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.37\""))
+            .contains("versionName = \"2.38\""))
 
     println("SpaceLongPressTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
