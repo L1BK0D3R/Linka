@@ -82,8 +82,8 @@ object SettingsL10n {
             "Rate တွေက open.er-api.com ကနေ ရတာ၊ {1} မှာ update လုပ်ထားတယ်။ Offline ဆိုရင် နောက်ဆုံး rate ကို သုံးပြီး chip မှာ \"old rate\" လို့ ပြမယ်။",
         Regex("""Your own rate for a pair always wins over shared and API rates — for example if you exchange QAR to MMK at a different rate\. ?(.*)""") to
             "ကိုယ်ထည့်ထားတဲ့ rate က shared နဲ့ API rate ထက် အရင် အသုံးခံမယ် — ဥပမာ QAR ကနေ MMK လဲတဲ့ rate မတူရင်ပေါ့။ {1}",
-        Regex("""Shared rates from Google Sheet, updated (.+)\. They win over API rates; your manual rate still wins over shared\. Edit the sheet and the chip picks it up within an hour\.""") to
-            "Shared rate တွေက Google Sheet ကနေ ရတာ၊ {1} မှာ update လုပ်ထားတယ်။ API rate ထက် အရင် အသုံးခံမယ်၊ ကိုယ်ထည့်ထားတဲ့ manual rate ကတော့ shared ထက်လည်း အရင် အသုံးခံမယ်။ Sheet ကို ပြင်ရင် တစ်နာရီအတွင်း chip မှာ ပြောင်းမယ်။",
+        Regex("""Shared rates from GitHub Gist, updated (.+)\. They win over API rates; your manual rate still wins over shared\. Edit the gist and the chip picks it up within an hour\.""") to
+            "Shared rate တွေက GitHub Gist ကနေ ရတာ၊ {1} မှာ update လုပ်ထားတယ်။ API rate ထက် အရင် အသုံးခံမယ်၊ ကိုယ်ထည့်ထားတဲ့ manual rate ကတော့ shared ထက်လည်း အရင် အသုံးခံမယ်။ Gist ကို ပြင်ရင် တစ်နာရီအတွင်း chip မှာ ပြောင်းမယ်။",
         Regex("""Downloading and verifying (.+) \((\d+)%\)""") to
             "{1} download လုပ်ပြီး စစ်နေတယ် ({2}%)",
         Regex("""Last PC button tap: (.+)""") to
@@ -343,10 +343,10 @@ object SettingsL10n {
         "Manual rates cleared — shared/API rates apply" to
             "Manual rate တွေ ရှင်းပြီးပြီ — shared/API rate သုံးမယ်",
         "Shared rates" to "Shared rate တွေ",
-        "Shared rates from Google Sheet download when you type an amount. They win over API rates; your manual rate still wins over shared. The sheet must be shared as Anyone with the link can view." to
-            "Shared rate တွေက Google Sheet ကနေ ပမာဏ ရိုက်တဲ့အခါ download လုပ်မယ်။ API rate ထက် အရင် အသုံးခံမယ်၊ ကိုယ်ထည့်ထားတဲ့ manual rate ကတော့ shared ထက်လည်း အရင် အသုံးခံမယ်။ Sheet ကို Anyone with the link can view လို့ share ထားရမယ်။",
-        "Open shared sheet" to "Shared sheet ဖွင့်ရန်",
-        "No app to open the sheet" to "Sheet ဖွင့်ဖို့ app မရှိဘူး",
+        "Shared rates from GitHub Gist download when you type an amount. They win over API rates; your manual rate still wins over shared. No account needed to read them." to
+            "Shared rate တွေက GitHub Gist ကနေ ပမာဏ ရိုက်တဲ့အခါ download လုပ်မယ်။ API rate ထက် အရင် အသုံးခံမယ်၊ ကိုယ်ထည့်ထားတဲ့ manual rate ကတော့ shared ထက်လည်း အရင် အသုံးခံမယ်။ ဖတ်ဖို့ account မလိုဘူး။",
+        "Open shared gist" to "Shared gist ဖွင့်ရန်",
+        "No app to open the gist" to "Gist ဖွင့်ဖို့ app မရှိဘူး",
         "Manual rate removed" to "Manual rate ဖျက်ပြီးပြီ",
         "From currency" to "From currency ရွေးရန်",
         "To currency" to "To currency ရွေးရန်",

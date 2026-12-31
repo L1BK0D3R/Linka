@@ -4,24 +4,23 @@ import java.util.Locale
 
 /**
  * Currency converter (v2.23): typing "100 USD" offers a suggestion
- * chip with the converted amount. Rate precedence (v2.26): a manual
- * per-pair rate set in Settings wins, then Han's shared Google Sheet
- * (From/To/Rate rows, edited by hand so MMK pairs can follow the
- * street rate), then open.er-api.com (no key, daily). All cached.
+ * chip with the converted amount. Rate precedence (v2.27): a manual
+ * per-pair rate set in Settings wins, then Han's shared GitHub Gist
+ * (rates.json, edited by hand so MMK pairs can follow the street
+ * rate), then open.er-api.com (no key, daily). All cached.
  * Pure logic — network and storage live in the service / Prefs.
  */
 object CurrencyLogic {
 
-    /** Shared rates sheet (v2.26). CSV fetch only works once the
-     *  sheet is shared "Anyone with the link can view"; until then
-     *  the fetch fails and the chip falls back to manual/API. */
-    const val SHARED_SHEET_ID =
-        "11JILkP7zxGWxi-uEF0Q8RI4qCkaWYGEz28aPUJCm8QA"
-    const val SHARED_SHEET_URL =
-        "https://docs.google.com/spreadsheets/d/$SHARED_SHEET_ID/edit"
-    const val SHARED_CSV_URL =
-        "https://docs.google.com/spreadsheets/d/$SHARED_SHEET_ID" +
-            "/gviz/tq?tqx=out:csv"
+    /** Shared rates Gist (v2.27). Public, no sign-in to read; Han
+     *  edits rates.json on GitHub. The raw URL has no revision, so
+     *  it always serves the latest edit. */
+    const val SHARED_GIST_ID = "c22cad6523bdfd9b54d047c8f0f2c651"
+    const val SHARED_GIST_URL =
+        "https://gist.github.com/L1BK0D3R/$SHARED_GIST_ID"
+    const val SHARED_RAW_URL =
+        "https://gist.githubusercontent.com/L1BK0D3R/" +
+            "$SHARED_GIST_ID/raw/rates.json"
 
     /** Picker list: Han's common currencies first. */
     val COMMON = listOf(
@@ -178,10 +177,10 @@ object CurrencyLogic {
 
     /**
      * Convert [amount] from→to. [rates] are USD-based (1 USD = rate).
-     * [overrides] (manual, Settings) and [shared] (Google Sheet) map
+     * [overrides] (manual, Settings) and [shared] (GitHub Gist) map
      * "FROM>TO" to a per-pair rate (1 FROM = rate TO). Precedence:
      * manual > shared > API, each including via its inverse — so a
-     * sheet row QAR>MMK also prices MMK→QAR, and beats the API even
+     * gist entry QAR-MMK also prices MMK→QAR, and beats the API even
      * when the API could cross-rate the pair. Null when no source
      * knows the pair.
      */
@@ -297,55 +296,28 @@ object CurrencyLogic {
         return out
     }
 
-    // ---- Shared Google Sheet CSV (v2.26) ----
-
-    /** One CSV line -> fields, honouring "quoted, fields" and "". */
-    private fun csvFields(line: String): List<String> {
-        val out = mutableListOf<String>()
-        val cur = StringBuilder()
-        var quoted = false
-        var i = 0
-        while (i < line.length) {
-            val c = line[i]
-            when {
-                quoted && c == '"' && i + 1 < line.length &&
-                    line[i + 1] == '"' -> { cur.append('"'); i++ }
-                c == '"' -> quoted = !quoted
-                c == ',' && !quoted -> {
-                    out.add(cur.toString()); cur.clear()
-                }
-                else -> cur.append(c)
-            }
-            i++
-        }
-        out.add(cur.toString())
-        return out
-    }
+    // ---- Shared GitHub Gist rates.json (v2.27) ----
 
     /**
-     * Parse the shared sheet CSV: header From,To,Rate then rows like
-     * QAR,MMK,600 (gviz quotes every field). Returns "FROM>TO" ->
-     * rate, or null when no valid row exists — a private sheet
-     * redirects to a Google sign-in HTML page, and that (or an
-     * emptied sheet) must never wipe the cached rates. Junk rows
+     * Parse the shared gist rates.json: a flat object mapping
+     * "FROM-TO" to a rate, e.g. {"QAR-MMK": 600, "USD-QAR": 3.64}
+     * ("FROM>TO" and lowercase also accepted). Returns "FROM>TO" ->
+     * rate, or null when no valid entry exists — an error page or an
+     * emptied file must never wipe the cached rates. Junk entries
      * (bad codes, same pair, rate <= 0 / not a number) are skipped;
-     * a later row for the same pair wins. Rates may carry thousands
-     * commas ("4,200" quoted, or unquoted 4,200 splitting fields).
+     * a later entry for the same pair wins.
      */
-    fun parseSharedCsv(csv: String): Map<String, Double>? {
+    fun parseSharedJson(json: String): Map<String, Double>? {
         val out = mutableMapOf<String, Double>()
-        for (rawLine in csv.removePrefix("\uFEFF").lines()) {
-            val line = rawLine.trim()
-            if (line.isEmpty()) continue
-            val fields = csvFields(line)
-            if (fields.size < 3) continue
-            val from = fields[0].trim().uppercase(Locale.US)
-            val to = fields[1].trim().uppercase(Locale.US)
+        val entry = Regex(
+            """"([A-Za-z]{3})[-/>]([A-Za-z]{3})"\s*:\s*""" +
+                """([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)""")
+        for (m in entry.findAll(json)) {
+            val from = m.groupValues[1].uppercase(Locale.US)
+            val to = m.groupValues[2].uppercase(Locale.US)
             if (from !in ALL_CODES || to !in ALL_CODES) continue
             if (from == to) continue
-            val rateText = fields.drop(2).joinToString(",")
-                .replace(",", "").trim()
-            val rate = rateText.toDoubleOrNull() ?: continue
+            val rate = m.groupValues[3].toDoubleOrNull() ?: continue
             if (rate <= 0 || rate.isNaN() || rate.isInfinite()) continue
             out["$from>$to"] = rate
         }
@@ -366,7 +338,7 @@ object CurrencyLogic {
     fun needsFetch(fetchedAtMs: Long, nowMs: Long): Boolean =
         fetchedAtMs <= 0 || nowMs - fetchedAtMs > 12L * 60 * 60 * 1000
 
-    /** Shared sheet is hand-edited, so refresh it hourly (when the
+    /** Shared gist is hand-edited, so refresh it hourly (when the
      *  chip appears) instead of on the API's 12h cycle. */
     fun needsSharedFetch(fetchedAtMs: Long, nowMs: Long): Boolean =
         fetchedAtMs <= 0 || nowMs - fetchedAtMs > 60L * 60 * 1000

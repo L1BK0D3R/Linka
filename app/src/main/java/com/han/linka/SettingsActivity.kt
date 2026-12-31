@@ -2167,8 +2167,8 @@ class SettingsActivity : Activity() {
 
     /**
      * Currency converter (v2.23): typing "100 USD" shows a chip with
-     * the converted amount. Precedence (v2.26): manual per-pair rate
-     * set here > shared Google Sheet > open.er-api.com (no key,
+     * the converted amount. Precedence (v2.27): manual per-pair rate
+     * set here > shared GitHub Gist > open.er-api.com (no key,
      * daily), all cached for offline. Long-pressing the chip
      * changes the default.
      */
@@ -2246,7 +2246,7 @@ class SettingsActivity : Activity() {
         val shared =
             CurrencyLogic.decodeShared(prefs.currencySharedCache)
 
-        // Shared rates (v2.26): Han's Google Sheet, hand-edited.
+        // Shared rates (v2.27): Han's GitHub Gist, hand-edited.
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(4))
@@ -2256,16 +2256,15 @@ class SettingsActivity : Activity() {
                     val date = java.text.SimpleDateFormat(
                         "d MMM, HH:mm", java.util.Locale.US)
                         .format(java.util.Date(prefs.currencySharedAt))
-                    "Shared rates from Google Sheet, updated $date. " +
+                    "Shared rates from GitHub Gist, updated $date. " +
                         "They win over API rates; your manual rate " +
-                        "still wins over shared. Edit the sheet and " +
+                        "still wins over shared. Edit the gist and " +
                         "the chip picks it up within an hour."
                 } else {
-                    "Shared rates from Google Sheet download when " +
+                    "Shared rates from GitHub Gist download when " +
                         "you type an amount. They win over API " +
                         "rates; your manual rate still wins over " +
-                        "shared. The sheet must be shared as " +
-                        "Anyone with the link can view."
+                        "shared. No account needed to read them."
                 }))
         })
         for ((pair, rate) in shared.entries.sortedBy { it.key }) {
@@ -2278,12 +2277,12 @@ class SettingsActivity : Activity() {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(12))
-            addView(secondaryButton("Open shared sheet") {
+            addView(secondaryButton("Open shared gist") {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW,
-                        Uri.parse(CurrencyLogic.SHARED_SHEET_URL)))
+                        Uri.parse(CurrencyLogic.SHARED_GIST_URL)))
                 } catch (e: Exception) {
-                    toast("No app to open the sheet")
+                    toast("No app to open the gist")
                 }
             }.apply { layoutParams = matchWrap() })
         })

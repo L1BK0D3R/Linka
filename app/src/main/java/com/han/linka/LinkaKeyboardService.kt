@@ -5621,15 +5621,14 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    // ---- Currency converter (v2.23, shared sheet v2.26) ----
+    // ---- Currency converter (v2.23, shared gist v2.27) ----
     @Volatile private var currencyFetchInFlight = false
     @Volatile private var currencyFetchFailedAt = 0L
     @Volatile private var currencySharedFailedAt = 0L
 
-    /** GET [url] as text, or null on any failure. A private shared
-     *  sheet redirects to a Google sign-in page (HTML, HTTP 200) —
-     *  callers parse strictly, so that counts as failure and the
-     *  cache keeps serving. */
+    /** GET [url] as text, or null on any failure. Callers parse
+     *  strictly, so an error page counts as failure and the cache
+     *  keeps serving. */
     private fun fetchText(url: String, accept: String): String? = try {
         val conn = (java.net.URL(url).openConnection()
             as java.net.HttpURLConnection).apply {
@@ -5649,8 +5648,8 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Refresh cached rates in the background when due: shared
-     *  sheet hourly (hand-edited), API every 12h. Each fails on its
-     *  own 10-minute backoff — a still-private sheet must not block
+     *  gist hourly (hand-edited), API every 12h. Each fails on its
+     *  own 10-minute backoff — a gist failure must not block
      *  API rates, and vice versa. The chip renders from cache
      *  meanwhile; a fresh fetch re-renders it. Called when the
      *  currency chip appears. */
@@ -5669,8 +5668,8 @@ class LinkaKeyboardService : InputMethodService() {
             var changed = false
             if (wantShared) {
                 val parsed = fetchText(
-                    CurrencyLogic.SHARED_CSV_URL, "text/csv")
-                    ?.let { CurrencyLogic.parseSharedCsv(it) }
+                    CurrencyLogic.SHARED_RAW_URL, "application/json")
+                    ?.let { CurrencyLogic.parseSharedJson(it) }
                 if (parsed != null) {
                     prefs.currencySharedCache =
                         CurrencyLogic.encodeShared(parsed)
