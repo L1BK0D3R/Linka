@@ -1800,17 +1800,7 @@ class SettingsActivity : Activity() {
         })
         addView(dividerView())
         // Toolbar tools: clear separation between pinned and available tools.
-        val toolLabels = linkedMapOf(
-            "clipboard" to "Clipboard", "edit" to "Text editing",
-            "ai" to "AI assistant", "voice" to "Voice input",
-            "saved" to "Saved", "notepad" to "Notepad",
-            "dictionary" to "Dictionary", "snippets" to "Snippets",
-            "calculator" to "Calculator", "translate" to "Translate",
-            "password" to "Password",
-            "sticker" to "Sticker", "emoji" to "Emoji",
-            "duck" to "Duck email",
-            PcToggleLogic.TOOL_ID to "PC layout",
-            "settings" to "Settings")
+        val toolLabels = ToolRegistry.all.associate { it.id to it.label }
         val chosen = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
         val available = Prefs.TOOLBAR_TOOL_IDS.filter { it !in chosen }
