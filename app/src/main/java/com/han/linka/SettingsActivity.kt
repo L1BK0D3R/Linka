@@ -1176,8 +1176,13 @@ class SettingsActivity : Activity() {
             val release = updateRelease
             val apk = downloadedApk
             when {
-                updateDownloading -> addView(downloadProgressButton()
-                    .apply { layoutParams = matchWrap(top = 10) })
+                updateDownloading -> {
+                    addView(downloadProgressButton()
+                        .apply { layoutParams = matchWrap(top = 10) })
+                    addView(secondaryButton("Pause download") {
+                        Updater.pauseDownload()
+                    }.apply { layoutParams = matchWrap(top = 8) })
+                }
                 updateBusy -> addView(primaryButton("Working…") {}
                     .apply { layoutParams = matchWrap(top = 10); isEnabled = false })
                 apk != null && apk.isFile -> {
@@ -1374,6 +1379,18 @@ class SettingsActivity : Activity() {
         area.removeAllViews()
         if (downloading) {
             area.addView(dialogProgressButton())
+            area.addView(Button(this).apply {
+                text = "Pause download"
+                textSize = 15f
+                isAllCaps = false
+                setTextColor(onSecondaryContainer)
+                background = ripple(rounded(secondaryContainer, 999), 999)
+                minHeight = dp(50)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(50)
+                ).apply { setMargins(0, dp(10), 0, 0) }
+                setOnClickListener { Updater.pauseDownload() }
+            })
             translateTree(area)
             return
         }
@@ -1540,8 +1557,10 @@ class SettingsActivity : Activity() {
         if (updateBusy) return
         updateBusy = true
         updateDownloading = true
-        downloadPct = 0
-        updateStatus = "Downloading ${release.displayVersion}… 0%"
+        downloadPct = Updater.partialPercent(this, release)
+        updateStatus = if (downloadPct > 0)
+            "Resuming ${release.displayVersion}… $downloadPct%"
+        else "Downloading ${release.displayVersion}… 0%"
         buildUi()
         Thread {
             try {
@@ -1565,6 +1584,19 @@ class SettingsActivity : Activity() {
                     } else {
                         toast("Allow installs from this app, then tap Install")
                         Updater.requestInstallPermission(this)
+                    }
+                }
+            } catch (e: Updater.DownloadPausedException) {
+                runOnUiThread {
+                    updateBusy = false
+                    updateDownloading = false
+                    updateStatus = "Paused at $downloadPct%. " +
+                        "Tap Download to resume."
+                    buildUi()
+                    if (updateDialog != null) {
+                        dialogStatusView?.text = updateStatus?.let { tr(it) }
+                        dialogStatusView?.visibility = View.VISIBLE
+                        renderDialogActions(release, downloading = false)
                     }
                 }
             } catch (e: Exception) {

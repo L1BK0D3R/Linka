@@ -15,9 +15,13 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * In-app update from public GitHub Releases (L1BK0D3R/Linka) —
@@ -145,9 +149,89 @@ object Updater {
         return 0
     }
 
+    /** Thrown when the user pauses; partial data is kept for resume. */
+    class DownloadPausedException : UpdateException("Download paused")
+
+    @Volatile
+    private var pauseRequested = false
+
+    /** Ask the running download to stop and keep its progress. */
+    fun pauseDownload() {
+        pauseRequested = true
+    }
+
+    private fun partialDir(context: Context): File =
+        File(context.cacheDir, "update-partial").apply { mkdirs() }
+
+    private fun partialFile(context: Context): File =
+        File(partialDir(context), "Linka.apk.part")
+
+    private fun partialMeta(context: Context): File =
+        File(partialDir(context), "download.meta")
+
+    /**
+     * Percent already downloaded for [release] from a previous
+     * paused/failed attempt, or 0. Lets the UI start at the resume
+     * point instead of 0%.
+     */
+    fun partialPercent(context: Context, release: Release): Int {
+        if (release.assetSize <= 0) return 0
+        val state = loadState(context) ?: return 0
+        if (!state.matches(release.tag, release.assetUrl,
+                release.assetSize)) return 0
+        if (partialFile(context).length() != release.assetSize) return 0
+        return state.percent()
+    }
+
+    private fun loadState(context: Context): UpdateDownloadLogic.State? =
+        try {
+            UpdateDownloadLogic.State.decode(
+                partialMeta(context).takeIf { it.isFile }
+                    ?.readText())
+        } catch (e: Exception) {
+            null
+        }
+
+    private val metaLock = Any()
+
+    /** Persist resume state (tmp file + rename, never half-written). */
+    private fun saveState(
+        context: Context, state: UpdateDownloadLogic.State
+    ) {
+        synchronized(metaLock) {
+            try {
+                val meta = partialMeta(context)
+                val tmp = File(meta.parentFile, "download.meta.tmp")
+                tmp.writeText(state.encode())
+                if (!tmp.renameTo(meta)) {
+                    meta.writeText(state.encode())
+                    tmp.delete()
+                }
+            } catch (e: Exception) {
+                // Resume is best-effort; the download itself goes on.
+            }
+        }
+    }
+
+    private fun clearPartial(context: Context) {
+        partialFile(context).delete()
+        partialMeta(context).delete()
+        File(partialDir(context), "download.meta.tmp").delete()
+    }
+
     /**
      * Blocking download + verification. Returns the verified APK file in
      * cacheDir/updates. Throws UpdateException on any mismatch.
+     *
+     * Multi-thread + resume (v2.31): the APK is fetched in parallel
+     * Range chunks (GitHub release assets answer 206 Partial Content)
+     * into a preallocated partial file; per-chunk progress is saved
+     * as it goes, so pause / network failure / app restart resumes
+     * instead of restarting. If the server ignores Range (answers
+     * 200 to a Range request) it falls back to the old single
+     * stream. Verification (size, package, newer versionCode,
+     * signing certificate) is unchanged and always runs on the
+     * finished file before it can be installed.
      */
     fun download(
         context: Context, release: Release,
@@ -162,63 +246,318 @@ object Updater {
                 "Update asset is unexpectedly large " +
                     "(${release.assetSize / (1024 * 1024)} MB) — refusing")
         }
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // Keep only the newest download.
-        dir.listFiles()?.forEach { it.delete() }
+        pauseRequested = false
         val safeName = File(release.assetName).name
             .takeIf { it.endsWith(".apk", ignoreCase = true) }
             ?: "Linka.apk"
-        val out = File(dir, safeName)
-        val conn = open(release.assetUrl, "application/octet-stream")
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw UpdateException(
-                    "Download failed: GitHub returned HTTP $code. Please try again.")
+
+        // Probe with a 1-byte Range request: learns the true total
+        // and whether Range is honoured at all. If the server
+        // answers 200 it ignored Range — that very response body is
+        // the whole file, so stream it single-threaded instead of
+        // wasting it.
+        val probe = open(release.assetUrl, "application/octet-stream")
+        probe.setRequestProperty("Range",
+            UpdateDownloadLogic.rangeHeader(0, 0))
+        val probeCode = try {
+            probe.responseCode
+        } catch (e: Exception) {
+            probe.disconnect()
+            throw UpdateException(
+                "Download failed. Check your connection, then retry " +
+                    "— progress is kept and will resume.")
+        }
+        var total = release.assetSize
+        when (probeCode) {
+            206 -> {
+                val range = UpdateDownloadLogic.parseContentRange(
+                    probe.getHeaderField("Content-Range"))
+                probe.disconnect()
+                if (range != null && range.third > 0) {
+                    if (total > 0 && range.third != total) {
+                        throw UpdateException(
+                            "Update size changed on the server — " +
+                                "try again")
+                    }
+                    total = range.third
+                }
+                if (total <= 0 || total > MAX_APK_BYTES) {
+                    throw UpdateException(
+                        "Update asset has an unexpected size — refusing")
+                }
+                downloadParallel(context, release, total, onProgress)
             }
-            val total = if (release.assetSize > 0) release.assetSize
-                else conn.contentLengthLong
-            val cap = if (total > 0) total else MAX_APK_BYTES
-            var done = 0L
-            conn.inputStream.use { input ->
-                out.outputStream().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    var lastPct = -1
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        done += n
-                        if (done > cap) {
-                            throw UpdateException(
-                                "Download exceeded the expected size — " +
-                                    "aborted")
-                        }
-                        output.write(buf, 0, n)
-                        if (total > 0) {
-                            val pct = (done * 100 / total).toInt()
-                                .coerceIn(0, 100)
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                onProgress(pct)
-                            }
+            in 200..299 -> {
+                // Range ignored: single-stream fallback.
+                try {
+                    downloadSingle(context, probe, total, onProgress)
+                } finally {
+                    probe.disconnect()
+                }
+                total = partialFile(context).length()
+            }
+            else -> {
+                probe.disconnect()
+                throw UpdateException(
+                    "Download failed: GitHub returned HTTP " +
+                        "$probeCode. Please try again.")
+            }
+        }
+
+        // Finished: move the partial into the installer dir. Only
+        // now replace any older download — a partial file is never
+        // visible to the installer provider.
+        val part = partialFile(context)
+        if (part.length() != total || total <= 0) {
+            throw UpdateException(
+                "Download incomplete (${part.length()} of $total " +
+                    "bytes) — try again, it will resume")
+        }
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val out = File(dir, safeName)
+        if (!part.renameTo(out)) {
+            part.copyTo(out, overwrite = true)
+            part.delete()
+        }
+        partialMeta(context).delete()
+        onProgress(100)
+        verify(context, out)
+        return out
+    }
+
+    /**
+     * Parallel Range download into the partial file, resuming from
+     * saved per-chunk progress when it still matches this release.
+     * On pause/failure the partial + meta stay on disk for resume.
+     */
+    private fun downloadParallel(
+        context: Context, release: Release, total: Long,
+        onProgress: (Int) -> Unit
+    ) {
+        val part = partialFile(context)
+        var state = loadState(context)
+        if (state == null ||
+            !state.matches(release.tag, release.assetUrl, total) ||
+            part.length() != total) {
+            // Fresh start: preallocate so workers can write chunks
+            // at their offsets in any order.
+            clearPartial(context)
+            RandomAccessFile(part, "rw").use { it.setLength(total) }
+            state = UpdateDownloadLogic.State.fresh(
+                release.tag, release.assetUrl, total)
+            saveState(context, state)
+        }
+        val chunks = state.chunks
+        onProgress(state.percent())
+        if (state.isComplete()) return
+
+        val nextChunk = AtomicInteger(0)
+        val failure = AtomicReference<Exception?>(null)
+        val progressLock = Any()
+        var lastPct = state.percent()
+
+        fun reportProgress() {
+            synchronized(progressLock) {
+                val pct = state.percent()
+                if (pct != lastPct) {
+                    lastPct = pct
+                    onProgress(pct)
+                }
+            }
+        }
+
+        val pool = Executors.newFixedThreadPool(
+            UpdateDownloadLogic.THREADS)
+        try {
+            val workers = (0 until UpdateDownloadLogic.THREADS).map {
+                pool.submit {
+                    while (failure.get() == null && !pauseRequested) {
+                        val index = nextChunk.getAndIncrement()
+                        if (index >= chunks.size) break
+                        val chunk = chunks[index]
+                        if (state.done[index] >= chunk.length) continue
+                        try {
+                            downloadChunk(context, release, state,
+                                chunk, ::reportProgress)
+                        } catch (e: Exception) {
+                            failure.compareAndSet(null, e)
+                            break
                         }
                     }
                 }
             }
-            if (total > 0 && done != total) {
-                throw UpdateException(
-                    "Download incomplete ($done of $total bytes) — " +
-                        "try again")
-            }
-        } catch (e: Exception) {
-            // Never leave a partial APK behind for the installer.
-            out.delete()
-            throw e
+            workers.forEach { it.get() }
         } finally {
-            conn.disconnect()
+            pool.shutdownNow()
         }
-        verify(context, out)
-        return out
+        // Always persist where we got to — pause, failure or done.
+        saveState(context, state)
+        if (pauseRequested && !state.isComplete()) {
+            throw DownloadPausedException()
+        }
+        failure.get()?.let { e ->
+            if (e is DownloadPausedException) throw e
+            throw UpdateException(
+                "Download interrupted at ${state.percent()}%. " +
+                    "Retry — it will resume where it stopped.")
+        }
+        if (!state.isComplete()) {
+            throw UpdateException(
+                "Download incomplete at ${state.percent()}%. " +
+                    "Retry — it will resume where it stopped.")
+        }
+    }
+
+    /** One chunk, with retries; writes at its file offset. */
+    private fun downloadChunk(
+        context: Context, release: Release,
+        state: UpdateDownloadLogic.State,
+        chunk: UpdateDownloadLogic.Chunk,
+        reportProgress: () -> Unit
+    ) {
+        var attempt = 0
+        while (true) {
+            if (pauseRequested) throw DownloadPausedException()
+            attempt++
+            try {
+                val from = chunk.start + state.done[chunk.index]
+                if (from > chunk.end) return
+                val conn = open(release.assetUrl,
+                    "application/octet-stream")
+                conn.setRequestProperty("Range",
+                    UpdateDownloadLogic.rangeHeader(from, chunk.end))
+                try {
+                    val code = conn.responseCode
+                    if (code == 416) {
+                        // Range not satisfiable: only OK if the
+                        // chunk is already fully on disk.
+                        if (state.done[chunk.index] >= chunk.length) {
+                            return
+                        }
+                        throw UpdateException(
+                            "Server rejected the download range")
+                    }
+                    if (code != 206) {
+                        throw UpdateException(
+                            "Download failed: GitHub returned " +
+                                "HTTP $code")
+                    }
+                    val range = UpdateDownloadLogic
+                        .parseContentRange(
+                            conn.getHeaderField("Content-Range"))
+                    if (range == null || range.first != from ||
+                        (range.third > 0 &&
+                            range.third != state.total)) {
+                        throw UpdateException(
+                            "Server sent the wrong part of the file")
+                    }
+                    RandomAccessFile(partialFile(context), "rw")
+                        .use { raf ->
+                            raf.seek(from)
+                            conn.inputStream.use { input ->
+                                val buf = ByteArray(64 * 1024)
+                                var sinceSave = 0L
+                                while (true) {
+                                    if (pauseRequested) {
+                                        throw DownloadPausedException()
+                                    }
+                                    val remaining = chunk.end + 1 -
+                                        (chunk.start +
+                                            state.done[chunk.index])
+                                    if (remaining <= 0) break
+                                    val n = input.read(buf, 0,
+                                        minOf(buf.size.toLong(),
+                                            remaining).toInt())
+                                    if (n < 0) break
+                                    raf.write(buf, 0, n)
+                                    synchronized(state) {
+                                        state.done[chunk.index] += n
+                                    }
+                                    sinceSave += n
+                                    if (sinceSave >= 512 * 1024) {
+                                        sinceSave = 0
+                                        saveState(context, state)
+                                    }
+                                    reportProgress()
+                                }
+                            }
+                        }
+                } finally {
+                    conn.disconnect()
+                }
+                if (state.done[chunk.index] >= chunk.length) {
+                    saveState(context, state)
+                    reportProgress()
+                    return
+                }
+                // Short read: treat as a failed attempt and retry
+                // the rest of the chunk from where it stopped.
+                throw UpdateException("Connection dropped mid-download")
+            } catch (e: DownloadPausedException) {
+                saveState(context, state)
+                throw e
+            } catch (e: Exception) {
+                saveState(context, state)
+                if (attempt >= 3) throw e
+                Thread.sleep(1000L * attempt)
+            }
+        }
+    }
+
+    /**
+     * Single-stream fallback for servers that ignore Range. No
+     * resume is possible then, but pause still stops cleanly and
+     * size caps are enforced exactly as before.
+     */
+    private fun downloadSingle(
+        context: Context, conn: HttpURLConnection,
+        expectedTotal: Long, onProgress: (Int) -> Unit
+    ) {
+        val total = if (expectedTotal > 0) expectedTotal
+            else conn.contentLengthLong
+        if (total > MAX_APK_BYTES) {
+            throw UpdateException(
+                "Update asset is unexpectedly large — refusing")
+        }
+        val cap = if (total > 0) total else MAX_APK_BYTES
+        val part = partialFile(context)
+        clearPartial(context)
+        var done = 0L
+        var lastPct = -1
+        conn.inputStream.use { input ->
+            part.outputStream().use { output ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    if (pauseRequested) {
+                        throw DownloadPausedException()
+                    }
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    done += n
+                    if (done > cap) {
+                        clearPartial(context)
+                        throw UpdateException(
+                            "Download exceeded the expected size — " +
+                                "aborted")
+                    }
+                    output.write(buf, 0, n)
+                    if (total > 0) {
+                        val pct = (done * 100 / total).toInt()
+                            .coerceIn(0, 100)
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            onProgress(pct)
+                        }
+                    }
+                }
+            }
+        }
+        if (total > 0 && done != total) {
+            throw UpdateException(
+                "Download incomplete ($done of $total bytes) — " +
+                    "try again")
+        }
     }
 
     private fun verify(context: Context, apk: File) {

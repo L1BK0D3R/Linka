@@ -62,6 +62,10 @@ object SettingsL10n {
         Regex("""Downloading… (\d+)%""") to "Download လုပ်နေတယ်… {1}%",
         Regex("""Downloading (.+)… (\d+)%""") to
             "{1} download လုပ်နေတယ်… {2}%",
+        Regex("""Resuming (.+)… (\d+)%""") to
+            "{1} ဆက်ပြီး download လုပ်နေတယ်… {2}%",
+        Regex("""Paused at (\d+)%\. Tap Download to resume\.""") to
+            "{1}% မှာ ရပ်ထားတယ်။ ဆက်လုပ်ဖို့ Download ကို နှိပ်ပါ။",
         Regex("""Downloaded and verified (.+)\. Tap Install update\.""") to
             "{1} download ပြီးပြီး စစ်ပြီးပြီ။ Install update ကို နှိပ်ပါ။",
         Regex("""(\d+) custom • (\d+) learned( • (\d+) match)?""") to
@@ -399,6 +403,7 @@ object SettingsL10n {
             "စမ်းတာ မရဘူး။ Microphone ခွင့်ပြုချက်နဲ့ model setup စစ်ပါ။",
         "Grant microphone permission" to "Microphone ခွင့်ပြုရန်",
         "Downloading…" to "Download လုပ်နေတယ်…",
+        "Pause download" to "Download ရပ်ထားမယ်",
         "Download / re-download voice model (18 MB)" to
             "Voice model download / ပြန် download လုပ်ရန် (18 MB)",
         "Voice model ready — tap mic on Myanmar layout" to
