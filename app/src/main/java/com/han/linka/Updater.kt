@@ -53,7 +53,7 @@ object Updater {
                     else tag.removePrefix("v")
     }
 
-    class UpdateException(message: String) : Exception(message)
+    open class UpdateException(message: String) : Exception(message)
 
     fun installedDisplay(context: Context): String {
         val (name, code) = installedVersion(context)
