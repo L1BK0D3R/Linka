@@ -119,9 +119,6 @@ private class VoiceWaveView(context: Context) : View(context) {
 
 class LinkaKeyboardService : InputMethodService() {
 
-    private enum class Shift { OFF, ONCE, CAPS }
-    private enum class Panel { KEYBOARD, TOOLS, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE, STICKER, PASSWORD, DUCK, NOTEPAD, DICTIONARY, SNIPPETS, CALCULATOR }
-
     private lateinit var prefs: Prefs
     private lateinit var clipboardStore: ClipboardStore
     private var clipboardUndoEntries: List<ClipEntry>? = null
@@ -203,20 +200,34 @@ class LinkaKeyboardService : InputMethodService() {
     private var lastSuggestionSignature: String = ""
     private var contentFrame: FrameLayout? = null
 
-    @Volatile private var panel = Panel.KEYBOARD
+    // Single UI state (v2.42); old names delegate onto it.
+    @Volatile private var uiState = KeyboardUiState()
+    private var panel: Panel
+        get() = uiState.panel
+        set(v) { uiState = uiState.copy(panel = v) }
     // Field identity for state preserved across a back-hide (v2.14).
     private var preservedEditorKey: String? = null
     private var backConsumed = false
     private var emojiTypeface: Typeface? = null
     private var emojiTypefaceTried = false
-    private var language = "en" // "en", "my", or "pc" (computer layout)
-    // Computer-layout state: Caps Lock + sticky Ctrl/Alt
-    // (0 = off, 1 = latched for next key, 2 = locked until tapped off).
-    private var capsLock = false
-    private var ctrlState = 0
-    private var altState = 0
-    private var symbolsLayer = false
-    private var shift = Shift.OFF
+    private var language: String
+        get() = uiState.language
+        set(v) { uiState = uiState.copy(language = v) }
+    private var capsLock: Boolean
+        get() = uiState.capsLock
+        set(v) { uiState = uiState.copy(capsLock = v) }
+    private var ctrlState: Int
+        get() = uiState.ctrlState
+        set(v) { uiState = uiState.copy(ctrlState = v) }
+    private var altState: Int
+        get() = uiState.altState
+        set(v) { uiState = uiState.copy(altState = v) }
+    private var symbolsLayer: Boolean
+        get() = uiState.symbolsLayer
+        set(v) { uiState = uiState.copy(symbolsLayer = v) }
+    private var shift: Shift
+        get() = uiState.shift
+        set(v) { uiState = uiState.copy(shift = v) }
     private var lastShiftTap = 0L
     private var emojiCategory = 0
     // GIF tab state (emojiCategory == -4). Items are cached per

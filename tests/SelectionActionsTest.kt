@@ -98,9 +98,9 @@ fun main() {
         svc.contains("openTranslateComposer()") &&
         svc.contains("showPanel(Panel.AI)") &&
         svc.contains("openDictionary()"))
-    check("version 2.41",
+    check("version 2.42",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.41\""))
+            .contains("versionName = \"2.42\""))
 
     println("SelectionActionsTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
