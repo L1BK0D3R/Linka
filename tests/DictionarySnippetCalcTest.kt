@@ -74,11 +74,11 @@ fun main() {
         SnippetLogic.delete(snippets, id).size == 1)
     // 2027-01-01T00:00:00Z is a Friday.
     val expanded = SnippetLogic.expand(
-        "{date} {time} {day} {year} {clipboard} {clip} {unknown} {{date}}",
+        "{date} {datetime} {time} {day} {year} {clipboard} {clip} {unknown} {{date}}",
         1798761600000L, "COPIED",
         java.util.TimeZone.getTimeZone("UTC"))
     check("expand variables",
-        expanded == "2027-01-01 00:00 Friday 2027 COPIED COPIED " +
+        expanded == "01-01-2027 01-01-2027 00:00 00:00 Friday 2027 COPIED COPIED " +
             "{unknown} {date}")
 
     // Calculator.
@@ -112,9 +112,9 @@ fun main() {
         svc.contains("ToolbarTool(\"calculator\""))
     check("variable expansion wired",
         svc.contains("SnippetLogic.expand("))
-    check("version 2.35",
+    check("version 2.36",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.35\""))
+            .contains("versionName = \"2.36\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

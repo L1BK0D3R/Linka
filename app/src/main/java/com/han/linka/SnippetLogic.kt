@@ -10,7 +10,8 @@ data class Snippet(
  * named reusable text blocks, tap to insert. Variables expand
  * on insert (Han asked for WMKeyboard-style snippet variables,
  * overriding the v2.07 removal for snippets only): {date}
- * {time} {day} {datetime} {year} {clipboard}/{clip}. Unknown
+ * {time} {day} {datetime} {year} {clipboard}/{clip}.
+ * {date} is DD-MM-YYYY (01-01-2027); {datetime} adds HH:mm. Unknown
  * {tokens} stay literal; {{date}} escapes to {date}.
  * Distinct from Saved text (unnamed one-liners) and Notepad
  * (drafts): snippets have a title + body and their own store.
@@ -85,10 +86,10 @@ object SnippetLogic {
                 .apply { this.timeZone = timeZone }
                 .format(java.util.Date(nowMillis))
         val values = mapOf(
-            "date" to fmt("yyyy-MM-dd"),
+            "date" to fmt("dd-MM-yyyy"),
             "time" to fmt("HH:mm"),
             "day" to fmt("EEEE"),
-            "datetime" to fmt("yyyy-MM-dd HH:mm"),
+            "datetime" to fmt("dd-MM-yyyy HH:mm"),
             "year" to fmt("yyyy"),
             "clipboard" to clipboard,
             "clip" to clipboard
