@@ -4245,8 +4245,14 @@ class LinkaKeyboardService : InputMethodService() {
     private fun deleteSearchOne(f: SearchField) {
         syncSearchSelection(f)
         val (from, to) = searchSelection(f)
-        setSearchEdit(f, CaptureCursorLogic.deleteBefore(
-            searchQuery(f), from, to))
+        val query = searchQuery(f)
+        if (from == to && from > 0 &&
+            query.getOrNull(from - 1) == MyanmarEInputLogic.E) {
+            setSearchEdit(f, CaptureCursorLogic.Edit(
+                query.removeRange(from - 1, from), from - 1, from - 1))
+            return
+        }
+        setSearchEdit(f, CaptureCursorLogic.deleteBefore(query, from, to))
     }
 
     private fun deleteSearchCount(f: SearchField, count: Int) {
@@ -4947,6 +4953,13 @@ class LinkaKeyboardService : InputMethodService() {
         if (captureActive()) {
             val previousCaptureState = captureMyanmarEState
             captureMyanmarEState = MyanmarEInputLogic.State()
+            // Held-\u1031 in a panel: Backspace cancels it alone,
+            // never deletes the consonant before it. Translate
+            // falls through: it clears its visible preview below.
+            if (previousCaptureState.heldE && !translateCapture) {
+                onCaptureChanged()
+                return
+            }
             when {
                 gifSearchCapture -> deleteSearchOne(SearchField.GIF)
                 emojiSearchCapture -> deleteSearchOne(SearchField.EMOJI)
@@ -4963,6 +4976,13 @@ class LinkaKeyboardService : InputMethodService() {
                     } else if (start > 0 && noteDraft.isNotEmpty()) {
                         val cursor = start.coerceAtMost(noteDraft.length)
                         val before = noteDraft.substring(0, cursor)
+                        if (before.lastOrNull() == MyanmarEInputLogic.E) {
+                            noteDraft = before.dropLast(1) +
+                                noteDraft.substring(cursor)
+                            noteCursorPosition = cursor - 1
+                            onCaptureChanged()
+                            return
+                        }
                         val it = BreakIterator.getCharacterInstance()
                         it.setText(before)
                         val previous = it.preceding(before.length)
@@ -5003,8 +5023,7 @@ class LinkaKeyboardService : InputMethodService() {
                             val after = translateInput.substring(cursor)
                             // Cancel pending \u1031 alone so grapheme delete
                             // does not remove the preceding character.
-                            val updatedBefore = if (previousCaptureState.pendingE &&
-                                before.endsWith("\u1031")) {
+                            val updatedBefore = if (before.endsWith("\u1031")) {
                                 before.dropLast(1)
                             } else {
                                 deleteLastCaptureGrapheme(before)
@@ -5023,19 +5042,28 @@ class LinkaKeyboardService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
-        if (myanmarEState.heldE) {
-            // Strict-order held \u1031 was never inserted; clear it
-            // and let Backspace delete the visible character.
+        // \u1031 backspace (all modes): held/preview \u1031 is
+        // cancelled alone -- deleting surrounding text here took
+        // the consonant and left the composing preview \u1031
+        // shifting onto neighbouring text. A committed trailing
+        // \u1031 deletes exactly 1 char, keeping its consonant.
+        val eBackspace = MyanmarEInputLogic.backspaceAction(
+            ic.getTextBeforeCursor(16, 0)?.toString() ?: "",
+            myanmarEState,
+            previewActive = myanmarEPreviewActive,
+            hasSelection = !ic.getSelectedText(0).isNullOrEmpty())
+        if (eBackspace != MyanmarEInputLogic.BackspaceAction.NORMAL) {
             myanmarEState = MyanmarEInputLogic.State()
-        }
-        if (myanmarEState.pendingE &&
-            ic.getSelectedText(0).isNullOrEmpty() &&
-            ic.getTextBeforeCursor(1, 0)?.toString() == "\u1031") {
-            // Backspace cancels the pending \u1031 alone; the
-            // grapheme-cluster delete below would take the whole
-            // preceding syllable with it.
-            myanmarEState = MyanmarEInputLogic.State()
-            ic.deleteSurroundingText(1, 0)
+            if (eBackspace ==
+                MyanmarEInputLogic.BackspaceAction.CANCEL_HELD_E) {
+                if (myanmarEPreviewActive) {
+                    myanmarEPreviewActive = false
+                    ic.setComposingText("", 1)
+                    ic.finishComposingText()
+                }
+            } else {
+                ic.deleteSurroundingText(1, 0)
+            }
             updateSuggestionsSoon()
             return
         }

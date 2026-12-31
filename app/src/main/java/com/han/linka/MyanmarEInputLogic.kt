@@ -296,6 +296,32 @@ object MyanmarEInputLogic {
      *  Caller always clears the state. */
     fun dropProvisionalOnOtherAction(before: String, state: State): Boolean =
         state.provisionalE && before.lastOrNull() == E
+
+    enum class BackspaceAction {
+        /** Cancel held/preview \u1031 only; delete no real text.
+         *  The consonant before it must stay (previously
+         *  Backspace deleted that consonant and the composing
+         *  preview \u1031 survived, shifting onto neighbours). */
+        CANCEL_HELD_E,
+        /** Delete exactly the trailing \u1031 sign (1 char),
+         *  keeping its consonant, in every mode. Grapheme
+         *  delete would take the whole syllable. */
+        DELETE_E_ONLY,
+        /** Ordinary grapheme/selection delete. */
+        NORMAL,
+    }
+
+    fun backspaceAction(
+        before: String,
+        state: State,
+        previewActive: Boolean = false,
+        hasSelection: Boolean = false,
+    ): BackspaceAction = when {
+        hasSelection -> BackspaceAction.NORMAL
+        state.heldE || previewActive -> BackspaceAction.CANCEL_HELD_E
+        before.lastOrNull() == E -> BackspaceAction.DELETE_E_ONLY
+        else -> BackspaceAction.NORMAL
+    }
 }
 
 /**

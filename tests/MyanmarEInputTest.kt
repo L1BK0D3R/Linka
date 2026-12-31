@@ -38,17 +38,18 @@ private class Editor(var text: String = "", val smart: Boolean = true) {
         text += suffix
     }
     fun backspace() {
-        if (state.heldE) {
-            // Held strict-order ေ was never inserted; Backspace
-            // deletes the visible character (service mirrors this).
-            state = MyanmarEInputLogic.State()
-            if (text.isNotEmpty()) text = text.dropLast(1)
-        } else if (state.pendingE && text.lastOrNull() == 'ေ') {
-            state = MyanmarEInputLogic.State()
-            text = text.dropLast(1)
-        } else if (text.isNotEmpty()) {
-            state = MyanmarEInputLogic.State()
-            text = text.dropLast(1)
+        when (MyanmarEInputLogic.backspaceAction(text, state)) {
+            // Cancel held ေ alone; consonant stays.
+            MyanmarEInputLogic.BackspaceAction.CANCEL_HELD_E ->
+                state = MyanmarEInputLogic.State()
+            MyanmarEInputLogic.BackspaceAction.DELETE_E_ONLY -> {
+                state = MyanmarEInputLogic.State()
+                text = text.dropLast(1)
+            }
+            MyanmarEInputLogic.BackspaceAction.NORMAL -> {
+                state = MyanmarEInputLogic.State()
+                if (text.isNotEmpty()) text = text.dropLast(1)
+            }
         }
     }
 }
@@ -288,6 +289,52 @@ fun main() {
         "settings description")
     check("myanmar smart input mode" in settings, "settings search keywords")
     check("prefs.myanmarSmartInput" in settings, "toggle wired to pref")
+
+    // v2.32 backspace \u1031 bug: consonant + \u1031, Backspace
+    // must delete \u1031 alone (consonant stays, nothing shifts).
+    val heldBs = Editor().apply { typeAll("\u1000", "\u1031") }
+    heldBs.backspace()
+    check(heldBs.text == "\u1000" && !heldBs.state.heldE,
+        "ON ka+e backspace cancels e only: ${heldBs.text}")
+    heldBs.backspace()
+    check(heldBs.text == "", "ON second backspace deletes consonant")
+    val heldWord = Editor().apply { typeAll("\u1019", "\u1000", "\u1031") }
+    heldWord.backspace()
+    check(heldWord.text == "\u1019\u1000",
+        "ON held e backspace keeps word: ${heldWord.text}")
+    // OFF canonical: \u1000+\u1031 committed, backspace = \u1031 only.
+    val offBs = Editor(smart = false).apply { typeAll("\u1000", "\u1031") }
+    check(offBs.text == "\u1000\u1031", "OFF ka+e committed")
+    offBs.backspace()
+    check(offBs.text == "\u1000", "OFF backspace deletes e only")
+    offBs.backspace()
+    check(offBs.text == "", "OFF second backspace deletes consonant")
+    // ON resolved syllable + pending \u1031 backspace.
+    val resolvedBs = Editor().apply { typeAll("\u1031", "\u1000") }
+    resolvedBs.backspace()
+    check(resolvedBs.text == "\u1000", "ON resolved ka-e backspace e only")
+    val pendingBs = Editor().apply { typeAll("\u1031") }
+    pendingBs.backspace()
+    check(pendingBs.text == "", "ON pending e backspace deletes e")
+    // Pure decision table incl. preview + selection.
+    check(MyanmarEInputLogic.backspaceAction("\u1000\u1031",
+        MyanmarEInputLogic.State(heldE = true), previewActive = true) ==
+        MyanmarEInputLogic.BackspaceAction.CANCEL_HELD_E, "preview cancel")
+    check(MyanmarEInputLogic.backspaceAction("\u1000\u1031",
+        MyanmarEInputLogic.State()) ==
+        MyanmarEInputLogic.BackspaceAction.DELETE_E_ONLY, "trailing e only")
+    check(MyanmarEInputLogic.backspaceAction("\u1000",
+        MyanmarEInputLogic.State()) ==
+        MyanmarEInputLogic.BackspaceAction.NORMAL, "consonant normal")
+    check(MyanmarEInputLogic.backspaceAction("\u1000\u1031",
+        MyanmarEInputLogic.State(heldE = true), hasSelection = true) ==
+        MyanmarEInputLogic.BackspaceAction.NORMAL, "selection normal")
+    val svcBs = File(
+        "app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
+    check("backspaceAction(" in svcBs && "CANCEL_HELD_E" in svcBs,
+        "service wires e backspace")
+    check(File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.32\""), "version 2.32")
 
     println("MyanmarEInputTest: $n checks PASS")
 }
