@@ -186,7 +186,18 @@ object SettingsL10n {
         "Privacy: microphone and photos are requested only for the features that use them. Offline models stay on this device. Internet access is used for downloads and online features." to
             "Privacy: microphone နဲ့ photos ကို သုံးတဲ့ feature တွေအတွက်ပဲ တောင်းတာ။ Offline model တွေက ဒီဖုန်းထဲမှာပဲ ရှိတယ်။ Internet ကို download နဲ့ online feature တွေအတွက်ပဲ သုံးတယ်။",
         "Finish setup" to "Setup ပြီးပြီ",
-        "Finish for now" to "ဒီလောက်နဲ့ ရပ်ထားမယ်",
+        "Complete steps 1 and 2 first" to "အဆင့် ၁ နဲ့ ၂ အရင် ပြီးအောင်လုပ်ပါ",
+        "Enable Linka in keyboard settings first" to
+            "Keyboard settings ထဲမှာ Linka အရင် ဖွင့်ပါ",
+        "Choose Linka as your keyboard first" to
+            "Linka ကို keyboard အဖြစ် အရင် ရွေးပါ",
+        "This setup stays here until Linka is enabled and chosen as your keyboard." to
+            "Linka ဖွင့်ပြီး keyboard အဖြစ် ရွေးပြီးတဲ့အထိ ဒီ setup က ဒီမှာပဲ ရှိနေမယ်။",
+        "Step 1 of 2: enable Linka in Android’s keyboard settings, then choose it as your keyboard." to
+            "အဆင့် ၁/၂: Android keyboard settings ထဲမှာ Linka ဖွင့်ပြီး keyboard အဖြစ် ရွေးပါ။",
+        "Step 2 of 2: Linka is enabled — now choose it as your current keyboard." to
+            "အဆင့် ၂/၂: Linka ဖွင့်ထားပြီ — အခု keyboard အဖြစ် ရွေးလိုက်ပါ။",
+        "Open setup" to "Setup ဖွင့်ရန်",
         "Linka is ready to use" to "Linka သုံးလို့ရပြီ",
         "You can finish keyboard setup anytime from Setup" to
             "Keyboard setup ကို Setup ကနေ အချိန်မရွေး ပြီးအောင်လုပ်လို့ရတယ်",

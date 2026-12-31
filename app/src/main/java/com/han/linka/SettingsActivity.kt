@@ -130,10 +130,13 @@ class SettingsActivity : Activity() {
             (lastNonConfigurationInstance as? BackupExportRetainedState)?.password
         // Remove the old SMaLL-100 model directory as part of the NLLB-only migration.
         Thread { NllbModelManager.removeLegacySmallModel(applicationContext) }.start()
-        currentPage = resolveSettingsPage(intent.getStringExtra("settings_page"))
-            ?: if (!getSharedPreferences("linka", MODE_PRIVATE)
-                    .getBoolean("setup_wizard_completed", false))
-                "Setup" else null
+        currentPage = SetupGateLogic.openingPage(
+            enabled = isKeyboardEnabled(),
+            selected = isKeyboardSelected(),
+            requestedPage = resolveSettingsPage(
+                intent.getStringExtra("settings_page")),
+            wizardCompleted = getSharedPreferences("linka", MODE_PRIVATE)
+                .getBoolean("setup_wizard_completed", false))
         buildUi()
         maybeRequestMic()
         maybeAutoCheckUpdate()
@@ -149,8 +152,14 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        resolveSettingsPage(intent.getStringExtra("settings_page"))
-            ?.let { currentPage = it; buildUi() }
+        currentPage = SetupGateLogic.openingPage(
+            enabled = isKeyboardEnabled(),
+            selected = isKeyboardSelected(),
+            requestedPage = resolveSettingsPage(
+                intent.getStringExtra("settings_page")),
+            wizardCompleted = getSharedPreferences("linka", MODE_PRIVATE)
+                .getBoolean("setup_wizard_completed", false))
+        buildUi()
         maybeRequestMic()
     }
 
@@ -467,6 +476,13 @@ class SettingsActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(36))
+        }
+        if (!SetupGateLogic.isComplete(
+                isKeyboardEnabled(), isKeyboardSelected()) &&
+            currentPage != "Setup") {
+            content.addView(setupNeededBanner().apply {
+                layoutParams = matchWrap(top = 6, bottom = 6)
+            })
         }
         if (page == null) buildHome(content) else {
             for ((i, view) in page.build().withIndex()) {
@@ -851,18 +867,28 @@ class SettingsActivity : Activity() {
                     "is used for downloads and online features."
             ).apply { layoutParams = matchWrap(top = 14) })
             addView(primaryButton(
-                if (coreReady) "Finish setup" else "Finish for now"
+                if (coreReady) "Finish setup"
+                else "Complete steps 1 and 2 first"
             ) {
-                getSharedPreferences("linka", MODE_PRIVATE).edit()
-                    .putBoolean("setup_wizard_completed", true).apply()
-                toast(if (coreReady) "Linka is ready to use" else
-                    "You can finish keyboard setup anytime from Setup")
-                currentPage = null
-                buildUi()
+                if (!coreReady) {
+                    // Never mark setup done / hide it while Linka is
+                    // not enabled or not the current keyboard.
+                    toast(if (!enabled)
+                        "Enable Linka in keyboard settings first"
+                    else "Choose Linka as your keyboard first")
+                    buildUi()
+                } else {
+                    getSharedPreferences("linka", MODE_PRIVATE).edit()
+                        .putBoolean("setup_wizard_completed", true).apply()
+                    toast("Linka is ready to use")
+                    currentPage = null
+                    buildUi()
+                }
             }.apply { layoutParams = matchWrap(top = 16) })
             if (!coreReady) {
                 addView(body(
-                    "You can come back to this checklist anytime from Settings → Setup."
+                    "This setup stays here until Linka is enabled and " +
+                        "chosen as your keyboard."
                 ).apply { layoutParams = matchWrap(top = 8) })
             }
         })
@@ -3383,8 +3409,52 @@ class SettingsActivity : Activity() {
             ?.any { it.packageName == packageName } == true
 
     private fun isKeyboardSelected(): Boolean =
-        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.startsWith(packageName) == true
+        SetupGateLogic.isSelectedPackage(
+            Settings.Secure.getString(
+                contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD),
+            packageName)
+
+    /**
+     * Persistent setup banner shown on home and every sub-page while
+     * Linka is not enabled and/or not the current keyboard. It only
+     * disappears once both steps are done (checked on every rebuild,
+     * including onResume after returning from system settings).
+     */
+    private fun setupNeededBanner(): View = cardView {
+        val enabled = isKeyboardEnabled()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            addView(rowLabel("Complete your keyboard setup"))
+            addView(body(
+                if (!enabled)
+                    "Step 1 of 2: enable Linka in Android’s keyboard " +
+                        "settings, then choose it as your keyboard."
+                else
+                    "Step 2 of 2: Linka is enabled — now choose it as " +
+                        "your current keyboard."
+            ).apply { layoutParams = matchWrap(top = 6) })
+            if (!enabled) {
+                addView(primaryButton("Enable Linka") {
+                    startActivity(
+                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                }.apply { layoutParams = matchWrap(top = 12) })
+            }
+            addView(
+                (if (enabled) primaryButton("Choose keyboard") {
+                    getSystemService(InputMethodManager::class.java)
+                        ?.showInputMethodPicker()
+                } else secondaryButton("Choose keyboard") {
+                    toast("Enable Linka first, then choose it here")
+                    startActivity(
+                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                }).apply { layoutParams = matchWrap(top = 10) })
+            addView(secondaryButton("Open setup") {
+                currentPage = "Setup"
+                buildUi()
+            }.apply { layoutParams = matchWrap(top = 10) })
+        })
+    }
 
     private fun requestMic() {
         val askedBefore = getSharedPreferences("linka", MODE_PRIVATE)
