@@ -2000,6 +2000,15 @@ class LinkaKeyboardService : InputMethodService() {
         panel == Panel.NOTEPAD && noteCapture -> panelHeightDp() + 176
         // Dictionary: search + entry above the keys.
         panel == Panel.DICTIONARY -> panelHeightDp() + 264
+        // Calculator: header + expression + preview sit above 5 key
+        // rows; at plain keyboard height each row shrank to ~35dp
+        // (keys looked squashed, v2.51 screenshot). Extra height
+        // brings rows back to normal key height; less in landscape
+        // where vertical space is tight.
+        panel == Panel.CALCULATOR -> panelHeightDp() +
+            if (resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                28 else 84
         else -> panelHeightDp()
     }
 

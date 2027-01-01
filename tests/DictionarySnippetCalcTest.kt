@@ -112,9 +112,17 @@ fun main() {
         svc.contains("ToolbarTool(\"calculator\""))
     check("variable expansion wired",
         svc.contains("SnippetLogic.expand("))
-    check("version 2.51",
+    // v2.52: calculator gets extra panel height so its 5 key rows
+    // are normal key height, not squashed under header+display.
+    check("calculator extra height",
+        svc.contains("panel == Panel.CALCULATOR -> panelHeightDp() +"))
+    val calcPanel = File(
+        "app/src/main/java/com/han/linka/panels/CalculatorPanel.kt").readText()
+    check("calculator number keys bigger",
+        calcPanel.contains("else 22f"))
+    check("version 2.52",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.51\""))
+            .contains("versionName = \"2.52\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

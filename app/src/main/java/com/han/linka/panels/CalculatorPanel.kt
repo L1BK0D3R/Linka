@@ -55,12 +55,12 @@ object CalculatorPanel {
         container.addView(TextView(host.context).apply {
             text = state.expr.ifBlank { "0" }
             contentDescription = "Expression: ${state.expr.ifBlank { "0" }}"
-            textSize = 26f
+            textSize = 24f
             gravity = Gravity.END
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.START
             setTextColor(host.palette.keyText)
-            setPadding(host.dp(14), host.dp(4), host.dp(14), 0)
+            setPadding(host.dp(14), host.dp(2), host.dp(14), 0)
         })
         container.addView(TextView(host.context).apply {
             text = if (preview.isNotEmpty() &&
@@ -72,7 +72,7 @@ object CalculatorPanel {
             textSize = 17f
             gravity = Gravity.END
             setTextColor(host.palette.accent)
-            setPadding(host.dp(14), 0, host.dp(14), host.dp(4))
+            setPadding(host.dp(14), 0, host.dp(14), host.dp(2))
         })
         if (state.history.isNotEmpty()) {
             val historyRow = LinearLayout(host.context).apply {
@@ -102,7 +102,7 @@ object CalculatorPanel {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                setPadding(host.dp(4), host.dp(2), host.dp(4), host.dp(2))
+                setPadding(host.dp(4), host.dp(1), host.dp(4), host.dp(1))
             }
             for (key in rowKeys) {
                 val isEquals = key == "="
@@ -121,7 +121,7 @@ object CalculatorPanel {
                         "=" -> "Equals"
                         else -> key
                     }
-                    textSize = 19f
+                    textSize = if (isOperator || isEquals) 20f else 22f
                     gravity = Gravity.CENTER
                     typeface = Typeface.create(
                         "sans-serif-medium", Typeface.NORMAL)
@@ -134,10 +134,10 @@ object CalculatorPanel {
                         isEquals -> host.palette.accent
                         isOperator -> host.palette.accentContainer
                         else -> host.palette.keyBackground
-                    }, 14, host.palette.outline)
+                    }, 16, host.palette.outline)
                     layoutParams = LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
-                    ).apply { setMargins(host.dp(3), host.dp(3), host.dp(3), host.dp(3)) }
+                    ).apply { setMargins(host.dp(3), host.dp(2), host.dp(3), host.dp(2)) }
                     host.attachPressEffect(this)
                     setOnClickListener {
                         host.feedback()
