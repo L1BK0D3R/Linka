@@ -355,12 +355,14 @@ object EmojiDisplay {
 object EmojiKeywords {
     @Volatile private var byEmoji: Map<String, String> = emptyMap()
     @Volatile private var byWord: Map<String, String> = emptyMap()
+    @Volatile private var byWordList: Map<String, List<String>> = emptyMap()
     val size: Int get() = byEmoji.size
     val wordCount: Int get() = byWord.size
 
     fun install(lines: List<String>) {
         val emojiMap = LinkedHashMap<String, String>()
         val best = HashMap<String, Pair<Int, String>>()
+        val ranked = HashMap<String, MutableList<Triple<Int, Int, String>>>()
         for (line in lines) {
             val parts = line.split("\t")
             if (parts.size < 3) continue
@@ -377,16 +379,43 @@ object EmojiKeywords {
                     (i == cur.first && emoji.length < cur.second.length)) {
                     best[kw] = i to emoji
                 }
+                ranked.getOrPut(kw) { mutableListOf() }
+                    .add(Triple(i, emoji.length, emoji))
             }
         }
         byEmoji = emojiMap
         byWord = best.mapValues { it.value.second }
+        // v2.49: keep several ranked emoji per keyword, not just
+        // the single best, so the strip can offer related choices.
+        byWordList = ranked.mapValues { (_, list) ->
+            list.sortedWith(compareBy({ it.first }, { it.second }))
+                .map { it.third }.distinct().take(6)
+        }
     }
 
     fun keywordsFor(emoji: String): String = byEmoji[emoji] ?: ""
 
     /** Best emoji for an exactly-typed word, EN or MY. */
     fun emojiForWord(word: String): String? = byWord[word.lowercase()]
+
+    /** Ranked emoji choices for an exactly-typed word (v2.49). */
+    fun emojisForWord(word: String, limit: Int = 3): List<String> =
+        byWordList[word.lowercase()].orEmpty().take(limit)
+
+    /**
+     * Emoji for keywords the typed [prefix] is heading toward
+     * (v2.49, Gboard-style while-typing): shortest keyword first,
+     * then keyword position. Caller gates the minimum length.
+     */
+    fun emojisForPrefix(prefix: String, limit: Int = 3): List<String> {
+        val p = prefix.lowercase()
+        if (p.isEmpty() || byWordList.isEmpty()) return emptyList()
+        return byWordList.entries.asSequence()
+            .filter { it.key.length > p.length && it.key.startsWith(p) }
+            .sortedWith(compareBy({ it.key.length }, { it.key }))
+            .flatMap { it.value.asSequence() }
+            .distinct().take(limit).toList()
+    }
 
     /** Emoji whose CLDR keywords match every query token. */
     fun search(tokens: List<String>, limit: Int = 96): List<String> {

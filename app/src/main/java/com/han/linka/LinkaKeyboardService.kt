@@ -5839,13 +5839,21 @@ class LinkaKeyboardService : InputMethodService() {
         val sentenceEnded = lastNonSpace == '.' || lastNonSpace == '။' ||
             lastNonSpace == '!' || lastNonSpace == '?'
         if (prefix.isEmpty() && verbatim == null) {
-            if (!afterSpace || sentenceEnded || !prefs.nextWordPrediction ||
-                previousWord == null) return
+            // After a space the strip shows next-word predictions
+            // (first position) and/or the finished word's emoji
+            // (centre slot, v2.49) — either alone keeps it alive.
+            val emojiAfterSpace = prefs.emojiSuggestions &&
+                previousWord != null &&
+                SmartSuggestionLogic.emojisFor(previousWord).isNotEmpty()
+            if (!afterSpace || sentenceEnded || previousWord == null ||
+                (!prefs.nextWordPrediction && !emojiAfterSpace)) return
         }
         // Script of the active word (or the preceding word after a
         // space) picks the dictionary and contextual predictions.
         val detection = LanguageDetection.detect(previousWord ?: prefix)
         val suggestions = when {
+            afterSpace && previousWord != null &&
+                !prefs.nextWordPrediction -> emptyList()
             afterSpace && previousWord != null -> {
                 val prevPrev = SmartSuggestionLogic
                     .previousWords(beforeText, prefix, 2)
@@ -5896,29 +5904,42 @@ class LinkaKeyboardService : InputMethodService() {
         val effectiveSuggestions =
             if (ranked.isEmpty() && prefix.isNotEmpty()) listOf(prefix)
             else ranked
-        if (effectiveSuggestions.isEmpty() && bar.childCount == 0) return
+        // Emoji suggestions (v2.49 expansion): phrase / exact /
+        // inflection / while-typing prefix, and after a space the
+        // just-finished word still offers its emoji. Tapping one
+        // appends it, keeping the typed word.
+        val emojiSuggestions = if (prefs.emojiSuggestions &&
+            verbatim == null) {
+            val context = SmartSuggestionLogic
+                .previousWords(beforeText, prefix, 3)
+            if (prefix.isNotEmpty()) {
+                SmartSuggestionLogic.emojisFor(prefix, context)
+            } else if (context.isNotEmpty()) {
+                SmartSuggestionLogic.emojisFor(
+                    context.last(), context.dropLast(1))
+            } else emptyList()
+        } else emptyList()
+        if (effectiveSuggestions.isEmpty() && emojiSuggestions.isEmpty() &&
+            bar.childCount == 0) return
         // Scrollable candidate strip: show every ranked word (up to the
         // dictionary's six candidates) instead of limiting the row to
-        // three fixed slots. The predicted correction stays first/bold;
-        // the exact-word emoji remains a separate final candidate.
+        // three fixed slots. The next-word/correction candidate
+        // stays first/bold; emoji chips sit in the centre slot.
         val correction = if (prefs.autoCorrect && detection.isPureLatin &&
             !fieldNoCorrect &&
             TypingTokenLogic.wordActionAllowed(beforeText)) {
             Dictionary.autoCorrect(prefix, recentWords.all())
         } else null
         val center = correction ?: effectiveSuggestions.firstOrNull()
-        // Emoji suggestion (exact known word only) never displaces words.
-        // Tapping it appends the emoji, keeping the typed word.
-        val emojiSuggestion = if (prefs.emojiSuggestions &&
-            verbatim == null && correction == null) {
-            SmartSuggestionLogic.emojiFor(prefix)
-        } else null
         val wordCandidates = buildList {
             if (correction != null) add(correction)
             addAll(effectiveSuggestions.filterNot { it == correction })
         }
-        val visibleSuggestions = wordCandidates +
-            listOfNotNull(emojiSuggestion)
+        // Placement (v2.49, Han): next-word suggestion FIRST,
+        // emoji chips in the middle/centre slot (3rd position,
+        // Gboard-style) — never first, never last.
+        val visibleSuggestions = SmartSuggestionLogic
+            .interleaveEmoji(wordCandidates, emojiSuggestions)
         // Soft wave: candidates rise/fade in with a small stagger, but
         // only when the strip content actually changed.
         val signature = visibleSuggestions.joinToString("|") +
@@ -5933,8 +5954,7 @@ class LinkaKeyboardService : InputMethodService() {
                     gravity = Gravity.CENTER_VERTICAL
                 }
             })
-            val isEmojiSuggestion = emojiSuggestion != null &&
-                suggestion == emojiSuggestion
+            val isEmojiSuggestion = suggestion in emojiSuggestions
             bar.addView(TextView(this).apply {
                 text = suggestion
                 textSize = prefs.suggestionTextSizeSp.toFloat() +
