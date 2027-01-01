@@ -223,6 +223,25 @@ object MyDictionary {
         all.groupBy { it.first() }
     }
 
+    /** Authored-order rank (frequency proxy) for every form. */
+    private val authoredRank: Map<String, Int> by lazy {
+        val all = LinkedHashSet<String>()
+        all.addAll(baseWords)
+        for (v in verbStems) for (p in verbParticles) all.add(v + p)
+        for (n in nounStems) for (p in nounParticles) all.add(n + p)
+        all.withIndex().associate { (i, w) -> w to i }
+    }
+
+    /** Frequency score (v2.48): authored frequency list, then
+     *  authored order; imported-only words score low. */
+    fun frequencyScore(word: String): Int {
+        val f = NGramLogic.myFrequencyScore(word)
+        if (f > 0) return f
+        authoredRank[word]?.let {
+            return (700 - it / 20).coerceAtLeast(50) }
+        return 20
+    }
+
     val size: Int get() = byFirstChar.values.sumOf { it.size }
 
     private fun bucket(prefix: String): List<String> =
@@ -247,7 +266,8 @@ object MyDictionary {
         // 1) Direct prefix completion, shortest (most likely) first.
         bucket(prefix)
             .filter { it.startsWith(prefix) && it != prefix }
-            .sortedBy { it.length }
+            .sortedWith(compareByDescending<String> { frequencyScore(it) }
+                .thenBy { it.length })
             .forEach { if (out.size < limit) out.add(it) }
         // 1b) Imported dictionary prefix completion.
         if (out.size < limit) {
@@ -264,7 +284,8 @@ object MyDictionary {
                 if (isKnown(head)) {
                     bucket(tail)
                         .filter { it.startsWith(tail) && it != tail }
-                        .sortedBy { it.length }
+                        .sortedWith(compareByDescending<String> {
+                            frequencyScore(it) }.thenBy { it.length })
                         .forEach { if (out.size < limit) out.add(head + it) }
                 }
                 split--
@@ -278,7 +299,7 @@ object MyDictionary {
             val pool = authored + (index?.correctionCandidates(prefix)
                 ?: emptyList())
             AutocorrectLogic.rank(prefix, pool) { w ->
-                if (w in authored) 0.25 else 0.0
+                if (w in authored) 0.15 + frequencyScore(w) / 5000.0 else 0.0
             }.filter { it.score <= 1.3 }
                 .take(limit)
                 .forEach { out.add(it.word) }
@@ -406,9 +427,11 @@ object MyDictionary {
      * Learned pairs rank first; bundled bigrams match by suffix so a
      * no-space token like "ငါကျေးဇူး" still predicts "တင်ပါတယ်".
      */
-    fun nextWord(prev: String, learned: List<String>, limit: Int = 6): List<String> {
+    fun nextWord(prev: String, learned: List<String>, limit: Int = 8,
+                 prevPrev: String? = null): List<String> {
         val out = LinkedHashSet<String>()
         out.addAll(learned.filter { it.any { c -> c.code in 0x1000..0x109F } })
+        out.addAll(NGramLogic.myTrigramNext(prev.trim(), prevPrev))
         val token = prev.trim().trimEnd('။', '၊', '.', ',', '!', '?')
         bigrams[token]?.let { out.addAll(it) }
         if (out.size < limit) {

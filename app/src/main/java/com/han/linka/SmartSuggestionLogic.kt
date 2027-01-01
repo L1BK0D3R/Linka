@@ -84,6 +84,19 @@ object SmartSuggestionLogic {
             ?.ifEmpty { null }
     }
 
+    /** Up to [count] words before [prefix], oldest first. */
+    fun previousWords(
+        beforeText: String, prefix: String, count: Int = 2
+    ): List<String> {
+        val head = if (prefix.isNotEmpty() && beforeText.endsWith(prefix)) {
+            beforeText.dropLast(prefix.length)
+        } else beforeText
+        return Regex("[^\\s]+").findAll(head.trimEnd())
+            .map { it.value.trim('.', ',', '!', '?', '။', '၊', '"', '\'', '(', ')') }
+            .filter { it.isNotEmpty() }
+            .toList().takeLast(count)
+    }
+
     private val emojiByWord: Map<String, String> = mapOf(
         "hello" to "👋", "hi" to "👋", "thank" to "🙏", "thanks" to "🙏",
         "love" to "❤️", "happy" to "😊", "birthday" to "🎂",

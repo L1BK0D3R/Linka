@@ -5846,9 +5846,14 @@ class LinkaKeyboardService : InputMethodService() {
         // space) picks the dictionary and contextual predictions.
         val detection = LanguageDetection.detect(previousWord ?: prefix)
         val suggestions = when {
-            afterSpace && previousWord != null ->
+            afterSpace && previousWord != null -> {
+                val prevPrev = SmartSuggestionLogic
+                    .previousWords(beforeText, prefix, 2)
+                    .let { if (it.size >= 2) it[it.size - 2] else null }
                 (bigrams.nextFor(previousWord) +
-                    Dictionary.nextWord(previousWord, emptyList())).distinct().take(6)
+                    Dictionary.nextWord(previousWord, emptyList(), prevPrev))
+                    .distinct().take(8)
+            }
             verbatim != null -> listOf(verbatim)
             detection.script == LanguageDetection.Script.MYANMAR ->
                 Dictionary.suggestMyanmar(prefix, recentWords.all())
@@ -5862,7 +5867,7 @@ class LinkaKeyboardService : InputMethodService() {
         // empty prefix after a space, show the contextual candidates
         // directly; punctuation and sentence endings stay suppressed.
         val ranked = if (afterSpace) {
-            suggestions.distinct().take(6)
+            suggestions.distinct().take(8)
         } else if (verbatim == null &&
             (detection.script == LanguageDetection.Script.LATIN ||
                 detection.script == LanguageDetection.Script.MYANMAR)) {
@@ -5872,10 +5877,13 @@ class LinkaKeyboardService : InputMethodService() {
                         beforeText, prefix)) {
                     MyDictionary.starters
                 } else {
-                    val prev = SmartSuggestionLogic.previousWord(beforeText, prefix)
+                    val prevs = SmartSuggestionLogic
+                        .previousWords(beforeText, prefix, 2)
+                    val prev = prevs.lastOrNull()
                     if (prev == null) emptyList()
                     else bigrams.nextFor(prev) +
-                        Dictionary.nextWord(prev, emptyList())
+                        Dictionary.nextWord(prev, emptyList(),
+                            if (prevs.size >= 2) prevs[prevs.size - 2] else null)
                 }
             } else emptyList()
             SmartSuggestionLogic.rank(

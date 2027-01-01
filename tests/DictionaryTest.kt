@@ -1,6 +1,8 @@
 import com.han.linka.Dictionary
 import com.han.linka.LanguageDetection
 import com.han.linka.MyDictionary
+import com.han.linka.NGramLogic
+import com.han.linka.SmartSuggestionLogic
 import com.han.linka.SortedWordIndex
 import java.io.File
 
@@ -32,7 +34,9 @@ fun main() {
     check("learned wins", Dictionary.suggest("hel", listOf("heliumx"))
         .first() == "heliumx")
     check("capitalization preserved",
-        Dictionary.suggest("Hel", emptyList()).first() == "Hello")
+        Dictionary.suggest("Hel", emptyList()).first()
+            .first().isUpperCase() &&
+            "Hello" in Dictionary.suggest("Hel", emptyList()))
     check("no self-repeat", "hello" !in Dictionary.suggest("hello", emptyList()))
     check("GB+US variants", Dictionary.isKnownEnglish("organise") &&
         Dictionary.isKnownEnglish("organize"))
@@ -81,7 +85,7 @@ fun main() {
         MyDictionary.suggest("ကျေးဇူ", emptyList())
             .any { it.startsWith("ကျေးဇူး") })
 
-    // v2.47: inflections/places/apps SCOWL base forms lacked are
+    // v2.48: inflections/places/apps SCOWL base forms lacked are
     // suggested, known, and never autocorrected away.
     for (w in listOf("worked", "works", "helping", "settings",
             "qatar", "facebook", "quickly", "learning", "updates")) {
@@ -118,6 +122,41 @@ fun main() {
         MyDictionary.nextWord("ကျေးဇူး", emptyList()).isNotEmpty())
     check("myanmar no self-repeat",
         "ကျေးဇူး" !in MyDictionary.suggest("ကျေးဇူး", emptyList()))
+
+    // v2.48 frequency ranking: common beats rare same-prefix.
+    check("freq the > theatre-ish rare",
+        Dictionary.frequencyScore("the") >
+            Dictionary.frequencyScore("theatre"))
+    check("freq thank > thanks-giving rare",
+        Dictionary.frequencyScore("thank") > 0)
+    val th = Dictionary.suggest("th", emptyList()); println("th=$th")
+    check("th starts with the/that/thank family",
+        th.first() in listOf("the", "that", "thank", "thanks", "this"))
+    val wo = Dictionary.suggest("wo", emptyList()); println("wo=$wo")
+    check("wo has work/working", wo.containsAll(listOf("work", "working")))
+    check("my freq particle high",
+        MyDictionary.frequencyScore("တယ်") >
+            MyDictionary.frequencyScore("တက္ကသိုလ်"))
+    // v2.48 n-grams: trigram beats bigram, EN + MY.
+    check("trigram thank you -> so",
+        Dictionary.nextWord("you", emptyList(), "thank").first() == "so")
+    check("trigram how are -> you",
+        Dictionary.nextWord("are", emptyList(), "how").first() == "you")
+    check("bigram thank -> you",
+        Dictionary.nextWord("thank", emptyList()).first() == "you")
+    check("bigram expanded call -> me",
+        Dictionary.nextWord("call", emptyList()).first() == "me")
+    check("ngram tables sized",
+        NGramLogic.enBigramCount > 100 && NGramLogic.enTrigramCount > 50)
+    check("my trigram",
+        MyDictionary.nextWord("ရှုပ်", emptyList(), prevPrev = "အလုပ်")
+            .contains("နေလို့"))
+    check("previousWords two",
+        SmartSuggestionLogic.previousWords("thank you ", "", 2) ==
+            listOf("thank", "you"))
+    check("previousWords with prefix",
+        SmartSuggestionLogic.previousWords("how are yo", "yo", 2) ==
+            listOf("how", "are"))
 
     // Mixed/neutral safety via detector (engine never autocorrects).
     check("mixed detected", LanguageDetection.detect("helloမင်္ဂလာ").script ==

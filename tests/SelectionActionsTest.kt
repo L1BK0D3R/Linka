@@ -98,16 +98,16 @@ fun main() {
         svc.contains("openTranslateComposer()") &&
         svc.contains("showPanel(Panel.AI)") &&
         svc.contains("openDictionary()"))
-    // v2.47: full-width strip — pinned tools yield to actions.
+    // v2.48: full-width strip — pinned tools yield to actions.
     check("full strip gate", svc.contains("selectionActionsWillShow()") &&
         svc.contains("selectionBarActive = selectionBar") &&
         svc.contains("if (selectionBar) emptyList()"))
     check("strip scrolls from start", svc.contains(
         "suggestionScroll?.scrollTo(0, 0)") &&
         svc.contains("isHorizontalFadingEdgeEnabled = true"))
-    check("version 2.47",
+    check("version 2.48",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.47\""))
+            .contains("versionName = \"2.48\""))
 
     println("SelectionActionsTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

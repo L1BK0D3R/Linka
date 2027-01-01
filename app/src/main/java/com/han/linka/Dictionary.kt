@@ -13,7 +13,7 @@ object Dictionary {
     fun installEnglish(words: List<String>) { index = SortedWordIndex(words) }
     // Everyday words the frequency-ordered built-in list lacks
     // (mostly inflections); they outrank generic imported matches.
-    private val commonBoost: Set<String> = (
+    private val commonBoostList: List<String> = (
         "help hello thank thanks please good morning night today " +
         "helpful helpless goodness happiness kindness friendly lovely " +
         "quickly slowly carefully really already always never often " +
@@ -67,7 +67,27 @@ object Dictionary {
         "changing changes changed moving moves moved living " +
         "lives lived staying stays stayed visiting visits " +
         "visited arriving arrives arrived leaving departing"
-        ).split(" ").toSet()
+        ).split(" ").distinct()
+    private val commonBoost: Set<String> = commonBoostList.toSet()
+    private val commonBoostRank: Map<String, Int> =
+        commonBoostList.withIndex().associate { (i, w) -> w to i }
+    private val wordsRank: Map<String, Int> by lazy {
+        words.withIndex().associate { (i, w) -> w to i }
+    }
+
+    /** Frequency score 0..1000 (v2.48): authored frequency list
+     *  first, then built-in/common-boost order; imported-only words
+     *  get a small length-based score so short everyday forms beat
+     *  long rare ones. */
+    fun frequencyScore(word: String): Int {
+        val w = word.lowercase()
+        val f = NGramLogic.enFrequencyScore(w)
+        if (f > 0) return f
+        wordsRank[w]?.let { return 700 - it * 300 / words.size.coerceAtLeast(1) }
+        commonBoostRank[w]?.let {
+            return 650 - it * 300 / commonBoostList.size.coerceAtLeast(1) }
+        return (120 - w.length * 8).coerceAtLeast(5)
+    }
 
     fun isKnownEnglish(word: String): Boolean =
         word.lowercase() in words || word.lowercase() in commonBoost ||
@@ -117,34 +137,27 @@ object Dictionary {
             }
             if (out.size >= limit) return out.toList()
         }
-        // Extra dictionary words rank above the built-in list.
-        for (w in extra) {
-            if (w.lowercase().startsWith(lower) &&
-                !w.equals(prefix, ignoreCase = true)) {
-                out.add(matchCase(prefix, w))
+        // Frequency-ranked candidates (v2.48): collect every source,
+        // score by frequency, best first. Recent/custom above already
+        // win; imported rare words no longer beat everyday forms just
+        // by being short.
+        val scored = LinkedHashMap<String, Int>()
+        fun offer(w: String, bonus: Int) {
+            val lw = w.lowercase()
+            if (!lw.startsWith(lower) || lw == lower) return
+            val score = frequencyScore(lw) + bonus
+            if (score > (scored[lw] ?: Int.MIN_VALUE)) scored[lw] = score
+        }
+        for (w in extra) offer(w, 900)
+        for (w in words) offer(w, 0)
+        for (w in commonBoostList) offer(w, 0)
+        index?.prefix(lower, 400, scanCap = 4000)?.forEach { offer(it, 0) }
+        scored.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }
+                .thenBy { it.key.length }.thenBy { it.key })
+            .forEach {
+                if (out.size < limit) out.add(matchCase(prefix, it.key))
             }
-            if (out.size >= limit) return out.toList()
-        }
-        for (w in words) {
-            if (w.startsWith(lower) && w != lower) out.add(matchCase(prefix, w))
-            if (out.size >= limit) break
-        }
-        // Everyday forms (inflections/places/apps) — a real source,
-        // not just a ranking boost for imported words.
-        if (out.size < limit) {
-            commonBoost.filter { it.startsWith(lower) && it != lower }
-                .sortedWith(compareBy({ it.length }, { it }))
-                .forEach { if (out.size < limit) out.add(matchCase(prefix, it)) }
-        }
-        // Imported dictionary (SCOWL): exact-prefix, shortest first.
-        if (out.size < limit) {
-            val imported = index?.prefix(lower, 400, scanCap = 4000) ?: emptyList()
-            imported.sortedWith(compareBy(
-                { if (it in commonBoost) 0 else 1 }, { it.length }, { it }))
-                .forEach {
-                    if (out.size < limit) out.add(matchCase(prefix, it))
-                }
-        }
         if (out.size < limit) out.addAll(corrections(prefix, limit - out.size))
         return out.toList()
     }
@@ -157,44 +170,21 @@ object Dictionary {
         MyDictionary.suggest(prefix, recent, limit)
 
 
-    /** Common next words (small offline bigram table, Gboard-style). */
-    private val nextWords: Map<String, List<String>> = mapOf(
-        "thank" to listOf("you", "you!", "so"), "thanks" to listOf("for", "a", "so"),
-        "good" to listOf("morning", "night", "luck", "job"), "how" to listOf("are", "is", "much", "about"),
-        "i" to listOf("am", "will", "have", "think", "love", "need", "want"),
-        "see" to listOf("you", "it", "the"), "let" to listOf("me", "us", "know"),
-        "happy" to listOf("birthday", "to", "new"), "please" to listOf("let", "send", "wait", "help"),
-        "are" to listOf("you", "we", "they"), "is" to listOf("it", "there", "this"),
-        "the" to listOf("best", "first", "same", "other"), "in" to listOf("the", "a", "my"),
-        "on" to listOf("the", "my", "it"), "of" to listOf("the", "course", "my"),
-        "to" to listOf("the", "be", "you", "me", "do"), "for" to listOf("the", "you", "me", "your"),
-        "you" to listOf("are", "can", "have", "will", "too"), "we" to listOf("are", "can", "will", "have"),
-        "it" to listOf("is", "was", "will"), "this" to listOf("is", "was", "will"),
-        "that" to listOf("is", "was", "sounds"), "what" to listOf("is", "are", "do", "time"),
-        "where" to listOf("are", "is", "do"), "when" to listOf("is", "are", "will", "do"),
-        "will" to listOf("be", "you", "do"), "can" to listOf("you", "i", "we"),
-        "do" to listOf("you", "we", "it"), "have" to listOf("a", "to", "you", "the"),
-        "my" to listOf("name", "friend", "family", "phone"), "your" to listOf("name", "phone", "message"),
-        "very" to listOf("much", "good", "happy"), "so" to listOf("much", "sorry", "happy"),
-        "a" to listOf("lot", "little", "good", "few"), "be" to listOf("there", "careful", "happy"),
-        "am" to listOf("fine", "busy", "working", "here", "sorry", "ready"),
-        "going" to listOf("to", "home", "out"), "need" to listOf("to", "help", "you"),
-        "want" to listOf("to", "you"), "happy" to listOf("birthday", "to", "new"),
-        "sorry" to listOf("for", "about"), "welcome" to listOf("to", "back")
-    )
-
-    fun nextWord(prev: String, learned: List<String>): List<String> {
-        // Myanmar previous word -> bundled Myanmar bigrams (suffix match).
+    /**
+     * Next-word prediction (v2.48): authored trigram + bigram table
+     * in [NGramLogic]; learned pairs first. Unknown previous words
+     * still get generic candidates so the strip is not empty.
+     */
+    fun nextWord(prev: String, learned: List<String>,
+                 prevPrev: String? = null): List<String> {
         if (prev.any { it.code in 0x1000..0x109F }) {
-            return MyDictionary.nextWord(prev, learned)
+            return MyDictionary.nextWord(prev, learned, prevPrev = prevPrev)
         }
         val out = LinkedHashSet<String>()
         out.addAll(learned)
-        out.addAll(nextWords[prev.lowercase()] ?: emptyList())
-        // Unknown previous words still get useful offline candidates;
-        // otherwise the strip silently stays empty after most words.
+        out.addAll(NGramLogic.enNext(prev, prevPrev))
         if (out.isEmpty()) out.addAll(genericNextWords)
-        return out.take(6)
+        return out.take(8)
     }
 
     private val genericNextWords = listOf("and", "to", "you", "I", "is", "the")
@@ -230,8 +220,7 @@ object Dictionary {
             when {
                 w in extraSet -> 0.45
                 w in recentSet -> 0.4
-                w in words || w in commonBoost -> 0.25
-                else -> 0.0
+                else -> frequencyScore(w) / 4000.0
             }
         }
     }
