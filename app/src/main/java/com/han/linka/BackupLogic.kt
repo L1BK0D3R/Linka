@@ -42,7 +42,7 @@ object BackupLogic {
         "auto_space_after_punctuation" to 'b', "auto_aa" to 'b',
         "myanmar_smart_input" to 'b', "long_press_ms" to 'i',
         "double_tap_window_ms" to 'i',
-        "whatsapp_enter_newline" to 'b', "quick_paste" to 'b',
+        "whatsapp_enter_newline" to 'b', "quick_paste" to 'b', "otp_chip" to 'b',
         "language" to 's',
         // Currency converter (rates cache itself is not backed up)
         "currency_enabled" to 'b', "currency_default_target" to 's',

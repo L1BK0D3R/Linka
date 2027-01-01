@@ -200,6 +200,12 @@ class SettingsActivity : Activity() {
                   else "Microphone permission denied — voice input stays off")
             buildUi()
         }
+        if (requestCode == REQ_SMS_OTP) {
+            val granted = smsOtpGranted()
+            toast(if (granted) "SMS OTP permission granted"
+                  else "SMS OTP permission denied — OTP chip stays off for SMS")
+            buildUi()
+        }
         if (requestCode == REQ_PHOTOS) {
             val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
             toast(if (granted) "Photos permission granted"
@@ -354,9 +360,12 @@ class SettingsActivity : Activity() {
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED) "Microphone ✓"
                     else "Microphone ✗",
-                    if (photosGranted()) "Photos ✓" else "Photos ✗"
+                    if (photosGranted()) "Photos ✓" else "Photos ✗",
+                    if (smsOtpGranted()) "SMS OTP ✓" else "SMS OTP ✗",
+                    if (notificationAccessGranted()) "Email OTP ✓"
+                    else "Email OTP ✗"
                 ).joinToString(" • "),
-                "microphone mic photos photo gallery storage permission internet vibration"
+                "microphone mic photos photo gallery storage permission internet vibration sms otp code verification email notification"
             ) { listOf(permissionsCard()) },
             Page("About", Icon.GLOBE,
                 "Linka ${Updater.installedDisplay(this)} · website · update",
@@ -898,6 +907,30 @@ class SettingsActivity : Activity() {
                 returnToWizard = true
                 currentPage = "AI (Gemini)"
                 buildUi()
+            })
+            addView(dividerView())
+            val smsOtpOk = smsOtpGranted()
+            addView(wizardTask(
+                "8", "SMS OTP codes",
+                "Optional: show a one-time code from SMS as a paste chip " +
+                    "on the toolbar. The code stays in memory only and " +
+                    "expires in 10 minutes.",
+                if (smsOtpOk) "Granted" else "Optional",
+                if (smsOtpOk) "Granted" else "Allow SMS"
+            ) {
+                if (!smsOtpOk) requestSmsOtp()
+            })
+            addView(dividerView())
+            val emailOtpOk = notificationAccessGranted()
+            addView(wizardTask(
+                "9", "Email OTP codes",
+                "Optional: notification access lets Linka spot a code " +
+                    "in mail-app notifications (Gmail, Outlook…) and " +
+                    "show the same paste chip. Only mail apps are read.",
+                if (emailOtpOk) "Granted" else "Optional",
+                if (emailOtpOk) "Granted" else "Allow notifications"
+            ) {
+                if (!emailOtpOk) requestNotificationAccess()
             })
             addView(body(
                 "Privacy: microphone and photos are requested only for the features " +
@@ -3016,6 +3049,61 @@ class SettingsActivity : Activity() {
             })
         })
         addView(dividerView())
+        addView(switchRow("OTP paste chip",
+            "Show SMS/email one-time codes on the toolbar",
+            prefs.otpChip) { prefs.otpChip = it })
+        addView(dividerView())
+        val smsOk = smsOtpGranted()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(rowLabel("SMS OTP codes"))
+                addView(body("Reads incoming/recent SMS only to find a " +
+                    "one-time code for the paste chip. The code is kept " +
+                    "in memory only, expires in 10 minutes, and is " +
+                    "never stored or logged."))
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = if (smsOk) "Done" else "Grant ›"
+                textSize = 14f
+                setTextColor(primary)
+                setPadding(dp(12), dp(8), 0, dp(8))
+                if (!smsOk) setOnClickListener { requestSmsOtp() }
+            })
+        })
+        addView(dividerView())
+        val notifOk = notificationAccessGranted()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(rowLabel("Email OTP codes"))
+                addView(body("Android has no email permission for " +
+                    "keyboards, so this uses notification access: " +
+                    "Linka checks mail-app notifications (Gmail, " +
+                    "Outlook…) for a code and shows the paste chip. " +
+                    "Other apps' notifications are ignored. Optional."))
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = if (notifOk) "Done" else "Allow ›"
+                textSize = 14f
+                setTextColor(primary)
+                setPadding(dp(12), dp(8), 0, dp(8))
+                if (!notifOk) setOnClickListener {
+                    requestNotificationAccess()
+                }
+            })
+        })
+        addView(dividerView())
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(10), dp(16), dp(14))
             addView(body("Internet (AI panel only) and vibration " +
@@ -3768,6 +3856,93 @@ class SettingsActivity : Activity() {
         }
     }
 
+    /** Both halves: RECEIVE_SMS for live codes, READ_SMS for the
+     *  recent-inbox re-check when the keyboard opens. */
+    private fun smsOtpGranted(): Boolean =
+        checkSelfPermission(Manifest.permission.RECEIVE_SMS) ==
+            PackageManager.PERMISSION_GRANTED &&
+        checkSelfPermission(Manifest.permission.READ_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestSmsOtp() {
+        val perms = arrayOf(
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.READ_SMS)
+        val askedBefore = getSharedPreferences("linka", MODE_PRIVATE)
+            .getBoolean("sms_otp_asked", false)
+        if (askedBefore && !smsOtpGranted() &&
+            perms.none { shouldShowRequestPermissionRationale(it) }
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("SMS OTP codes")
+                .setMessage("SMS is blocked for this app. Open Android " +
+                    "app settings and allow SMS, then come back.")
+                .setPositiveButton("Open app settings") { _, _ ->
+                    startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Not now", null)
+                .showTr()
+            return
+        }
+        getSharedPreferences("linka", MODE_PRIVATE).edit()
+            .putBoolean("sms_otp_asked", true).apply()
+        if (perms.any { shouldShowRequestPermissionRationale(it) }) {
+            AlertDialog.Builder(this)
+                .setTitle("SMS OTP codes")
+                .setMessage("Linka looks for a one-time code in " +
+                    "incoming and recent SMS and shows it as a paste " +
+                    "chip on the toolbar. The code is kept in memory " +
+                    "only, expires in 10 minutes, and messages are " +
+                    "never stored or logged.")
+                .setPositiveButton("Continue") { _, _ ->
+                    requestPermissions(perms, REQ_SMS_OTP)
+                }
+                .setNegativeButton("Not now", null)
+                .showTr()
+        } else {
+            requestPermissions(perms, REQ_SMS_OTP)
+        }
+    }
+
+    /** Notification access (email OTP) is not a runtime
+     *  permission: the user toggles it in system settings. */
+    private fun notificationAccessGranted(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver, "enabled_notification_listeners")
+            ?: return false
+        return enabled.split(':').any { flat ->
+            val cn = android.content.ComponentName
+                .unflattenFromString(flat)
+            cn?.packageName == packageName &&
+                cn.className == OtpNotificationListener::class.java.name
+        }
+    }
+
+    private fun requestNotificationAccess() {
+        AlertDialog.Builder(this)
+            .setTitle("Email OTP codes")
+            .setMessage("Android will open Notification access " +
+                "settings. Turn on Linka there so it can spot a " +
+                "one-time code in mail-app notifications (Gmail, " +
+                "Outlook…) and show a paste chip. Only mail apps " +
+                "are checked; codes stay in memory only and " +
+                "expire in 10 minutes.")
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (e: Exception) {
+                    startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+            }
+            .setNegativeButton("Not now", null)
+            .showTr()
+    }
+
     private fun photoPermissions(): Array<String> =
         if (android.os.Build.VERSION.SDK_INT >= 34) arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -4116,6 +4291,7 @@ class SettingsActivity : Activity() {
         private const val REQ_IMPORT = 3
         private const val REQ_STICKER = 4
         private const val REQ_PHOTOS = 7
+        private const val REQ_SMS_OTP = 8
     }
 }
 

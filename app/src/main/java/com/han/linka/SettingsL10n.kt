@@ -165,6 +165,16 @@ object SettingsL10n {
         "Enable Linka first, then choose it here" to
             "Linka အရင် ဖွင့်ပြီးမှ ဒီမှာ ရွေးပါ",
         "Microphone permission" to "Microphone ခွင့်ပြုချက်",
+        "SMS OTP codes" to "SMS OTP code",
+        "Email OTP codes" to "Email OTP code",
+        "OTP paste chip" to "OTP paste chip",
+        "Show SMS/email one-time codes on the toolbar" to
+            "SMS/email code ကို toolbar မှာ ပြမယ်",
+        "Allow SMS" to "SMS ခွင့်ပြုရန်",
+        "Allow notifications" to "Notification ခွင့်ပြုရန်",
+        "SMS OTP permission granted" to "SMS OTP ခွင့်ပြုပြီးပြီ",
+        "SMS OTP permission denied — OTP chip stays off for SMS" to
+            "SMS OTP ငြင်းလိုက်တယ် — SMS chip မပေါ်ဘူး",
         "Only needed for voice typing. Linka does not record in the background." to
             "Voice နဲ့ စာရိုက်ဖို့ပဲ လိုတာ။ Linka က နောက်ကွယ်မှာ အသံ မဖမ်းဘူး။",
         "Granted" to "ခွင့်ပြုထား",

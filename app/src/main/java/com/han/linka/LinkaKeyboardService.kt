@@ -355,6 +355,16 @@ class LinkaKeyboardService : InputMethodService() {
     // actually changes, not on every cursor move while typing.
     private var lastSelStart = -1
     private var lastSelEnd = -1
+    // OTP chip (v2.50): code arrives via OtpStore (SMS receiver /
+    // email notification listener / recent-SMS re-check).
+    private val otpListener: () -> Unit = {
+        handler.post {
+            scheduleOtpExpiryRefresh()
+            updateSuggestionsSoon()
+        }
+    }
+    private val otpExpiryRunnable = Runnable { updateSuggestionsSoon() }
+    @Volatile private var lastOtpSmsCheckAt = 0L
     private var duckAddress = ""
     private var duckStatus = ""
     private var duckBusy = false
@@ -457,6 +467,7 @@ class LinkaKeyboardService : InputMethodService() {
         snippetStore = SnippetStore(this)
         language = prefs.language
         DictionaryAssets.loadAsync(this)
+        OtpStore.addListener(otpListener)
         val cm = getSystemService(ClipboardManager::class.java)
         cm?.addPrimaryClipChangedListener(clipboardListener)
         try {
@@ -470,6 +481,7 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        OtpStore.removeListener(otpListener)
         getSystemService(ClipboardManager::class.java)
             ?.removePrimaryClipChangedListener(clipboardListener)
         try { contentResolver.unregisterContentObserver(mediaObserver) }
@@ -1380,6 +1392,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (!incognito()) captureClipboard()
         scheduleClipboardRecheck()
+        checkRecentSmsOtp()
         refresh()
         // Show the English Shift state immediately when a new sentence
         // starts, including the first word in an empty text field.
@@ -1402,6 +1415,7 @@ class LinkaKeyboardService : InputMethodService() {
         // was hidden was never re-checked and no chip appeared.
         if (!incognito()) captureClipboard()
         scheduleClipboardRecheck()
+        checkRecentSmsOtp()
         updateSuggestionsSoon()
     }
 
@@ -5561,6 +5575,100 @@ class LinkaKeyboardService : InputMethodService() {
         }, 6_000L)
     }
 
+    /** Re-check the SMS inbox for a code from the last 10 minutes
+     *  (covers the keyboard process not running when the SMS
+     *  arrived). READ_SMS only; throttled; off the main thread;
+     *  the message text is dropped after extraction. */
+    private fun checkRecentSmsOtp() {
+        if (!::prefs.isInitialized || !prefs.otpChip) return
+        if (checkSelfPermission(Manifest.permission.READ_SMS) !=
+            PackageManager.PERMISSION_GRANTED) return
+        val now = System.currentTimeMillis()
+        if (now - lastOtpSmsCheckAt < 20_000) return
+        lastOtpSmsCheckAt = now
+        try {
+            clipboardExecutor.execute {
+                try {
+                    val since = now - OtpLogic.EXPIRY_MS
+                    contentResolver.query(
+                        android.provider.Telephony.Sms.Inbox.CONTENT_URI,
+                        arrayOf(
+                            android.provider.Telephony.Sms.BODY,
+                            android.provider.Telephony.Sms.DATE),
+                        android.provider.Telephony.Sms.DATE + " > ?",
+                        arrayOf(since.toString()),
+                        android.provider.Telephony.Sms.DATE + " DESC"
+                    )?.use { cursor ->
+                        var scanned = 0
+                        while (cursor.moveToNext() && scanned < 20) {
+                            scanned++
+                            val body = cursor.getString(0) ?: continue
+                            val date = cursor.getLong(1)
+                            if (OtpStore.offerText(
+                                    body, OtpLogic.Source.SMS, date, now)) {
+                                break
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    // No SMS access / provider gone: live receiver
+                    // path still works. Nothing logged.
+                }
+            }
+        } catch (e: Exception) {
+            // Executor shut down during destroy.
+        }
+    }
+
+    private fun scheduleOtpExpiryRefresh() {
+        handler.removeCallbacks(otpExpiryRunnable)
+        val entry = OtpStore.current() ?: return
+        val remaining = entry.atMs + OtpLogic.EXPIRY_MS -
+            System.currentTimeMillis()
+        if (remaining > 0) {
+            handler.postDelayed(otpExpiryRunnable, remaining + 500)
+        }
+    }
+
+    /** OTP paste chip + dismiss, or null. Shown on the plain
+     *  keyboard even in password/OTP fields (that is the point);
+     *  hidden in manual incognito and tool panels. */
+    private fun otpChipEntry(): OtpLogic.Entry? {
+        if (!prefs.otpChip || incognitoSession) return null
+        if (panel != Panel.KEYBOARD) return null
+        return OtpStore.current()
+    }
+
+    private fun addOtpChips(bar: LinearLayout, entry: OtpLogic.Entry) {
+        bar.addView(chip(entry.label()) {
+            val ic = currentInputConnection ?: return@chip
+            // Replace a partially typed copy of the same code.
+            val before = ic.getTextBeforeCursor(entry.code.length, 0)
+                ?.toString().orEmpty()
+            var partial = 0
+            for (len in entry.code.length - 1 downTo 1) {
+                if (before.endsWith(entry.code.substring(0, len))) {
+                    partial = len; break
+                }
+            }
+            if (partial > 0) ic.deleteSurroundingText(partial, 0)
+            ic.commitText(entry.code, 1)
+            OtpStore.consume(entry.code)
+            updateSuggestionsSoon()
+        }.apply {
+            contentDescription = "Paste " + entry.label()
+            setOnLongClickListener {
+                OtpStore.consume(entry.code)
+                updateSuggestionsSoon()
+                true
+            }
+        })
+        bar.addView(iconChip(Icon.CLOSE, "Dismiss OTP code") {
+            OtpStore.consume(entry.code)
+            updateSuggestionsSoon()
+        })
+    }
+
     private fun updateSuggestions() {
         if (voiceActive) {
             // Waveform + Stop live in buildVoiceToolbar; only the
@@ -5628,6 +5736,12 @@ class LinkaKeyboardService : InputMethodService() {
             })
             return
         }
+        // OTP chip (v2.50) first in the strip: it must show in
+        // password/OTP fields and alongside autofill chips, so it
+        // is added before the returns below. Later sections append
+        // after it (selection actions, PC state chips); the
+        // fieldLogin/incognito returns keep just the OTP chip.
+        otpChipEntry()?.let { addOtpChips(bar, it) }
         // Inline autofill chips live in the dedicated row; the
         // suggestion strip must never add/remove/re-parent them
         // (detaching a chip surface blanks it). Just make sure the

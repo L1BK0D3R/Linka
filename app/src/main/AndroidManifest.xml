@@ -21,6 +21,13 @@
     <!-- In-app update: install the APK downloaded from GitHub Releases.
          Android still asks the user to allow installs from this app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- OTP chip (v2.50): detect a one-time code in incoming SMS
+         and offer it as a paste chip on the toolbar. Requested at
+         runtime from Settings -> Permissions / setup; the code is
+         kept in memory only, expires in 10 minutes, and is never
+         stored or logged. Keyboard works fully without it. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
 
     <!-- Package visibility: without this, SpeechRecognizer
          .isRecognitionAvailable() returns false on Android 11+ and
@@ -94,6 +101,29 @@
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/method" />
+        </service>
+
+        <!-- OTP chip: incoming SMS codes (RECEIVE_SMS). -->
+        <receiver
+            android:name=".SmsOtpReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- OTP chip: email codes from mail-app notifications.
+             Optional notification access, granted by the user in
+             system settings; only mail apps are read. -->
+        <service
+            android:name=".OtpNotificationListener"
+            android:exported="true"
+            android:label="Linka email OTP codes"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
     </application>
 </manifest>

@@ -135,6 +135,13 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_QUICK_PASTE, true)
         set(v) = sp.edit().putBoolean(KEY_QUICK_PASTE, v).apply()
 
+    /** OTP paste chip (v2.50): SMS/email one-time code on the
+     *  toolbar. Needs SMS permission / notification access; the
+     *  code itself is memory-only and never stored. */
+    var otpChip: Boolean
+        get() = sp.getBoolean("otp_chip", true)
+        set(v) = sp.edit().putBoolean("otp_chip", v).apply()
+
     // ---- Currency converter (v2.23) ----
     var currencyEnabled: Boolean
         get() = sp.getBoolean("currency_enabled", true)
