@@ -112,9 +112,9 @@ fun main() {
         svc.contains("ToolbarTool(\"calculator\""))
     check("variable expansion wired",
         svc.contains("SnippetLogic.expand("))
-    check("version 2.46",
+    check("version 2.47",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.46\""))
+            .contains("versionName = \"2.47\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

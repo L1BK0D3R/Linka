@@ -36,11 +36,42 @@ object Dictionary {
         "line end member law car city community name team minute idea " +
         "kid body information back parent face others level office " +
         "door health person art war history party result change " +
-        "morning reason research girl boy moment air teacher force"
+        "morning reason research girl boy moment air teacher force " +
+        // Inflections SCOWL base-form list lacks (worked/works/helping
+        // were neither suggested nor known, so autocorrect could
+        // change them), plus places/apps Han actually types.
+        "worked works helping helps helped cleaned cleans cleaning " +
+        "cooked cooks shopping shopped travelled travels learned " +
+        "teaches taught reads reading writes wrote speaks spoke " +
+        "listens watched watches waits waited makes made takes took " +
+        "comes came sees saw knows knew thinks thought feels felt " +
+        "leaves left meets met pays paid sends sent receives " +
+        "typing typed types updates updated updating installs " +
+        "installed installing downloads downloaded downloading " +
+        "settings setting suggestions accounts payments prices " +
+        "markets shops buying bought selling sold holidays " +
+        "birthdays congratulations rooms guests towels phones " +
+        "computers keyboards words messages emails passwords " +
+        "qatar doha yangon mandalay myanmar burmese facebook " +
+        "messenger whatsapp youtube instagram tiktok telegram " +
+        "viber iphone android samsung honor google gmail wifi " +
+        "internet online offline salary salaries breakfasts " +
+        "running runs stopped stopping swimming driving drives " +
+        "drove flying flies flew sleeping sleeps slept eating " +
+        "eats ate drinking drinks drank playing plays played " +
+        "calling calls called talking talks talked asking asks " +
+        "asked answering answers answered opening opens opened " +
+        "closing closes closed starting starts started finishing " +
+        "finishes finished checking checks checked fixing fixes " +
+        "fixed building builds built testing tests tested " +
+        "changing changes changed moving moves moved living " +
+        "lives lived staying stays stayed visiting visits " +
+        "visited arriving arrives arrived leaving departing"
         ).split(" ").toSet()
 
     fun isKnownEnglish(word: String): Boolean =
-        word.lowercase() in words || index?.contains(word.lowercase()) == true
+        word.lowercase() in words || word.lowercase() in commonBoost ||
+            index?.contains(word.lowercase()) == true
 
     private val words: List<String> = (
         "the of and a to in is you that it he was for on are as with his they " +
@@ -75,7 +106,7 @@ object Dictionary {
      * Up to [limit] completions for [prefix]. Recent words win; matching is
      * case-insensitive and the typed capitalization is preserved.
      */
-    fun suggest(prefix: String, recent: List<String>, limit: Int = 6,
+    fun suggest(prefix: String, recent: List<String>, limit: Int = 12,
                 extra: List<String> = emptyList()): List<String> {
         if (prefix.isEmpty()) return recent.take(limit)
         val lower = prefix.lowercase()
@@ -98,9 +129,16 @@ object Dictionary {
             if (w.startsWith(lower) && w != lower) out.add(matchCase(prefix, w))
             if (out.size >= limit) break
         }
+        // Everyday forms (inflections/places/apps) — a real source,
+        // not just a ranking boost for imported words.
+        if (out.size < limit) {
+            commonBoost.filter { it.startsWith(lower) && it != lower }
+                .sortedWith(compareBy({ it.length }, { it }))
+                .forEach { if (out.size < limit) out.add(matchCase(prefix, it)) }
+        }
         // Imported dictionary (SCOWL): exact-prefix, shortest first.
         if (out.size < limit) {
-            val imported = index?.prefix(lower, 400) ?: emptyList()
+            val imported = index?.prefix(lower, 400, scanCap = 4000) ?: emptyList()
             imported.sortedWith(compareBy(
                 { if (it in commonBoost) 0 else 1 }, { it.length }, { it }))
                 .forEach {
@@ -115,7 +153,7 @@ object Dictionary {
      * Myanmar completions from the bundled dictionary (prefix,
      * segmentation and correction — see [MyDictionary]).
      */
-    fun suggestMyanmar(prefix: String, recent: List<String>, limit: Int = 6): List<String> =
+    fun suggestMyanmar(prefix: String, recent: List<String>, limit: Int = 12): List<String> =
         MyDictionary.suggest(prefix, recent, limit)
 
 
@@ -179,7 +217,7 @@ object Dictionary {
     )
 
     private fun correctionPool(lower: String): List<String> =
-        words + (index?.correctionCandidates(
+        words + commonBoost + (index?.correctionCandidates(
             lower, AutocorrectLogic.firstLetterVariants(lower))
             ?: emptyList())
 
@@ -207,7 +245,8 @@ object Dictionary {
     fun autoCorrect(word: String, recent: List<String>,
                     extra: List<String> = emptyList()): String? {
         val lower = word.lowercase()
-        if (lower in words || index?.contains(lower) == true ||
+        if (lower in words || lower in commonBoost ||
+            index?.contains(lower) == true ||
             recent.any { it.equals(word, true) } ||
             extra.any { it.equals(word, true) }) return null
         typoFixes[lower]?.let { return matchCase(word, it) }
@@ -221,7 +260,7 @@ object Dictionary {
     /** Spelling corrections, best (keyboard-weighted) first. */
     fun corrections(word: String, limit: Int = 3): List<String> {
         val lower = word.lowercase()
-        if (lower.length < 3 || lower in words ||
+        if (lower.length < 3 || lower in words || lower in commonBoost ||
             index?.contains(lower) == true) return emptyList()
         return AutocorrectLogic.rank(
             lower, correctionPool(lower), correctionBonus(emptyList(), emptyList()))

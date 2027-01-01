@@ -171,7 +171,11 @@ object MyDictionary {
         "မနက်ဖြန်တွေ့မယ် နောက်တွေ့မယ် ပြန်တွေ့ကြမယ် နှုတ်ဆက်ပါတယ် သွားတော့မယ်နော် " +
         "ချစ်တယ် အရမ်းချစ်တယ် သတိရတယ် လွမ်းတယ် တွေ့ချင်တယ် " +
         "ဟုတ်လား တကယ်လား တကယ်ပါ မယုံဘူး ယုံတယ် စိတ်ချပါ " +
-        "ပြဿနာမရှိဘူး ကိစ္စမရှိဘူး အရေးမကြီးဘူး ရပါတယ်နော် ဟုတ်ကဲ့ပါ"
+        "ပြဿနာမရှိဘူး ကိစ္စမရှိဘူး အရေးမကြီးဘူး ရပါတယ်နော် ဟုတ်ကဲ့ပါ " +
+        // Colloquial chat words the imported lists lack.
+        "တိုင်ပတ် ဒစ်လည် ချစ်သူ မိန်းမ ကိုကို ညီမလေး မောင်လေး " +
+        "အစ်ကိုကြီး အစ်မကြီး ဟုတ်ပြီ ရပြီ သိပြီ တွေ့ပြီ ပို့ပြီ " +
+        "ပြီးသွားပြီ မရသေးဘူး မပြီးသေးဘူး အဆင်ပြေရဲ့လား"
         ).split(" ").distinct()
 
     // Verb stems expanded with particles below.
@@ -229,7 +233,7 @@ object MyDictionary {
      * then prefix matches, then segmentation completions, then
      * one-edit corrections when nothing else matched.
      */
-    fun suggest(prefix: String, recent: List<String>, limit: Int = 6): List<String> {
+    fun suggest(prefix: String, recent: List<String>, limit: Int = 12): List<String> {
         val out = LinkedHashSet<String>()
         for (w in recent) {
             if (!w.any { it.code in 0x1000..0x109F }) continue
@@ -247,7 +251,7 @@ object MyDictionary {
             .forEach { if (out.size < limit) out.add(it) }
         // 1b) Imported dictionary prefix completion.
         if (out.size < limit) {
-            index?.prefix(prefix, limit)?.forEach {
+            index?.prefix(prefix, limit, scanCap = 2000)?.forEach {
                 if (out.size < limit) out.add(it)
             }
         }

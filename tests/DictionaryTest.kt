@@ -81,6 +81,26 @@ fun main() {
         MyDictionary.suggest("ကျေးဇူ", emptyList())
             .any { it.startsWith("ကျေးဇူး") })
 
+    // v2.47: inflections/places/apps SCOWL base forms lacked are
+    // suggested, known, and never autocorrected away.
+    for (w in listOf("worked", "works", "helping", "settings",
+            "qatar", "facebook", "quickly", "learning", "updates")) {
+        check("everyday known $w", Dictionary.isKnownEnglish(w))
+        check("everyday not corrected $w",
+            Dictionary.autoCorrect(w, emptyList()) == null)
+    }
+    check("worki -> working", "working" in
+        Dictionary.suggest("worki", emptyList()))
+    check("helpi -> helping", "helping" in
+        Dictionary.suggest("helpi", emptyList()))
+    check("qa -> qatar", "qatar" in Dictionary.suggest("qa", emptyList()))
+    check("faceb -> facebook", "facebook" in
+        Dictionary.suggest("faceb", emptyList()))
+    check("more than six candidates scroll",
+        Dictionary.suggest("th", emptyList()).size > 6)
+    check("myanmar colloquial completion",
+        MyDictionary.suggest("တိုင်ပ", emptyList()).any { it == "တိုင်ပတ်" })
+
     // Context next-word.
     check("i am context", Dictionary.nextWord("am", emptyList())
         .contains("fine"))

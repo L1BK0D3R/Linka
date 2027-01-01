@@ -26,7 +26,7 @@ object SmartSuggestionLogic {
         prefix: String,
         learned: List<String>,
         contextNext: List<String>,
-        limit: Int = 6
+        limit: Int = 12
     ): List<String> {
         if (prefix.isEmpty() || limit <= 0) return emptyList()
         val lower = prefix.lowercase()
