@@ -1,4 +1,4 @@
-// v2.44: recent order + hold settings; docked drag bar removed.
+// v2.45: recent order + hold settings; docked drag bar removed.
 import com.han.linka.RecentToolsLogic
 import com.han.linka.ToolRegistry
 import java.io.File
@@ -24,8 +24,8 @@ fun main() {
     check("no drag bar", !svc.contains("buildDockedResizeHandle") && !svc.contains("Drag to resize keyboard"))
     check("hold settings", svc.contains("ToolRegistry.byId(it)?.settingsPage"))
     check("recent recorded", svc.contains("recordRecentTool(tool.id)"))
-    check("version 2.44", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.44\""))
+    check("version 2.45", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.45\""))
     println("RecentToolsTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

@@ -1867,7 +1867,7 @@ class SettingsActivity : Activity() {
                         "dictionary" -> Icon.BOOK
                         "snippets" -> Icon.SNIPPET
                         "calculator" -> Icon.CALCULATOR
-                        "translate" -> Icon.TRANSLATE
+                        "translate" -> Icon.GLOBE
                         "password" -> Icon.LOCK
                         "sticker" -> Icon.STICKER
                         "emoji" -> Icon.EMOJI

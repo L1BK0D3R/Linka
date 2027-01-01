@@ -16,8 +16,8 @@ fun main() {
         "app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
     check("service delegates", svc.contains("CalculatorPanel.build("))
     check("calc code moved", !svc.contains("CalculatorLogic.appendKey"))
-    check("version 2.44", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.44\""))
+    check("version 2.45", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.45\""))
     println("PanelExtractionTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

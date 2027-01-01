@@ -1634,8 +1634,12 @@ class LinkaKeyboardService : InputMethodService() {
         }
         autofillRow = row
         autofillRowInner = inner
-        // Index 1 = directly under the toolbar, above the keyboard.
-        view.addView(row, minOf(1, view.childCount))
+        // Directly under the toolbar, above the keyboard: index 1
+        // docked, index 2 floating (drag handle sits above the
+        // toolbar there) — v2.45 audit.
+        view.addView(row, minOf(
+            ToolbarStripLogic.autofillRowIndex(prefs.floatingMode),
+            view.childCount))
         return inner
     }
 
@@ -2109,10 +2113,21 @@ class LinkaKeyboardService : InputMethodService() {
         // The live Translate editor has its own Done/Cancel controls.
         // Hide the normal toolbar while composing so the editor and
         // keyboard can fit inside the docked safe display area.
-        if (translateCapture || noteCapture) return View(this).apply {
+        if (translateCapture || noteCapture) {
+            // No strip in capture: drop stale references to the
+            // previous toolbar's suggestion bar / tool views so
+            // updateSuggestions() and the hide animation can never
+            // act on detached views (v2.45 audit).
+            suggestionBar = null
+            toolbarToolViews = emptyList()
+            toolbarTypingState = false
+            toolbarToolsHidden = false
+            toolbarUserUnhidden = false
+            return View(this).apply {
             tag = toolbarTag
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0)
+            }
         }
         val container = LinearLayout(this).apply {
             tag = toolbarTag
@@ -2136,6 +2151,11 @@ class LinkaKeyboardService : InputMethodService() {
         // the right over it (Gboard-style), so nothing else can be
         // tapped by accident mid-dictation.
         if (voiceActive) {
+            suggestionBar = null
+            toolbarToolViews = emptyList()
+            toolbarTypingState = false
+            toolbarToolsHidden = false
+            toolbarUserUnhidden = false
             container.addView(buildVoiceToolbar())
             return container
         }
@@ -2151,14 +2171,15 @@ class LinkaKeyboardService : InputMethodService() {
         val pinnedCount = mainRowIds.size
         val screenDp = resources.displayMetrics.widthPixels /
             resources.displayMetrics.density
-        // Exact fit: root padding (5+5) + row padding (6+6) = 22dp,
-        // each button also carries 1+1dp margins. While typing, the
-        // extra left-side visibility control gets its own button slot.
+        // Fit the width actually available: the floating card is
+        // narrower than the screen, and sizing from the screen
+        // clipped ⋯ / squeezed suggestions there (v2.45 audit).
+        val availableDp = if (prefs.floatingMode)
+            currentFrame().widthDp.toFloat() else screenDp
         val typing = isTypingToken()
-        val buttonSlots = pinnedCount + 1 + if (typing) 1 else 0
-        toolbarButtonDp = minOf(prefs.toolbarIconSizeDp + 24,
-            ((screenDp - 22) / buttonSlots.coerceAtLeast(1)).toInt() - 2)
-            .coerceAtLeast(28)
+        toolbarButtonDp = ToolbarStripLogic.buttonDp(
+            availableDp.toInt(), pinnedCount, typing,
+            prefs.toolbarIconSizeDp)
         val toolViews = mutableListOf<View>()
         if (typing) {
             lateinit var visibilityToggle: View
@@ -2345,6 +2366,9 @@ class LinkaKeyboardService : InputMethodService() {
     private fun overflowPanelActive(): Boolean {
         val mainRowIds = PcToggleLogic.mainRowToolIds(
             prefs.toolbarTools, Prefs.MAX_TOOLBAR_TOOLS)
+        // Incognito lives only in ⋯ extras; highlight ⋯ while it
+        // is on so the privacy state is never invisible.
+        if (incognito()) return true
         return toolbarCatalog().any {
             it.isActive(panel) && it.id !in mainRowIds }
     }
@@ -2472,7 +2496,10 @@ class LinkaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(7), dp(3), dp(7), dp(8))
         }
-        fun sectionTitle(text: String, pinnedSection: Boolean) {
+        fun sectionTitle(
+            text: String, pinnedSection: Boolean,
+            dropTarget: Boolean = true
+        ) {
             grid.addView(TextView(this).apply {
                 this.text = text
                 textSize = 11f
@@ -2480,7 +2507,7 @@ class LinkaKeyboardService : InputMethodService() {
                 setTextColor(palette.mutedText)
                 setPadding(dp(6), dp(8), dp(6), dp(2))
                 // Drop on the header = pin to end / unpin.
-                setOnDragListener { _, event ->
+                if (dropTarget) setOnDragListener { _, event ->
                     when (event.action) {
                         android.view.DragEvent.ACTION_DRAG_STARTED ->
                             event.localState is String
@@ -2489,7 +2516,11 @@ class LinkaKeyboardService : InputMethodService() {
                             if (dragged != null) applyToolbarDrop(
                                 ToolbarArrangeLogic.dropOnSection(
                                     prefs.toolbarTools, dragged,
-                                    pinnedSection, Prefs.MAX_TOOLBAR_TOOLS))
+                                    pinnedSection, Prefs.MAX_TOOLBAR_TOOLS),
+                                fullRejection = pinnedSection &&
+                                    dragged !in prefs.toolbarTools &&
+                                    prefs.toolbarTools.size >=
+                                        Prefs.MAX_TOOLBAR_TOOLS)
                             true
                         }
                         else -> true
@@ -2530,6 +2561,9 @@ class LinkaKeyboardService : InputMethodService() {
         }) else addGrid(pinnedItems)
         sectionTitle("MORE TOOLS", false)
         addGrid(moreItems)
+        // Extras are actions, not pinnable tools — separate them
+        // so they don't look drag-arrangeable (v2.45 audit).
+        sectionTitle("ACTIONS", false, dropTarget = false)
         addGrid(extraItems)
         container.addView(ScrollView(this).apply {
             isFillViewport = true
@@ -2600,7 +2634,11 @@ class LinkaKeyboardService : InputMethodService() {
                             if (dragged != null && item.toolId != null)
                                 applyToolbarDrop(ToolbarArrangeLogic.drop(
                                     prefs.toolbarTools, dragged, item.toolId,
-                                    item.pinned, Prefs.MAX_TOOLBAR_TOOLS))
+                                    item.pinned, Prefs.MAX_TOOLBAR_TOOLS),
+                                    fullRejection = item.pinned &&
+                                        dragged !in prefs.toolbarTools &&
+                                        prefs.toolbarTools.size >=
+                                            Prefs.MAX_TOOLBAR_TOOLS)
                             true
                         }
                         android.view.DragEvent.ACTION_DRAG_ENDED -> {
@@ -2612,10 +2650,15 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    /** Persist a drag-arrange result; toast when the toolbar is full. */
-    private fun applyToolbarDrop(result: List<String>?) {
+    /** Persist a drag-arrange result; toast only when a pin was
+     *  actually rejected because the toolbar is full — a no-change
+     *  drop (same tool, overflow on overflow) is silent even at
+     *  8 pinned (v2.45 audit). */
+    private fun applyToolbarDrop(
+        result: List<String>?, fullRejection: Boolean = false
+    ) {
         if (result == null) {
-            if (prefs.toolbarTools.size >= Prefs.MAX_TOOLBAR_TOOLS)
+            if (fullRejection)
                 Toast.makeText(this,
                     "Toolbar full (${Prefs.MAX_TOOLBAR_TOOLS} max) — drag one down first",
                     Toast.LENGTH_SHORT).show()
@@ -5548,6 +5591,15 @@ class LinkaKeyboardService : InputMethodService() {
             inflateInlineChips()
             return
         }
+        // Tool panels keep an empty strip (v2.45 audit): word
+        // suggestions / paste / calculator / currency / email / PC
+        // state chips belong to the plain keyboard. They used to
+        // leak above open panels — and tapping a PC state chip
+        // there kicked the user out of the panel. Search, capture
+        // and autofill strips above are unaffected; closing the
+        // panel rebuilds the strip via refreshToolbar().
+        if (!ToolbarStripLogic.stripSuggestionsAllowed(
+                panel == Panel.KEYBOARD)) return
         // Selection actions (v2.38): text selected in the host app
         // turns the strip into an action bar (Copy/Cut/Paste/
         // Translate/AI/Dictionary + context actions). Keyboard
