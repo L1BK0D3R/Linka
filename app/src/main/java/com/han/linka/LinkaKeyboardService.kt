@@ -195,6 +195,11 @@ class LinkaKeyboardService : InputMethodService() {
     private var toolbarTypingState: Boolean? = null
     // Only while a typed token is active, the former Edit slot controls pinned-tool visibility.
     private var toolbarUserUnhidden = false
+    // True while the selection-action bar owns the strip (v2.46):
+    // pinned tools are not built at all then, so the actions get
+    // the full strip width like suggestion text does while typing.
+    private var selectionBarActive = false
+    private var suggestionScroll: HorizontalScrollView? = null
     /** Main-row tool button width; shrinks when many tools (up to 8) are pinned. */
     private var toolbarButtonDp = 44
     private var lastSuggestionSignature: String = ""
@@ -2119,6 +2124,8 @@ class LinkaKeyboardService : InputMethodService() {
             // updateSuggestions() and the hide animation can never
             // act on detached views (v2.45 audit).
             suggestionBar = null
+            suggestionScroll = null
+            selectionBarActive = false
             toolbarToolViews = emptyList()
             toolbarTypingState = false
             toolbarToolsHidden = false
@@ -2152,6 +2159,8 @@ class LinkaKeyboardService : InputMethodService() {
         // tapped by accident mid-dictation.
         if (voiceActive) {
             suggestionBar = null
+            suggestionScroll = null
+            selectionBarActive = false
             toolbarToolViews = emptyList()
             toolbarTypingState = false
             toolbarToolsHidden = false
@@ -2177,6 +2186,12 @@ class LinkaKeyboardService : InputMethodService() {
         val availableDp = if (prefs.floatingMode)
             currentFrame().widthDp.toFloat() else screenDp
         val typing = isTypingToken()
+        // Selection actions own the whole strip (v2.46, Han: show
+        // the full action items like suggestion text): pinned
+        // tools used to stay visible and squeeze the action chips
+        // into the leftover width, hiding most of them off-scroll.
+        val selectionBar = selectionActionsWillShow()
+        selectionBarActive = selectionBar
         toolbarButtonDp = ToolbarStripLogic.buttonDp(
             availableDp.toInt(), pinnedCount, typing,
             prefs.toolbarIconSizeDp)
@@ -2202,7 +2217,8 @@ class LinkaKeyboardService : InputMethodService() {
             visibilityToggle.tag = "toolbar_visibility"
             row.addView(visibilityToggle)
         }
-        for (tool in toolbarCatalog().filter { it.id in mainRowIds }
+        for (tool in if (selectionBar) emptyList()
+            else toolbarCatalog().filter { it.id in mainRowIds }
             .sortedBy { mainRowIds.indexOf(it.id) }) {
             val button = toolbarButton(tool.icon, tool.label, tool.panel,
                 tool.isActive(panel), tool.action,
@@ -2220,9 +2236,13 @@ class LinkaKeyboardService : InputMethodService() {
         suggestionBar = bar
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            // Fading edge hints there are more chips to scroll to.
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             addView(bar)
         }
+        suggestionScroll = scroll
         row.addView(scroll)
         val more = moreButton()
         more.tag = "more"
@@ -2797,8 +2817,9 @@ class LinkaKeyboardService : InputMethodService() {
             captureActive = emojiSearchMode || langPickerSide != null ||
                 gifSearchCapture || emojiSearchCapture || translateCapture ||
                 noteCapture || dictCapture,
-            // A selection means the user is editing, not composing:
-            // keep every tool visible (Edit/Copy/Cut one tap away).
+            // A selection means the user is editing, not composing.
+            // The action bar replaces the strip instead (v2.46):
+            // pinned tools hide so every action is reachable.
             hasSelection =
                 !currentInputConnection?.getSelectedText(0).isNullOrEmpty())
 
@@ -2812,7 +2833,32 @@ class LinkaKeyboardService : InputMethodService() {
             System.currentTimeMillis(),
             panel == Panel.KEYBOARD, pcMode(), fieldLogin, incognito())
 
+    /**
+     * Will updateSuggestions() raise the selection-action bar?
+     * Mirrors its gates exactly (search/capture/autofill strips
+     * keep priority; password/login/incognito never raise it), so
+     * the toolbar only yields its width when actions will show.
+     */
+    private fun selectionActionsWillShow(): Boolean {
+        if (voiceActive || panel != Panel.KEYBOARD) return false
+        if (fieldLogin || incognito()) return false
+        if (emojiSearchMode || gifSearchMode || langPickerSide != null) return false
+        if (translateCapture || noteCapture) return false
+        if (gifSearchCapture || emojiSearchCapture) return false
+        if (inlineSuggestions.isNotEmpty() &&
+            Build.VERSION.SDK_INT >= 30) return false
+        val selected = currentInputConnection
+            ?.getSelectedText(0)?.toString()
+        return SelectionActionsLogic.cleaned(selected).isNotEmpty()
+    }
+
     private fun updateToolbarToolsForTyping() {
+        // Selection boundary: rebuild the row so pinned tools
+        // leave (full-width action strip) or return (suggestions).
+        if (selectionActionsWillShow() != selectionBarActive) {
+            refreshToolbar()
+            return
+        }
         // Only an actual typed token activates the Hide/Unhide control.
         // A Paste photo chip by itself must not replace Text Edit or
         // hide the tools the user pinned in Settings.
@@ -5612,6 +5658,11 @@ class LinkaKeyboardService : InputMethodService() {
             val actions = SelectionActionsLogic.actionsFor(
                 selected, hasClipboardText())
             if (actions.isNotEmpty()) {
+                // Always start at the first action, never mid-scroll
+                // left over from suggestions (v2.46).
+                suggestionScroll?.post {
+                    suggestionScroll?.scrollTo(0, 0)
+                }
                 for (action in actions) {
                     bar.addView(selectionActionChip(
                         action,
