@@ -269,6 +269,8 @@ class LinkaKeyboardService : InputMethodService() {
     // v2.15: back in emoji/GIF search collapses only the keys;
     // field + results stay. Tap field / show-keyboard bar to expand.
     private var searchKeysCollapsed = false
+    /** Keys under a split panel collapsed by back (v2.54). */
+    private var panelKeysCollapsed = false
     private var emojiSearchField: EditText? = null
     private var emojiResultsBox: LinearLayout? = null
     private var emojiChipsBox: LinearLayout? = null
@@ -503,14 +505,12 @@ class LinkaKeyboardService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     /**
-     * System back in emoji/GIF search first collapses only the keys
-     * (v2.15): field + results stay on screen. Back again, or back
-     * in any other panel/capture, hides the IME only and keeps the
-     * state, so reopening in the same field returns to it
-     * (onStartInputView restores instead of resetting). Leaving a
-     * panel/search is the explicit ✕ / ‹ inside it. Only a
-     * transient overlay (alternates / skin tones) still closes in
-     * place on back.
+     * System back (v2.54, all panels): first back hides the keys
+     * under a split panel (dictionary, translate, notepad editor,
+     * language picker, emoji/GIF search) and keeps the panel;
+     * second back closes the panel to the main keyboard. Full
+     * panels (no keys under them) close on the first back. A
+     * transient overlay still closes in place first.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
@@ -518,16 +518,14 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchMode || gifSearchMode || emojiSearchCapture ||
                 gifSearchCapture || translateCapture || noteCapture ||
                 dictCapture || langPickerSide != null
-            val searchKeysVisible = panel == Panel.EMOJI &&
-                (emojiSearchMode || gifSearchMode) && !searchKeysCollapsed
             when (BackPreserveLogic.backAction(
                 (overlay?.childCount ?: 0) > 0, panelOrCaptureOpen,
-                searchKeysVisible)) {
+                keysUnderPanelVisible())) {
                 BackPreserveLogic.Action.HIDE_OVERLAY -> hideOverlay()
-                BackPreserveLogic.Action.COLLAPSE_SEARCH_KEYS ->
-                    collapseSearchKeys()
-                BackPreserveLogic.Action.HIDE_IME_PRESERVE ->
-                    hideImePreservingPanel()
+                BackPreserveLogic.Action.COLLAPSE_PANEL_KEYS ->
+                    collapsePanelKeys()
+                BackPreserveLogic.Action.CLOSE_PANEL ->
+                    closePanelOnBack()
                 BackPreserveLogic.Action.SYSTEM_HIDE ->
                     return super.onKeyDown(keyCode, event)
             }
@@ -535,6 +533,51 @@ class LinkaKeyboardService : InputMethodService() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** True when letter keys are showing under a split panel. */
+    private fun keysUnderPanelVisible(): Boolean =
+        !panelKeysCollapsed && when {
+            panel == Panel.EMOJI && (emojiSearchMode || gifSearchMode) ->
+                !searchKeysCollapsed
+            panel == Panel.DICTIONARY -> true
+            panel == Panel.TRANSLATE ->
+                langPickerSide != null || translateCapture
+            panel == Panel.NOTEPAD -> noteCapture
+            else -> false
+        }
+
+    /** First back: hide keys, keep the panel (v2.54). */
+    private fun collapsePanelKeys() {
+        panelKeysCollapsed = true
+        if (panel == Panel.EMOJI) searchKeysCollapsed = true
+        showPanel(panel)
+    }
+
+    /** Show-keyboard bar: keys back under the panel (v2.54). */
+    private fun expandPanelKeys() {
+        panelKeysCollapsed = false
+        searchKeysCollapsed = false
+        showPanel(panel)
+        updateSuggestionsSoon()
+    }
+
+    /** Second back: close the panel to the main keyboard. */
+    private fun closePanelOnBack() {
+        panelKeysCollapsed = false
+        searchKeysCollapsed = false
+        if (noteCapture) {
+            saveNoteDraft()
+            noteCapture = false
+            notePreview = null
+        }
+        translateCapture = false
+        translateCursorPosition = null
+        clearTranslateMyanmarState()
+        translateCapturePreview = null
+        translateCaptureCount = null
+        refreshToolbar()
+        showPanel(Panel.KEYBOARD)
     }
 
     /** Hide without touching panel/search/capture state (v2.14). */
@@ -556,17 +599,12 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Back in search: hide only the keys, keep field+results (v2.15). */
-    private fun collapseSearchKeys() {
-        searchKeysCollapsed = true
-        showPanel(Panel.EMOJI)
-    }
+    private fun collapseSearchKeys() = collapsePanelKeys()
 
     /** Tap search field / show-keyboard bar: keys back (v2.15). */
     private fun expandSearchKeys() {
-        if (!searchKeysCollapsed) return
-        searchKeysCollapsed = false
-        showPanel(Panel.EMOJI)
-        updateSuggestionsSoon()
+        if (!searchKeysCollapsed && !panelKeysCollapsed) return
+        expandPanelKeys()
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
@@ -1352,6 +1390,7 @@ class LinkaKeyboardService : InputMethodService() {
             emojiSearchMode = false; emojiSearchCapture = false; dictCapture = false
             gifSearchMode = false; gifSearchCapture = false
             searchKeysCollapsed = false
+            panelKeysCollapsed = false
             splitPrevLanguage = null
             langPickerSide = null; setSearchQuery(SearchField.LANG, "")
             panel = Panel.KEYBOARD
@@ -2015,15 +2054,25 @@ class LinkaKeyboardService : InputMethodService() {
                 searchResultsHeightDp())
         // Language picker split: field + list above a full keyboard.
         panel == Panel.TRANSLATE && langPickerSide != null ->
-            panelHeightDp() + 46 + 252
+            (if (panelKeysCollapsed)
+                BackPreserveLogic.SEARCH_SHOW_BAR_DP
+             else panelHeightDp()) + 46 + 252
         // One Translate composer above the keyboard.
         panel == Panel.TRANSLATE && translateCapture ->
-            translateCaptureKeyboardHeightDp() + 340
+            (if (panelKeysCollapsed)
+                BackPreserveLogic.SEARCH_SHOW_BAR_DP
+             else translateCaptureKeyboardHeightDp()) + 340
         panel == Panel.EMOJI -> emojiPanelHeightDp()
         // Notepad editor: header + preview + actions above the keys.
-        panel == Panel.NOTEPAD && noteCapture -> panelHeightDp() + 176
+        panel == Panel.NOTEPAD && noteCapture ->
+            (if (panelKeysCollapsed)
+                BackPreserveLogic.SEARCH_SHOW_BAR_DP
+             else panelHeightDp()) + 176
         // Dictionary: search + entry above the keys.
-        panel == Panel.DICTIONARY -> panelHeightDp() + 264
+        panel == Panel.DICTIONARY ->
+            (if (panelKeysCollapsed)
+                BackPreserveLogic.SEARCH_SHOW_BAR_DP
+             else panelHeightDp()) + 264
         // Calculator: header + expression + preview sit above 5 key
         // rows; at plain keyboard height each row shrank to ~35dp
         // (keys looked squashed, v2.51 screenshot). Extra height
@@ -2568,9 +2617,7 @@ class LinkaKeyboardService : InputMethodService() {
             toggleFloating()
         })
         extraItems.add(OverflowItem(Icon.HIDE_KEYBOARD, "Hide keyboard", false) {
-            if (panel == Panel.EMOJI &&
-                (emojiSearchMode || gifSearchMode) && !searchKeysCollapsed)
-                collapseSearchKeys()
+            if (keysUnderPanelVisible()) collapsePanelKeys()
             else hideImePreservingPanel()
         })
 
@@ -3017,6 +3064,7 @@ class LinkaKeyboardService : InputMethodService() {
             restoreSplitLanguage()
         }
         if (target != Panel.EMOJI) searchKeysCollapsed = false
+        if (changed) panelKeysCollapsed = false
         panel = target
         if (changed && root != null && contentFrame != null) refreshToolbar()
         val frame = contentFrame ?: return
@@ -7869,7 +7917,9 @@ class LinkaKeyboardService : InputMethodService() {
             showPanel(Panel.KEYBOARD)
         })
         container.addView(actions)
-        container.addView(buildKeyboard())
+        container.addView(
+            if (panelKeysCollapsed) buildShowKeyboardBar()
+            else buildKeyboard())
         return container
     }
 
@@ -9543,7 +9593,9 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(body)
         })
-        container.addView(buildKeyboard())
+        container.addView(
+            if (panelKeysCollapsed) buildShowKeyboardBar()
+            else buildKeyboard())
         return container
     }
 
@@ -9720,7 +9772,9 @@ class LinkaKeyboardService : InputMethodService() {
                 addView(list)
             })
             fillLangList(list)
-            container.addView(buildKeyboard())
+            container.addView(
+                if (panelKeysCollapsed) buildShowKeyboardBar()
+                else buildKeyboard())
             return container
         }
 
@@ -10080,8 +10134,10 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(body)
         })
-        container.addView(buildKeyboard(
-            heightDp = translateCaptureKeyboardHeightDp()))
+        container.addView(
+            if (panelKeysCollapsed) buildShowKeyboardBar()
+            else buildKeyboard(
+                heightDp = translateCaptureKeyboardHeightDp()))
         return container
     }
 

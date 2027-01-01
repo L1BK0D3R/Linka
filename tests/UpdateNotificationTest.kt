@@ -55,8 +55,8 @@ fun main() {
     check("calculator extra height",
         service.contains("panel == Panel.CALCULATOR -> panelHeightDp() +"))
 
-    check("version 2.53", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.53\""))
+    check("version 2.54", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.54\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

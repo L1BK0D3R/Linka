@@ -2,7 +2,7 @@ package com.han.linka
 
 import java.io.File
 
-/** Back collapses search keys first; then hides IME preserving; ✕/‹ exits. */
+/** v2.54: back collapses panel keys first; second back closes panel. */
 private var failures = 0
 private var checks = 0
 private fun check(name: String, cond: Boolean) {
@@ -11,9 +11,9 @@ private fun check(name: String, cond: Boolean) {
 }
 
 fun main() {
-    val A = BackPreserveLogic.Action.HIDE_IME_PRESERVE
+    val A = BackPreserveLogic.Action.CLOSE_PANEL
     // Search/panel/capture open -> back hides IME only, state kept.
-    check("emoji/gif search back preserves",
+    check("panel back closes panel",
         BackPreserveLogic.backAction(false, true) == A)
     check("overlay back closes overlay first",
         BackPreserveLogic.backAction(true, true) ==
@@ -21,8 +21,8 @@ fun main() {
     // v2.15: back in emoji/GIF search collapses keys only.
     check("search keys visible back collapses keys",
         BackPreserveLogic.backAction(false, true, true) ==
-            BackPreserveLogic.Action.COLLAPSE_SEARCH_KEYS)
-    check("search keys collapsed back hides preserving",
+            BackPreserveLogic.Action.COLLAPSE_PANEL_KEYS)
+    check("keys collapsed back closes panel",
         BackPreserveLogic.backAction(false, true, false) == A)
     check("overlay wins over collapse",
         BackPreserveLogic.backAction(true, true, true) ==
@@ -87,17 +87,19 @@ fun main() {
         .substringBefore("override fun onKeyUp")
     check("back does not exit emoji search", !onKeyDown.contains("exitEmojiSearch"))
     check("back does not exit gif search", !onKeyDown.contains("exitGifSearch"))
-    check("back does not close panel", !onKeyDown.contains("showPanel(Panel.KEYBOARD)"))
-    check("back hides preserving", onKeyDown.contains("hideImePreservingPanel()"))
-    check("back collapses search keys", onKeyDown.contains("collapseSearchKeys()"))
+    check("second back closes panel", onKeyDown.contains("closePanelOnBack()"))
+    check("back collapses panel keys", onKeyDown.contains("collapsePanelKeys()"))
+    check("all split panels collapse",
+        svc.contains("panel == Panel.DICTIONARY -> true") &&
+            svc.contains("panel == Panel.NOTEPAD -> noteCapture"))
     check("collapsed shows show-keyboard bar",
         svc.contains("buildShowKeyboardBar()"))
     check("tap field expands keys",
         svc.contains("if (searchKeysCollapsed) expandSearchKeys()"))
     check("collapse does not hide IME",
-        svc.substringAfter("private fun collapseSearchKeys()")
-            .substringBefore("private fun expandSearchKeys()")
-            .let { !it.contains("requestHideSelf") && it.contains("showPanel(Panel.EMOJI)") })
+        svc.substringAfter("private fun collapsePanelKeys()")
+            .substringBefore("private fun expandPanelKeys()")
+            .let { !it.contains("requestHideSelf") && it.contains("showPanel(panel)") })
     check("explicit chevron still exits search",
         svc.contains("if (forGif) exitGifSearch() else exitEmojiSearch()"))
     check("onStart restores preserved",
@@ -114,8 +116,8 @@ fun main() {
     check("search results pref shared",
         File("app/src/main/java/com/han/linka/Prefs.kt").readText()
             .contains("\"search_results_height_dp\""))
-    check("version 2.26",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.26\""))
+    check("version 2.54",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.54\""))
 
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

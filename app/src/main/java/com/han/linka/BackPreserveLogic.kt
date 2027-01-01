@@ -1,18 +1,18 @@
 package com.han.linka
 
 /**
- * System-back behaviour (v2.15): in emoji/GIF search, back first
- * collapses only the keys area — the search field, chips and results
- * stay on screen, and tapping the field (or the show-keyboard bar)
- * brings the keys back. Back again (keys already collapsed), or back
- * in any other panel/capture, hides the IME only and keeps the state,
- * so reopening in the same field returns to it. Leaving a
- * panel/search is the explicit ✕ / ‹ inside the panel, never system
- * back. A transient overlay (alternates / skin tones) still closes
- * in place on back.
+ * System-back behaviour: in any panel with keys under it (emoji/GIF
+ * search, dictionary, translate, notepad editor, language picker),
+ * back first collapses only the keys area — the panel stays on
+ * screen, and tapping the show-keyboard bar brings the keys back
+ * (v2.15 search, generalised to all panels v2.54). Back again
+ * (keys already collapsed), or back in a full panel with no keys
+ * under it, closes the panel back to the main keyboard. A
+ * transient overlay (alternates / skin tones) still closes in
+ * place on back.
  */
 object BackPreserveLogic {
-    enum class Action { HIDE_OVERLAY, COLLAPSE_SEARCH_KEYS, HIDE_IME_PRESERVE, SYSTEM_HIDE }
+    enum class Action { HIDE_OVERLAY, COLLAPSE_PANEL_KEYS, CLOSE_PANEL, SYSTEM_HIDE }
 
     fun backAction(
         overlayOpen: Boolean,
@@ -20,8 +20,8 @@ object BackPreserveLogic {
         searchKeysVisible: Boolean = false
     ): Action = when {
         overlayOpen -> Action.HIDE_OVERLAY
-        searchKeysVisible -> Action.COLLAPSE_SEARCH_KEYS
-        panelOrCaptureOpen -> Action.HIDE_IME_PRESERVE
+        searchKeysVisible -> Action.COLLAPSE_PANEL_KEYS
+        panelOrCaptureOpen -> Action.CLOSE_PANEL
         else -> Action.SYSTEM_HIDE
     }
 

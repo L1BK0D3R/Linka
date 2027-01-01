@@ -40,8 +40,8 @@ fun main() {
         "app/src/main/java/com/han/linka/SettingsActivity.kt").readText()
     check("settings translate icon matches toolbar",
         settings.contains("\"translate\" -> Icon.GLOBE"))
-    check("version 2.53", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.53\""))
+    check("version 2.54", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.54\""))
     println("ToolbarAuditTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
