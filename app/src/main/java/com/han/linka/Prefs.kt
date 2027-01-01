@@ -42,6 +42,12 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_SOUND_VOLUME, 100).coerceIn(0, 100)
         set(v) = sp.edit().putInt(KEY_SOUND_VOLUME, v.coerceIn(0, 100)).apply()
 
+    /** Key-sound pack id (v2.55, see KeySoundLogic.Pack). */
+    var keySoundPack: String
+        get() = KeySoundLogic.fromId(sp.getString(KEY_SOUND_PACK, null)).id
+        set(v) = sp.edit().putString(
+            KEY_SOUND_PACK, KeySoundLogic.fromId(v).id).apply()
+
     /** Key height in dp (44..72). */
     var keyHeightDp: Int
         get() = sp.getInt(KEY_KEY_HEIGHT, 54).coerceIn(44, 72)
@@ -497,6 +503,7 @@ class Prefs(context: Context) {
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_SOUND_V2 = "sound_v2"
         private const val KEY_SOUND_VOLUME = "sound_volume"
+        private const val KEY_SOUND_PACK = "key_sound_pack"
         private const val KEY_KEY_HEIGHT = "key_height_dp"
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL = "gemini_model"

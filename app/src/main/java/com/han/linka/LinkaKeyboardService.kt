@@ -12092,7 +12092,8 @@ class LinkaKeyboardService : InputMethodService() {
                 // Vibration is best-effort.
             }
         }
-        if (prefs.sound) ClickSound.play(this, prefs.soundVolume, kind)
+        if (prefs.sound) ClickSound.play(this, prefs.soundVolume, kind,
+            KeySoundLogic.fromId(prefs.keySoundPack))
     }
 
     private fun rounded(

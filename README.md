@@ -89,6 +89,7 @@ Linka uses the Android Input Method Framework. The keyboard interface is built w
 - Number-aware suggestions for amounts, calculations and mixed text.
 - Incognito mode to avoid saving typing activity in supported fields.
 - Adjustable keyboard height, key size, borders, sounds and vibration.
+- Six synthesised key-sound packs: Default, Mechanical, Typewriter, Bubble pop, Wood tap and Soft thock (Settings → Typing, tap to preview).
 
 ### 3. Customizable toolbar
 

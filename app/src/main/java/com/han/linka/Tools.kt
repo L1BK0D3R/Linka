@@ -15,19 +15,25 @@ import java.nio.ByteOrder
  * MODE_STATIC AudioTrack replay (pause/flush/head-reset) throws or
  * no-ops on several OEM builds, plus USAGE_MEDIA is inaudible when
  * media volume is low. SoundPool on the sonification stream with a
- * generated WAV is the reliable path keyboards use.
+ * generated WAV is the reliable path keyboards use. The six
+ * packs (v2.55) are synthesised in KeySoundLogic — no samples.
  */
 object ClickSound {
     /** Which key family a click belongs to; each is voiced separately. */
     enum class Kind { KEY, BACKSPACE, FUNCTION }
 
     private var pool: SoundPool? = null
+    private var loadedPack: KeySoundLogic.Pack? = null
     private val soundIds = mutableMapOf<Kind, Int>()
     private val loadedIds = mutableSetOf<Int>()
     private var pending: Pair<Kind, Float>? = null
 
     /** [volumePercent] 0..100; squared so the slider feels even. */
-    fun play(context: Context, volumePercent: Int = 100, kind: Kind = Kind.KEY) {
+    fun play(
+        context: Context, volumePercent: Int = 100,
+        kind: Kind = Kind.KEY,
+        pack: KeySoundLogic.Pack = KeySoundLogic.Pack.DEFAULT
+    ) {
         try {
             val pct = volumePercent.coerceIn(0, 100)
             if (pct == 0) return
@@ -35,14 +41,19 @@ object ClickSound {
             if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
             val level = pct / 100f
             val volume = level * level
-            val p = pool ?: build(context).also { pool = it } ?: return
+            if (pool != null && loadedPack != pack) reload()
+            val p = pool ?: build(context, pack).also {
+                pool = it
+                loadedPack = pack
+            } ?: return
             val id = soundIds[kind]?.takeIf { it != 0 }
                 ?: soundIds[Kind.KEY] ?: 0
             if (id != 0 && id in loadedIds) {
                 p.play(id, volume, volume, 1, 0, 1f)
             } else {
-                // First tap (e.g. Test) can arrive before loading
-                // finishes; play as soon as it does instead of silence.
+                // First tap (e.g. Test / pack preview) can arrive
+                // before loading finishes; play as soon as it does
+                // instead of silence.
                 pending = kind to volume
             }
         } catch (e: Exception) {
@@ -50,16 +61,19 @@ object ClickSound {
         }
     }
 
-    /** Drop the pool so the next play reloads the built-in clicks. */
+    /** Drop the pool so the next play reloads the chosen pack. */
     fun reload() {
         try { pool?.release() } catch (e: Exception) { /* best-effort */ }
         pool = null
+        loadedPack = null
         soundIds.clear()
         loadedIds.clear()
         pending = null
     }
 
-    private fun build(context: Context): SoundPool? {
+    private fun build(
+        context: Context, pack: KeySoundLogic.Pack
+    ): SoundPool? {
         val p = SoundPool.Builder()
             .setMaxStreams(6)
             .setAudioAttributes(
@@ -83,44 +97,39 @@ object ClickSound {
                 }
             }
         }
-        // Generated click voiced per family (backspace lower,
-        // function keys softer).
+        // Synthesised pack (KeySoundLogic), voiced per key family.
         for (kind in Kind.values()) {
-            val file = generatedFile(context, kind)
+            val file = generatedFile(context, pack, kind)
             soundIds[kind] = p.load(file.absolutePath, 1)
         }
         return p
     }
 
-    private fun generatedFile(context: Context, kind: Kind): File {
-        val name = when (kind) {
-            Kind.KEY -> "keyclick.wav"
-            Kind.BACKSPACE -> "keyclick-backspace.wav"
-            Kind.FUNCTION -> "keyclick-function.wav"
-        }
-        val file = File(context.cacheDir, name)
+    private fun generatedFile(
+        context: Context, pack: KeySoundLogic.Pack, kind: Kind
+    ): File {
+        val file = File(
+            context.cacheDir,
+            "keyclick-v255-${pack.id}-${kind.name.lowercase()}.wav")
         if (!file.exists() || file.length() == 0L) {
-            val (hz, gain) = when (kind) {
-                Kind.KEY -> 1800.0 to 0.9
-                Kind.BACKSPACE -> 1050.0 to 0.85
-                Kind.FUNCTION -> 1350.0 to 0.65
+            val voice = when (kind) {
+                Kind.KEY -> KeySoundLogic.Voice.KEY
+                Kind.BACKSPACE -> KeySoundLogic.Voice.BACKSPACE
+                Kind.FUNCTION -> KeySoundLogic.Voice.FUNCTION
             }
-            writeWav(file, hz, gain)
+            writeWav(file, KeySoundLogic.samples(pack, voice))
         }
         return file
     }
 
-    private fun writeWav(file: File, baseHz: Double, gain: Double) {
-        val rate = 44100
-        val frames = rate * 45 / 1000
-        val pcm = ByteBuffer.allocate(frames * 2).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until frames) {
-            val t = i.toDouble() / rate
-            val decay = kotlin.math.exp(-t * 140.0)
-            val wave = kotlin.math.sin(2.0 * Math.PI * baseHz * t) * 0.7 +
-                kotlin.math.sin(2.0 * Math.PI * (baseHz / 2) * t) * 0.3
-            pcm.putShort((wave * decay * Short.MAX_VALUE * gain).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+    private fun writeWav(file: File, samples: DoubleArray) {
+        val rate = KeySoundLogic.SAMPLE_RATE
+        val pcm = ByteBuffer.allocate(samples.size * 2)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        for (v in samples) {
+            pcm.putShort((v * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(),
+                    Short.MAX_VALUE.toInt()).toShort())
         }
         val data = pcm.array()
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {

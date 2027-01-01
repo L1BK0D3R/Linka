@@ -60,6 +60,7 @@ object BackupLogic {
         // Vibration / sound
         "vibration" to 'b', "vibration_intensity" to 'i',
         "sound_v2" to 'b', "sound_volume" to 'i',
+        "key_sound_pack" to 's',
         // Password generator
         "password_length" to 'i', "password_numbers" to 'b',
         "password_symbols" to 'b', "password_uppercase" to 'b'
@@ -95,8 +96,15 @@ object BackupLogic {
                 else -> false
             }
             if (ok && value != null) {
-                out[key] = if (key == "double_tap_window_ms" && value is Int)
-                    value.coerceIn(200, 600) else value
+                out[key] = when {
+                    key == "double_tap_window_ms" && value is Int ->
+                        value.coerceIn(200, 600)
+                    // Unknown pack id from a newer/foreign backup
+                    // falls back to Default instead of breaking.
+                    key == "key_sound_pack" && value is String ->
+                        KeySoundLogic.fromId(value).id
+                    else -> value
+                }
             }
         }
         return out

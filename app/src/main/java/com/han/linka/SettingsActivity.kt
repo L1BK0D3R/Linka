@@ -322,7 +322,7 @@ class SettingsActivity : Activity() {
                 "customize live preview keyboard height key height spacing width layout size reset"
             ) { listOf(customizerCard()) },
             Page("Typing", Icon.EDIT, typingBits,
-                "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume preview capitalize double space paste long press learned myanmar smart input mode e pre vowel unicode reorder") { listOf(typingCard()) },
+                "auto correct smart suggestions emoji suggestions next word prediction language detection vibration intensity sound volume key sound pack mechanical typewriter bubble pop wood tap soft thock preview capitalize double space paste long press learned myanmar smart input mode e pre vowel unicode reorder") { listOf(typingCard()) },
             Page("Personal dictionary", Icon.BOOKMARK,
                 "${RecentWords(this).customWords().size} custom • " +
                     "${RecentWords(this).all().size} words",
@@ -2229,6 +2229,28 @@ class SettingsActivity : Activity() {
         })
         addView(dividerView())
         addView(switchRow("Sound on keypress", "Key click — tap Test to hear it", prefs.sound) { prefs.sound = it })
+        // Key-sound pack picker (v2.55): tap a pack to select it
+        // and hear a preview straight away.
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+            addView(rowLabel("Key sound"))
+            addView(body("Tap a sound to hear it"))
+            for (row in KeySoundLogic.PACKS.chunked(3)) {
+                addView(segmented(
+                    row.map { it.id to it.label },
+                    prefs.keySoundPack
+                ) { id ->
+                    prefs.keySoundPack = id
+                    ClickSound.play(
+                        this@SettingsActivity,
+                        prefs.soundVolume.coerceAtLeast(50),
+                        ClickSound.Kind.KEY,
+                        KeySoundLogic.fromId(id))
+                    buildUi()
+                }.apply { layoutParams = matchWrap(top = 8) })
+            }
+        })
         addView(sliderRow("Key sound volume", "${prefs.soundVolume}%",
             prefs.soundVolume, 100,
             onChange = { value, label ->
@@ -2236,12 +2258,16 @@ class SettingsActivity : Activity() {
                 label.text = "$value%"
             },
             onStop = {
-                ClickSound.play(this@SettingsActivity, prefs.soundVolume)
+                ClickSound.play(this@SettingsActivity, prefs.soundVolume,
+                    ClickSound.Kind.KEY,
+                    KeySoundLogic.fromId(prefs.keySoundPack))
             }))
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), 0, dp(16), dp(12))
             addView(secondaryButton("Test key sound") {
-                ClickSound.play(this@SettingsActivity, prefs.soundVolume)
+                ClickSound.play(this@SettingsActivity, prefs.soundVolume,
+                    ClickSound.Kind.KEY,
+                    KeySoundLogic.fromId(prefs.keySoundPack))
             })
         })
         addView(dividerView())
