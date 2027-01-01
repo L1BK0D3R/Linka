@@ -75,19 +75,44 @@ object CalculatorPanel {
             setPadding(host.dp(14), 0, host.dp(14), host.dp(2))
         })
         if (state.history.isNotEmpty()) {
+            // History chips scroll; the Clear history button stays
+            // pinned at the right so it is always reachable.
+            // Long-press a chip to delete just that entry.
             val historyRow = LinearLayout(host.context).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
-            container.addView(HorizontalScrollView(host.context).apply {
+            val historyBar = LinearLayout(host.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            historyBar.addView(HorizontalScrollView(host.context).apply {
                 isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 addView(historyRow)
             })
+            historyBar.addView(host.chip("Clear history") {
+                state.history = emptyList()
+                host.rebuild()
+            }.apply {
+                contentDescription = "Clear calculator history"
+            })
+            container.addView(historyBar)
             for (item in state.history) {
                 historyRow.addView(host.chip(
                     CalculatorLogic.historyLabel(item)) {
                     state.expr = item.substringAfterLast("= ").trim()
                         .replace(",", "")
                     host.rebuild()
+                }.apply {
+                    contentDescription =
+                        "${CalculatorLogic.historyLabel(item)}. " +
+                            "Long-press to delete"
+                    setOnLongClickListener {
+                        host.feedback()
+                        state.history = state.history.filter { it != item }
+                        host.rebuild()
+                        true
+                    }
                 })
             }
         }

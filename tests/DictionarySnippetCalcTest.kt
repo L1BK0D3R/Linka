@@ -133,9 +133,18 @@ fun main() {
     check("calculator history uses historyEntry",
         calcPanel.contains("historyEntry(state.expr, result)") &&
             !calcPanel.contains("\"\$state.expr"))
-    check("version 2.59",
+    // v2.60: clear-all button pinned beside history chips, and
+    // long-press deletes a single history entry.
+    check("calculator clear history button",
+        calcPanel.contains("host.chip(\"Clear history\")") &&
+            calcPanel.contains("state.history = emptyList()"))
+    check("calculator delete single history entry",
+        calcPanel.contains("setOnLongClickListener") &&
+            calcPanel.contains(
+                "state.history = state.history.filter { it != item }"))
+    check("version 2.60",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.59\""))
+            .contains("versionName = \"2.60\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
