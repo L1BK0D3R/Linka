@@ -1,8 +1,12 @@
 package com.han.linka
 
 /**
- * Frequency ranking + n-gram next-word prediction (v2.48), offline
- * and authored: no corpus data is bundled, so no new licence.
+ * Frequency ranking + n-gram next-word prediction (v2.48).
+ * English frequency data: FrequencyWords (hermitdave,
+ * OpenSubtitles 2018), content CC BY-SA 4.0, bundled as
+ * assets/dict/en_freq.txt (see NOTICES.txt). No Myanmar list
+ * exists there, so Myanmar ranking stays authored; n-gram
+ * tables are authored.
  *
  * 1) Frequency: [enFrequency]/[myFrequency] are authored
  *    most-common-first lists. A word's score falls with its rank,

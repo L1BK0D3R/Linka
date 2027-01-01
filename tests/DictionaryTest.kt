@@ -22,7 +22,13 @@ fun main() {
     check("my asset sorted+deduped", my == my.distinct().sorted())
     check("en size >30k", en.size > 30_000)
     check("my size >20k", my.size > 20_000)
+    val enFreq = File("app/src/main/assets/dict/en_freq.txt").readLines()
+    check("en_freq size >40k", enFreq.size > 40_000)
+    check("en_freq most frequent first", enFreq.take(3) ==
+        listOf("you", "i", "the"))
     Dictionary.installEnglish(en)
+    Dictionary.installFrequency(enFreq)
+    check("frequency installed", Dictionary.frequencySize == enFreq.size)
     MyDictionary.install(my)
     check("imported sizes", Dictionary.importedSize == en.size &&
         MyDictionary.importedSize == my.size)

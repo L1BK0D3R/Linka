@@ -31,5 +31,16 @@ my.txt (26,298 words)
      Creative Commons Attribution 4.0 International (CC BY 4.0):
      https://creativecommons.org/licenses/by/4.0/
 
+en_freq.txt (48,738 words, most frequent first)
+  Derived from FrequencyWords by Hermit Dave
+  (https://github.com/hermitdave/FrequencyWords),
+  content/2018/en/en_50k.txt, generated from the OpenSubtitles
+  2018 corpus (OPUS). Words only, in frequency order; tokens not
+  starting with a letter were dropped.
+  Code MIT License; content CC BY-SA 4.0:
+  https://creativecommons.org/licenses/by-sa/4.0/
+  Attribution: Hermit Dave, FrequencyWords. This derived list is
+  shared under CC BY-SA 4.0.
+
 Not imported: Awesome-Myanmar-Wordlists-Dictionary-Collection
 (no license found; per-dataset licenses unverified).

@@ -11,6 +11,19 @@ object Dictionary {
     @Volatile private var index: SortedWordIndex? = null
     val importedSize: Int get() = index?.size ?: 0
     fun installEnglish(words: List<String>) { index = SortedWordIndex(words) }
+
+    /**
+     * FrequencyWords (hermitdave, OpenSubtitles 2018) rank list,
+     * most frequent first; content CC BY-SA 4.0 (see NOTICES.txt).
+     * Installed async with the other dictionary assets.
+     */
+    @Volatile private var freqRank: Map<String, Int> = emptyMap()
+    @Volatile private var freqIndex: SortedWordIndex? = null
+    val frequencySize: Int get() = freqRank.size
+    fun installFrequency(words: List<String>) {
+        freqRank = words.withIndex().associate { (i, w) -> w to i }
+        freqIndex = SortedWordIndex(words)
+    }
     // Everyday words the frequency-ordered built-in list lacks
     // (mostly inflections); they outrank generic imported matches.
     private val commonBoostList: List<String> = (
@@ -81,6 +94,18 @@ object Dictionary {
      *  long rare ones. */
     fun frequencyScore(word: String): Int {
         val w = word.lowercase()
+        // Real corpus rank (FrequencyWords) wins; log scale so the
+        // top ~1000 everyday words spread out and the long tail
+        // fades instead of crowding the strip.
+        freqRank[w]?.let { rank ->
+            val n = freqRank.size.coerceAtLeast(2)
+            val score = (1000.0 * (1.0 -
+                kotlin.math.ln(1.0 + rank) / kotlin.math.ln(n.toDouble())))
+                .toInt().coerceAtLeast(1)
+            // Authored places/apps (qatar/facebook) can still outrank
+            // a low corpus rank.
+            return maxOf(score, NGramLogic.enFrequencyScore(w))
+        }
         val f = NGramLogic.enFrequencyScore(w)
         if (f > 0) return f
         wordsRank[w]?.let { return 700 - it * 300 / words.size.coerceAtLeast(1) }
@@ -91,7 +116,8 @@ object Dictionary {
 
     fun isKnownEnglish(word: String): Boolean =
         word.lowercase() in words || word.lowercase() in commonBoost ||
-            index?.contains(word.lowercase()) == true
+            index?.contains(word.lowercase()) == true ||
+            (freqRank[word.lowercase()] ?: Int.MAX_VALUE) < 20_000
 
     private val words: List<String> = (
         "the of and a to in is you that it he was for on are as with his they " +
@@ -152,6 +178,7 @@ object Dictionary {
         for (w in words) offer(w, 0)
         for (w in commonBoostList) offer(w, 0)
         index?.prefix(lower, 400, scanCap = 4000)?.forEach { offer(it, 0) }
+        freqIndex?.prefix(lower, 400, scanCap = 4000)?.forEach { offer(it, 0) }
         scored.entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }
                 .thenBy { it.key.length }.thenBy { it.key })
@@ -234,8 +261,7 @@ object Dictionary {
     fun autoCorrect(word: String, recent: List<String>,
                     extra: List<String> = emptyList()): String? {
         val lower = word.lowercase()
-        if (lower in words || lower in commonBoost ||
-            index?.contains(lower) == true ||
+        if (isKnownEnglish(lower) ||
             recent.any { it.equals(word, true) } ||
             extra.any { it.equals(word, true) }) return null
         typoFixes[lower]?.let { return matchCase(word, it) }
@@ -249,8 +275,7 @@ object Dictionary {
     /** Spelling corrections, best (keyboard-weighted) first. */
     fun corrections(word: String, limit: Int = 3): List<String> {
         val lower = word.lowercase()
-        if (lower.length < 3 || lower in words || lower in commonBoost ||
-            index?.contains(lower) == true) return emptyList()
+        if (lower.length < 3 || isKnownEnglish(lower)) return emptyList()
         return AutocorrectLogic.rank(
             lower, correctionPool(lower), correctionBonus(emptyList(), emptyList()))
             .take(limit)

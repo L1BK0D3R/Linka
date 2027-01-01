@@ -23,6 +23,11 @@ object DictionaryAssets {
                 Dictionary.installEnglish(en)
             } catch (e: Exception) { /* built-in list still works */ }
             try {
+                val freq = assets.open("dict/en_freq.txt").bufferedReader()
+                    .use { it.readLines() }
+                Dictionary.installFrequency(freq)
+            } catch (e: Exception) { /* authored ranking still works */ }
+            try {
                 val my = assets.open("dict/my.txt").bufferedReader()
                     .use { it.readLines() }
                 MyDictionary.install(my)

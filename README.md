@@ -367,6 +367,7 @@ docs/
 ## Credits and licenses
 
 - **Myanmar offline speech recognition:** Freococo Myanmar ASR model and the related MBoard approach, from [eimg/mboard](https://github.com/eimg/mboard), MIT License. Linka downloads the model separately; see the upstream project for its license and attribution.
+- **English word frequency:** FrequencyWords by Hermit Dave (OpenSubtitles 2018), content CC BY-SA 4.0; see `app/src/main/assets/dict/NOTICES.txt`.
 - **Emoji font:** Noto Color Emoji, SIL Open Font License 1.1. The bundled font license is included in the app assets.
 - **GIF search:** GIPHY.
 - **AI and online voice transcription:** Google Gemini.
