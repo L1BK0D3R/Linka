@@ -1,4 +1,4 @@
-// v2.43: recent order + drag resize + hold settings (WM stage 5).
+// v2.44: recent order + hold settings; docked drag bar removed.
 import com.han.linka.RecentToolsLogic
 import com.han.linka.ToolRegistry
 import java.io.File
@@ -17,21 +17,15 @@ fun main() {
         listOf("c", "a", "b", "d"))
     check("order none", RecentToolsLogic.order(
         listOf("a", "b"), emptyList()) == listOf("a", "b"))
-    check("drag up grows", RecentToolsLogic.heightPercentAfterDrag(
-        100, -30f) == 110)
-    check("drag clamp hi", RecentToolsLogic.heightPercentAfterDrag(
-        110, -90f) == 115)
-    check("drag clamp lo", RecentToolsLogic.heightPercentAfterDrag(
-        90, 90f) == 85)
     check("ai settings page",
         ToolRegistry.byId("ai")?.settingsPage == "AI (Gemini)")
     val svc = File(
         "app/src/main/java/com/han/linka/LinkaKeyboardService.kt").readText()
-    check("resize handle", svc.contains("buildDockedResizeHandle"))
+    check("no drag bar", !svc.contains("buildDockedResizeHandle") && !svc.contains("Drag to resize keyboard"))
     check("hold settings", svc.contains("ToolRegistry.byId(it)?.settingsPage"))
     check("recent recorded", svc.contains("recordRecentTool(tool.id)"))
-    check("version 2.43", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.43\""))
+    check("version 2.44", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.44\""))
     println("RecentToolsTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

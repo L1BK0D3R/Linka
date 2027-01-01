@@ -19,9 +19,4 @@ object RecentToolsLogic {
             compareBy({ rank[it] ?: Int.MAX_VALUE }, { ids.indexOf(it) }))
     }
 
-    /** Docked drag-resize: height percent from a vertical drag.
-     *  Dragging up (negative dy) grows the keyboard. */
-    fun heightPercentAfterDrag(
-        startPercent: Int, dyDp: Float
-    ): Int = (startPercent - dyDp / 3f).toInt().coerceIn(85, 115)
 }

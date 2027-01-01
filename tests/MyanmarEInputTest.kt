@@ -334,7 +334,7 @@ fun main() {
     check("backspaceAction(" in svcBs && "CANCEL_HELD_E" in svcBs,
         "service wires e backspace")
     check(File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.43\""), "version 2.43")
+        .contains("versionName = \"2.44\""), "version 2.44")
 
     println("MyanmarEInputTest: $n checks PASS")
 }

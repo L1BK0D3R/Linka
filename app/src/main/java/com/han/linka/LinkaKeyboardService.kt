@@ -1750,7 +1750,6 @@ class LinkaKeyboardService : InputMethodService() {
         toolbarView = toolbar
         view.addView(toolbar, 0)
         if (prefs.floatingMode) view.addView(buildFloatingHandle(), 0)
-        else view.addView(buildDockedResizeHandle(), 0)
         if (inlineSuggestions.isNotEmpty() &&
             Build.VERSION.SDK_INT >= 30) {
             // Full rebuild detached the old row/chips; ensureAutofillRow
@@ -2101,58 +2100,6 @@ class LinkaKeyboardService : InputMethodService() {
     /** Fixed strip height for BOTH states (tools / suggestions) so
      *  the toolbar never changes size when typing starts or ends,
      *  whatever the icon size or pinned-tool count (8 included). */
-    /**
-     * Inline docked drag-resize (WM stage 5): thin grip above the
-     * toolbar; drag up/down to change keyboard height percent
-     * (85..115, same pref as Customize). Release rebuilds once.
-     */
-    private fun buildDockedResizeHandle(): View {
-        var startY = 0f
-        var startPercent = prefs.keyboardHeightPercent
-        var pending = startPercent
-        return View(this).apply {
-            contentDescription = "Drag to resize keyboard"
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(10))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(palette.outline)
-                cornerRadius = dp(2).toFloat()
-            }
-            // Inset the visible grip via padding-like margins.
-            (layoutParams as LinearLayout.LayoutParams).setMargins(
-                dp(120), dp(3), dp(120), dp(3))
-            setOnTouchListener { v, event ->
-                when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        startY = event.rawY
-                        startPercent = prefs.keyboardHeightPercent
-                        pending = startPercent
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        val dyDp = (event.rawY - startY) /
-                            resources.displayMetrics.density
-                        pending = RecentToolsLogic.heightPercentAfterDrag(
-                            startPercent, dyDp)
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_UP,
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        v.parent?.requestDisallowInterceptTouchEvent(false)
-                        if (pending != prefs.keyboardHeightPercent) {
-                            prefs.keyboardHeightPercent = pending
-                            feedback()
-                            refresh()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }
-    }
-
     private fun toolbarStripHeightDp(): Int =
         // Keep the toolbar comfortable to tap at the default icon size.
         // Icon + vertical breathing room + margins fit without clipping.
