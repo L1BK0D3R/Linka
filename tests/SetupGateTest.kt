@@ -66,9 +66,9 @@ fun main() {
     check("no finish-for-now escape",
         !s.contains("Finish for now") &&
             s.contains("Complete steps 1 and 2 first"))
-    check("version 2.57",
+    check("version 2.58",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.57\""))
+            .contains("versionName = \"2.58\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

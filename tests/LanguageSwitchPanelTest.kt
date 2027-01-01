@@ -102,9 +102,9 @@ fun main() {
     check("embedded keyboards present",
         svc.split("buildKeyboard()").size - 1 >= 4)
 
-    check("version 2.57",
+    check("version 2.58",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.57\""))
+            .contains("versionName = \"2.58\""))
 
     println("LanguageSwitchPanelTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

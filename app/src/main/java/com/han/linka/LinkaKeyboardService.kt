@@ -341,6 +341,12 @@ class LinkaKeyboardService : InputMethodService() {
     private var numpadMyanmar = false
     @Volatile private var quickPasteText: String? = null
     @Volatile private var quickPasteAt = 0L
+    // Clip dismissed via the Quick Paste chip's ✕ (v2.58): only its
+    // fingerprint is kept, in memory, so that exact copy never
+    // re-arms the chip. A new clip (or a genuine re-copy with a
+    // newer clipboard timestamp) shows again. See QuickPasteLogic.
+    @Volatile private var dismissedQuickPasteFingerprint: String? = null
+    @Volatile private var dismissedQuickPasteAt = 0L
     // Freshly copied photo: "Paste photo" chip in the strip (v1.82).
     @Volatile private var quickPasteImageUri: String? = null
     @Volatile private var quickPasteImageAt = 0L
@@ -5398,6 +5404,15 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Inserts text and offers one-tap Undo in the suggestion strip. */
+    /** ✕ on the Quick Paste chip: hide this clip permanently
+     *  (same copy never re-arms); a new copy shows again. */
+    private fun dismissQuickPaste(text: String) {
+        dismissedQuickPasteFingerprint = QuickPasteLogic.fingerprint(text)
+        dismissedQuickPasteAt = System.currentTimeMillis()
+        if (quickPasteText == text) quickPasteText = null
+        updateSuggestions()
+    }
+
     private fun insertWithUndo(text: String) {
         val selected = if (captureActive()) null else
             currentInputConnection?.getSelectedText(0)?.toString()
@@ -6168,10 +6183,22 @@ class LinkaKeyboardService : InputMethodService() {
         }
         val quick = quickPasteText
         if (quick != null && prefs.quickPaste &&
-            System.currentTimeMillis() - quickPasteAt < 60_000
+            QuickPasteLogic.chipVisible(
+                quick, quickPasteAt, System.currentTimeMillis(),
+                dismissedQuickPasteFingerprint, dismissedQuickPasteAt)
         ) {
             bar.addView(chip("Paste: " + quick.replace("\n", " ").trim().take(18)) {
                 insertWithUndo(quick)
+            }.apply {
+                contentDescription = "Paste copied text"
+                setOnLongClickListener {
+                    dismissQuickPaste(quick)
+                    true
+                }
+            })
+            // ✕ dismisses this clip for good; a new copy shows again.
+            bar.addView(iconChip(Icon.CLOSE, "Dismiss paste") {
+                dismissQuickPaste(quick)
             })
         }
         val beforeText = currentInputConnection
@@ -7030,7 +7057,11 @@ class LinkaKeyboardService : InputMethodService() {
             val isNew = clipboardStore.all().firstOrNull()?.text != text.trim()
             clipboardStore.add(text)
             noteClipEvent("text clip mimes=$mimeTypes new=$isNew")
-            if (isNew && prefs.quickPaste && text.isNotBlank()) {
+            if (isNew && prefs.quickPaste && text.isNotBlank() &&
+                !QuickPasteLogic.isDismissed(
+                    text, dismissedQuickPasteFingerprint,
+                    dismissedQuickPasteAt, clipTimestampMs)
+            ) {
                 quickPasteText = text
                 quickPasteAt = now
                 updateSuggestionsSoon()

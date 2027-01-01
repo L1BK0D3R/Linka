@@ -55,8 +55,8 @@ fun main() {
         groupsBlock.indexOf("\"Tools\"") < groupsBlock.indexOf("\"Currency converter\"") &&
         groupsBlock.indexOf("\"Typing & language\"") < groupsBlock.indexOf("\"Voice\"") &&
         groupsBlock.indexOf("\"Voice\"") < groupsBlock.indexOf("\"Tools\""))
-    check("version 2.57",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.57\""))
+    check("version 2.58",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.58\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

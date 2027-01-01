@@ -49,9 +49,9 @@ fun main() {
         "app/src/main/java/com/han/linka/Layouts.kt").readText()
     check("no dotted circle in layout outputs",
         !layouts.contains("◌") && !layouts.contains("\\u25CC"))
-    check("version 2.57",
+    check("version 2.58",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.57\""))
+            .contains("versionName = \"2.58\""))
 
     println("KeyLabelLogicTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

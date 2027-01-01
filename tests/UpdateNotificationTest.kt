@@ -86,7 +86,7 @@ fun main() {
         service.contains("UpdateNotifier.scheduleHourly(this)") &&
             service.contains("UpdateNotifier.checkInBackground(this)"))
 
-    // v2.57: FCM instant update push (topic linka_updates,
+    // v2.58: FCM instant update push (topic linka_updates,
     // data-only, triggers forced check; hourly job fallback).
     val fcm = File(
         "app/src/main/java/com/han/linka/FcmUpdateService.kt").readText()
@@ -113,8 +113,8 @@ fun main() {
         File(".github/scripts/send_fcm_update.py").readText()
             .contains("linka_updates"))
 
-    check("version 2.57", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.57\""))
+    check("version 2.58", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.58\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
