@@ -21,6 +21,8 @@
          (v2.53). Requested at runtime from setup step 10 /
          Settings -> Permissions; optional. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Persisted hourly update-check job survives reboot (v2.56). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- In-app update: install the APK downloaded from GitHub Releases.
          Android still asks the user to allow installs from this app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -105,6 +107,12 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- Hourly background update check (v2.56). -->
+        <service
+            android:name=".UpdateCheckJobService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Update notification Download action (v2.53). -->
         <receiver

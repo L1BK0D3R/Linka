@@ -55,8 +55,39 @@ fun main() {
     check("calculator extra height",
         service.contains("panel == Panel.CALCULATOR -> panelHeightDp() +"))
 
-    check("version 2.55", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.55\""))
+    // v2.56: v2.55 notice never showed on v2.54 — the check only
+    // ran on keyboard/Settings open and the hourly stamp from an
+    // open minutes earlier blocked it. Background job + fixes:
+    check("boot permission for persisted job",
+        manifest.contains("RECEIVE_BOOT_COMPLETED"))
+    check("job service declared",
+        manifest.contains(".UpdateCheckJobService") &&
+            manifest.contains("BIND_JOB_SERVICE"))
+    check("periodic persisted job",
+        notifier.contains("setPeriodic(CHECK_INTERVAL_MS") &&
+            notifier.contains("setPersisted(true)"))
+    check("schedule does not reset pending job",
+        notifier.contains("getPendingJob(JOB_ID) != null"))
+    check("stamp only on success",
+        notifier.contains("checkInBackground") &&
+            notifier.indexOf("Updater.checkLatest(app)") <
+            notifier.indexOf("putLong(\"last_update_check\""))
+    check("notifications-enabled gate before dedupe",
+        notifier.contains("areNotificationsEnabled()") &&
+            notifier.indexOf("areNotificationsEnabled()") <
+            notifier.indexOf("last_notified_update_code"))
+    check("channel-off gate",
+        notifier.contains("IMPORTANCE_NONE"))
+    check("grant forces check",
+        settings.contains("checkInBackground(this, force = true)"))
+    check("settings schedules job",
+        settings.contains("UpdateNotifier.scheduleHourly(this)"))
+    check("keyboard schedules job",
+        service.contains("UpdateNotifier.scheduleHourly(this)") &&
+            service.contains("UpdateNotifier.checkInBackground(this)"))
+
+    check("version 2.56", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.56\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

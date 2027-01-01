@@ -8,9 +8,15 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Update-available notification (v2.53) with a Download action.
@@ -27,6 +33,70 @@ object UpdateNotifier {
 
     /** Auto-check cadence: at most once an hour (Han, v2.53). */
     const val CHECK_INTERVAL_MS = 60L * 60 * 1000
+    private const val JOB_ID = 4202
+    private val checking = AtomicBoolean(false)
+
+    /**
+     * Real hourly background check (v2.56). Before this the check
+     * only ran when the keyboard or Settings opened, so a release
+     * that landed minutes after the last open (v2.55, ~10 min
+     * after Han installed v2.54 and opened Settings) produced no
+     * notification until the next open an hour later. A persisted
+     * periodic job runs whether or not the keyboard is opened.
+     * Scheduling is a no-op while a job is already pending:
+     * re-scheduling a periodic job resets its period, which would
+     * push the next check out on every keyboard open.
+     */
+    fun scheduleHourly(context: Context) {
+        try {
+            val scheduler = context.getSystemService(
+                JobScheduler::class.java) ?: return
+            if (scheduler.getPendingJob(JOB_ID) != null) return
+            val job = JobInfo.Builder(JOB_ID,
+                ComponentName(context,
+                    UpdateCheckJobService::class.java))
+                .setPeriodic(CHECK_INTERVAL_MS, 15L * 60 * 1000)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .build()
+            scheduler.schedule(job)
+        } catch (e: Exception) {
+            // Background check is best-effort; the keyboard-open
+            // and Settings checks still run.
+        }
+    }
+
+    /**
+     * Check now on a background thread and notify if newer.
+     * [force] bypasses the hourly stamp (permission just granted).
+     * The stamp is written only on success (v2.56): stamping
+     * before the network call meant one offline check silenced
+     * update notices for a full hour. An in-flight guard stops
+     * repeated opens queueing duplicate checks instead.
+     */
+    fun checkInBackground(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        val sp = app.getSharedPreferences("linka",
+            Context.MODE_PRIVATE)
+        if (!force && !dueForCheck(
+                sp.getLong("last_update_check", 0L),
+                System.currentTimeMillis())) return
+        if (!checking.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val release = Updater.checkLatest(app)
+                sp.edit().putLong("last_update_check",
+                    System.currentTimeMillis()).apply()
+                if (release.newerThanInstalled) {
+                    showAvailable(app, release)
+                }
+            } catch (e: Exception) {
+                // No stamp: the next open / job retries soon.
+            } finally {
+                checking.set(false)
+            }
+        }.start()
+    }
 
     fun dueForCheck(lastCheckMs: Long, nowMs: Long): Boolean =
         nowMs - lastCheckMs >= CHECK_INTERVAL_MS
@@ -92,11 +162,22 @@ object UpdateNotifier {
     ): Boolean {
         if (!release.newerThanInstalled) return false
         if (!permissionGranted(context)) return false
+        // POST_NOTIFICATIONS granted is not enough: the app-level
+        // toggle or this channel can still be off, in which case
+        // notify() silently drops the notice. Check before
+        // recording the dedupe, or that build is never announced
+        // again even after notifications are turned back on.
+        if (!manager(context).areNotificationsEnabled()) return false
+        ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= 26 &&
+            manager(context).getNotificationChannel(CHANNEL_ID)
+                ?.importance == NotificationManager.IMPORTANCE_NONE) {
+            return false
+        }
         val sp = context.getSharedPreferences("linka",
             Context.MODE_PRIVATE)
         if (sp.getLong("last_notified_update_code", 0L) >=
             release.candidateCode) return false
-        ensureChannel(context)
         val size = if (release.assetSize > 0)
             " (${release.assetSize / 1024 / 1024} MB)" else ""
         val notification = builder(context)
@@ -215,4 +296,18 @@ class UpdateDownloadReceiver : BroadcastReceiver() {
             }
         }.start()
     }
+}
+
+/**
+ * Hourly background update check (v2.56), scheduled by
+ * [UpdateNotifier.scheduleHourly]. Runs even when the keyboard
+ * is never opened; posts the same Download notification.
+ */
+class UpdateCheckJobService : JobService() {
+    override fun onStartJob(params: JobParameters?): Boolean {
+        UpdateNotifier.checkInBackground(this)
+        return false
+    }
+
+    override fun onStopJob(params: JobParameters?): Boolean = false
 }

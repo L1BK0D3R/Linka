@@ -141,6 +141,7 @@ class SettingsActivity : Activity() {
                 .getBoolean("setup_wizard_completed", false))
         buildUi()
         maybeRequestMic()
+        UpdateNotifier.scheduleHourly(this)
         maybeAutoCheckUpdate()
     }
 
@@ -214,6 +215,12 @@ class SettingsActivity : Activity() {
             val granted = notificationsGranted()
             toast(if (granted) "Update notifications on"
                   else "Notifications denied — update notices stay off")
+            // Granting permission must surface a pending update
+            // now, not after the hourly stamp expires (v2.56).
+            if (granted) {
+                UpdateNotifier.scheduleHourly(this)
+                UpdateNotifier.checkInBackground(this, force = true)
+            }
             buildUi()
         }
         if (requestCode == REQ_PHOTOS) {
@@ -1308,7 +1315,8 @@ class SettingsActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                prefs.lastUpdateCheck = System.currentTimeMillis()
+                // No stamp on failure (v2.56): retry on next entry
+                // instead of silencing checks for an hour.
                 runOnUiThread {
                     updateBusy = false
                     updateStatus = "Update check failed. Try again later."
