@@ -100,6 +100,16 @@ fun main() {
     check("append square", CalculatorLogic.appendKey("9", "x²") == "9^2")
     check("append dot once", CalculatorLogic.appendKey("1.2", ".") == "1.2")
     check("negate", CalculatorLogic.appendKey("5", "+/-") == "-5")
+    // v2.59: history entry must be the expression, not the State
+    // object's toString ("$state.expr" template bug).
+    check("history entry",
+        CalculatorLogic.historyEntry("2+3", "5") == "2+3 = 5")
+    check("history label normal",
+        CalculatorLogic.historyLabel("2+3 = 5") == "2+3 = 5")
+    check("history label legacy object entry",
+        CalculatorLogic.historyLabel(
+            "com.han.linka.panels.CalculatorPanel\$State@1a2b.expr = 5"
+        ) == "= 5")
 
     // Wiring.
     val svc = File(
@@ -120,9 +130,12 @@ fun main() {
         "app/src/main/java/com/han/linka/panels/CalculatorPanel.kt").readText()
     check("calculator number keys bigger",
         calcPanel.contains("else 22f"))
-    check("version 2.58",
+    check("calculator history uses historyEntry",
+        calcPanel.contains("historyEntry(state.expr, result)") &&
+            !calcPanel.contains("\"\$state.expr"))
+    check("version 2.59",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.58\""))
+            .contains("versionName = \"2.59\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

@@ -83,7 +83,8 @@ object CalculatorPanel {
                 addView(historyRow)
             })
             for (item in state.history) {
-                historyRow.addView(host.chip(item) {
+                historyRow.addView(host.chip(
+                    CalculatorLogic.historyLabel(item)) {
                     state.expr = item.substringAfterLast("= ").trim()
                         .replace(",", "")
                     host.rebuild()
@@ -145,7 +146,8 @@ object CalculatorPanel {
                             val result =
                                 CalculatorLogic.preview(state.expr)
                             if (result.isNotEmpty()) {
-                                val entry = "$state.expr = $result"
+                                val entry = CalculatorLogic
+                                    .historyEntry(state.expr, result)
                                 state.history = (listOf(entry) +
                                     state.history.filter { it != entry })
                                     .take(10)

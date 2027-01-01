@@ -64,6 +64,21 @@ object CalculatorLogic {
     fun preview(expr: String): String =
         evaluate(expr)?.let { format(it) } ?: ""
 
+    /** History chip entry, e.g. "2+3 = 5". */
+    fun historyEntry(expr: String, result: String): String =
+        "$expr = $result"
+
+    /**
+     * Label for a history chip. Entries written before v2.59 could
+     * contain a State object's toString ("com.han.linka.panels.
+     * CalculatorPanel$State@….expr = 5") from a string-template
+     * bug; the expression is lost in those, so show just the result.
+     */
+    fun historyLabel(entry: String): String =
+        if (".expr = " in entry) {
+            "= " + entry.substringAfterLast("= ").trim()
+        } else entry
+
     /** Append a key token, keeping the expression sane. */
     fun appendKey(expr: String, key: String): String {
         if (expr.length > 80) return expr
