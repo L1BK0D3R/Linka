@@ -4,6 +4,7 @@ import java.util.zip.GZIPInputStream
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
 
 // Signing credentials come from GitHub Actions Secrets (never committed):
@@ -71,7 +72,7 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "2.56"
+        versionName = "2.57"
         // ONNX Runtime and DJL tokenizer native binaries: arm64-v8a
         // only (v2.20) — every real phone Han targets is arm64;
         // x86_64 emulator images will not install this APK.
@@ -137,6 +138,9 @@ dependencies {
     // Inline autofill chip styles (UiVersions) so password managers
     // like Bitwarden render their suggestions in the keyboard strip.
     implementation("androidx.autofill:autofill:1.1.0")
+    // FCM instant update push (v2.57): topic linka_updates,
+    // data-only message triggers the normal update check.
+    implementation("com.google.firebase:firebase-messaging:23.4.1")
 }
 
 // Ensure the shared C++ runtime is present before Android packages native libraries.

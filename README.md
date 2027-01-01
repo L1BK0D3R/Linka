@@ -231,6 +231,7 @@ Network access is used for features that need it:
 | GIPHY | Search terms and requests needed to find GIFs |
 | Offline model setup | The model files you choose to download |
 | App update check | Public release metadata from GitHub |
+| Instant update push (FCM) | Topic subscription (`linka_updates`) with Google Firebase; the push only triggers an update check, no typing data is sent |
 | APK update | The release APK you choose to download |
 
 Myanmar offline voice recognition and NLLB offline translation run locally after their models are installed.
@@ -267,7 +268,7 @@ For updates, open Linka and use its update checker, or download the newest APK f
 
 ## Updating Linka
 
-- Linka checks for updates when the app is opened; automatic checks are limited to once every six hours.
+- A new release sends an instant FCM push (topic `linka_updates`) that triggers an update check and notification; an hourly background check is the fallback.
 - You can also check manually in the app.
 - The update dialog displays release information and lets you download the APK.
 - The downloaded APK is checked for package name, version and signing-certificate match before installation.

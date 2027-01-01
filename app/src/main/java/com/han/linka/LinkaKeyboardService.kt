@@ -1341,6 +1341,7 @@ class LinkaKeyboardService : InputMethodService() {
         // and check now if the hour is up. Stamp-on-success and
         // the in-flight guard live in UpdateNotifier (v2.56).
         UpdateNotifier.scheduleHourly(this)
+        FcmUpdates.subscribe(this)
         UpdateNotifier.checkInBackground(this)
     }
 

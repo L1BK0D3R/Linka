@@ -156,6 +156,13 @@ jobs:
             update.json
           fail_on_unmatched_files: true
 
+      - name: Send FCM update push
+        if: github.event_name != 'pull_request'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: python3 .github/scripts/send_fcm_update.py
+
       - name: Clean up keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/linka.keystore"

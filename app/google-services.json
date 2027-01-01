@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "836861669988",
+    "project_id": "linka-6f8b6",
+    "storage_bucket": "linka-6f8b6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:836861669988:android:0bc61c0d01938011326571",
+        "android_client_info": {
+          "package_name": "com.han.linka"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCD8th6oEAF_drMJVvSojUdQK98IcNC9YE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -114,6 +114,20 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- FCM instant update push (v2.57): data-only message
+             on topic linka_updates triggers a forced update
+             check; hourly job remains the fallback. -->
+        <service
+            android:name=".FcmUpdateService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="linka_updates" />
+
         <!-- Update notification Download action (v2.53). -->
         <receiver
             android:name=".UpdateDownloadReceiver"

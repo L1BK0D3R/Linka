@@ -142,6 +142,7 @@ class SettingsActivity : Activity() {
         buildUi()
         maybeRequestMic()
         UpdateNotifier.scheduleHourly(this)
+        FcmUpdates.subscribe(this)
         maybeAutoCheckUpdate()
     }
 

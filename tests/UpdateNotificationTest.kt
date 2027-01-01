@@ -86,8 +86,35 @@ fun main() {
         service.contains("UpdateNotifier.scheduleHourly(this)") &&
             service.contains("UpdateNotifier.checkInBackground(this)"))
 
-    check("version 2.56", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.56\""))
+    // v2.57: FCM instant update push (topic linka_updates,
+    // data-only, triggers forced check; hourly job fallback).
+    val fcm = File(
+        "app/src/main/java/com/han/linka/FcmUpdateService.kt").readText()
+    check("fcm topic", fcm.contains("\"linka_updates\""))
+    check("fcm service triggers forced check",
+        fcm.contains("FirebaseMessagingService") &&
+            fcm.contains("checkInBackground(this, force = true)"))
+    check("fcm manifest service",
+        manifest.contains(".FcmUpdateService") &&
+            manifest.contains("com.google.firebase.MESSAGING_EVENT"))
+    check("fcm subscribe wired",
+        settings.contains("FcmUpdates.subscribe(this)") &&
+            service.contains("FcmUpdates.subscribe(this)"))
+    check("google-services config present",
+        File("app/google-services.json").readText()
+            .contains("com.han.linka"))
+    val workflow = File(".github/workflows/build.yml").readText()
+    check("workflow sends fcm push after release",
+        workflow.contains("send_fcm_update.py") &&
+            workflow.contains("secrets.FIREBASE_SERVICE_ACCOUNT_JSON") &&
+            workflow.indexOf("Publish release") <
+            workflow.indexOf("Send FCM update push"))
+    check("fcm script topic + no secret committed",
+        File(".github/scripts/send_fcm_update.py").readText()
+            .contains("linka_updates"))
+
+    check("version 2.57", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.57\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

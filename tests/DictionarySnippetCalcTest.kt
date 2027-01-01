@@ -120,9 +120,9 @@ fun main() {
         "app/src/main/java/com/han/linka/panels/CalculatorPanel.kt").readText()
     check("calculator number keys bigger",
         calcPanel.contains("else 22f"))
-    check("version 2.56",
+    check("version 2.57",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.56\""))
+            .contains("versionName = \"2.57\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
