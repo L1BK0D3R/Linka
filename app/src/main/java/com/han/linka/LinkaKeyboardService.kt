@@ -349,6 +349,12 @@ class LinkaKeyboardService : InputMethodService() {
     @Volatile private var consumedPasteImageAt = 0L
     private val clipThumbCache = HashMap<String, android.graphics.Bitmap?>()
     private var undoInsert: String? = null
+    // Undo/redo history (v2.51): own in-memory edit stack, never
+    // recorded in password/no-learning/manual-incognito fields and
+    // cleared when the field changes. See UndoRedoLogic.
+    private val undoStack = UndoRedoLogic.Stack()
+    private var undoEditorKey: String? = null
+    private val undoChipExpiry = Runnable { updateSuggestionsSoon() }
     private var selecting = false
     // Last host selection range seen (v2.38 selection actions bar):
     // onUpdateSelection only refreshes the strip when the range
@@ -1346,6 +1352,14 @@ class LinkaKeyboardService : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD ||
             (info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        // Undo history belongs to one field only: a different field
+        // (or a password/no-learning field) starts with a clean stack.
+        val undoKey = BackPreserveLogic.editorKey(
+            info?.packageName, info?.fieldId ?: 0, inputType)
+        if (undoKey != undoEditorKey || fieldIncognito) {
+            undoStack.clear()
+            undoEditorKey = undoKey
+        }
         // Some apps expose email fields as plain text input types, so
         // also inspect Android's hint/label/field name. This keeps email
         // fields from receiving sentence capitalization or auto-spacing.
@@ -2505,6 +2519,7 @@ class LinkaKeyboardService : InputMethodService() {
         val extraItems = mutableListOf<OverflowItem>()
         extraItems.add(OverflowItem(Icon.INCOGNITO, "Incognito", incognito()) {
             incognitoSession = !incognitoSession
+            if (incognitoSession) undoStack.clear()
             refresh()
         })
         extraItems.add(OverflowItem(Icon.COMPRESS_VERTICAL, "Keyboard smaller", false) {
@@ -3518,7 +3533,7 @@ class LinkaKeyboardService : InputMethodService() {
                             val chosen = altValues.getOrNull(altIndex)
                             if (chosen != null) {
                                 feedback()
-                                quickPasteText = null; undoInsert = null
+                                quickPasteText = null; undoInsert = null; undoStack.dismissChip()
                                 if (pcMode()) {
                                     // Plain commit + consume the sticky
                                     // Ctrl/Alt/Shift latch once, like a PC
@@ -3886,6 +3901,7 @@ class LinkaKeyboardService : InputMethodService() {
             KeyType.CHAR -> {
                 quickPasteText = null
                 undoInsert = null
+                undoStack.dismissChip()
                 if (pcMode()) {
                     // Ctrl/Alt held: real KeyEvent (Ctrl+C in terminals);
                     // otherwise commit the legend as text. No autocorrect,
@@ -5162,10 +5178,162 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
+    // ------------------------------------------------------------ undo/redo
+    /** Anchors around an edit about to happen: text before the
+     *  deleted range / insertion point and after it. Extracted text
+     *  gives exact selection bounds; fall back to cursor context. */
+    private fun editAnchors(
+        deletedBeforeCursor: Int, deletedSelection: Boolean
+    ): Pair<String, String> {
+        val ic = currentInputConnection ?: return "" to ""
+        val n = UndoRedoLogic.ANCHOR_CHARS
+        try {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+            val full = extracted?.text?.toString()
+            if (extracted != null && full != null) {
+                val selStart = extracted.selectionStart.coerceIn(0, full.length)
+                val selEnd = extracted.selectionEnd.coerceIn(selStart, full.length)
+                val from = if (deletedSelection) selStart
+                    else (selStart - deletedBeforeCursor).coerceAtLeast(0)
+                val to = if (deletedSelection) selEnd else selStart
+                return full.substring((from - n).coerceAtLeast(0), from) to
+                    full.substring(to, (to + n).coerceAtMost(full.length))
+            }
+        } catch (e: Exception) {
+            // Fall through to cursor context.
+        }
+        val before = ic.getTextBeforeCursor(n + deletedBeforeCursor, 0)
+            ?.toString().orEmpty()
+        val anchorBefore = if (deletedSelection) {
+            // getTextBeforeCursor excludes the selection in most
+            // editors; keep only the anchor tail either way.
+            before.takeLast(n)
+        } else {
+            before.dropLast(deletedBeforeCursor.coerceAtMost(before.length))
+                .takeLast(n)
+        }
+        val anchorAfter = ic.getTextAfterCursor(n, 0)?.toString().orEmpty()
+        return anchorBefore to anchorAfter
+    }
+
+    /** Record a host edit for undo/redo + toolbar chip. Never in
+     *  password/no-learning/manual-incognito fields, never for
+     *  Linka's own capture fields. */
+    private fun recordEdit(
+        deleted: String, inserted: String,
+        anchors: Pair<String, String>
+    ) {
+        if (incognito() || captureActive()) return
+        if (undoStack.record(UndoRedoLogic.Edit(
+                deleted, inserted, anchors.first, anchors.second,
+                System.currentTimeMillis()))) {
+            handler.removeCallbacks(undoChipExpiry)
+            handler.postDelayed(undoChipExpiry,
+                UndoRedoLogic.CHIP_MS + 300)
+        }
+    }
+
+    private fun undoContext(): Pair<String, String> {
+        val ic = currentInputConnection ?: return "" to ""
+        return (ic.getTextBeforeCursor(80, 0)?.toString().orEmpty()) to
+            (ic.getTextAfterCursor(UndoRedoLogic.ANCHOR_CHARS, 0)
+                ?.toString().orEmpty())
+    }
+
+    /** Apply own undo when the cursor still sits at the edit;
+     *  otherwise fall back to the host's Ctrl+Z. */
+    private fun performUndo() {
+        val edit = undoStack.undoTop
+        val ic = currentInputConnection
+        if (edit != null && ic != null && !incognito()) {
+            val (before, after) = undoContext()
+            if (UndoRedoLogic.canUndo(edit, before, after)) {
+                undoStack.popUndo(System.currentTimeMillis())
+                if (edit.inserted.isNotEmpty()) {
+                    ic.deleteSurroundingText(edit.inserted.length, 0)
+                }
+                if (edit.deleted.isNotEmpty()) {
+                    ic.commitText(edit.deleted, 1)
+                }
+                handler.removeCallbacks(undoChipExpiry)
+                handler.postDelayed(undoChipExpiry,
+                    UndoRedoLogic.CHIP_MS + 300)
+                updateSuggestionsSoon()
+                return
+            }
+        }
+        undoStack.dismissChip()
+        sendCtrlKey(KeyEvent.KEYCODE_Z)
+        updateSuggestionsSoon()
+    }
+
+    private fun performRedo() {
+        val edit = undoStack.redoTop
+        val ic = currentInputConnection
+        if (edit != null && ic != null && !incognito()) {
+            val (before, after) = undoContext()
+            if (UndoRedoLogic.canRedo(edit, before, after)) {
+                undoStack.popRedo(System.currentTimeMillis())
+                if (edit.deleted.isNotEmpty()) {
+                    ic.deleteSurroundingText(edit.deleted.length, 0)
+                }
+                if (edit.inserted.isNotEmpty()) {
+                    ic.commitText(edit.inserted, 1)
+                }
+                handler.removeCallbacks(undoChipExpiry)
+                handler.postDelayed(undoChipExpiry,
+                    UndoRedoLogic.CHIP_MS + 300)
+                updateSuggestionsSoon()
+                return
+            }
+        }
+        undoStack.dismissChip()
+        sendCtrlKey(KeyEvent.KEYCODE_Y)
+        updateSuggestionsSoon()
+    }
+
+    /** Undo/Redo toolbar chip after a delete/edit (v2.51), or null.
+     *  Shown on the plain keyboard only, never in password /
+     *  no-learning / manual-incognito fields, and only while the
+     *  cursor still sits at the edit it would revert. */
+    private fun addUndoChip(bar: LinearLayout) {
+        if (incognito() || panel != Panel.KEYBOARD) return
+        val kind = undoStack.chipLive(System.currentTimeMillis())
+        if (kind == UndoRedoLogic.Chip.NONE) return
+        val (before, after) = undoContext()
+        val valid = when (kind) {
+            UndoRedoLogic.Chip.UNDO -> undoStack.undoTop?.let {
+                UndoRedoLogic.canUndo(it, before, after) } == true
+            UndoRedoLogic.Chip.REDO -> undoStack.redoTop?.let {
+                UndoRedoLogic.canRedo(it, before, after) } == true
+            UndoRedoLogic.Chip.NONE -> false
+        }
+        if (!valid) return
+        val label = if (kind == UndoRedoLogic.Chip.UNDO) "Undo" else "Redo"
+        bar.addView(iconChip(
+            if (kind == UndoRedoLogic.Chip.UNDO) Icon.UNDO else Icon.REDO,
+            label) {
+            if (kind == UndoRedoLogic.Chip.UNDO) performUndo()
+            else performRedo()
+        })
+        bar.addView(chip(label) {
+            if (kind == UndoRedoLogic.Chip.UNDO) performUndo()
+            else performRedo()
+        })
+        bar.addView(iconChip(Icon.CLOSE, "Dismiss $label") {
+            undoStack.dismissChip()
+            updateSuggestionsSoon()
+        })
+    }
+
     /** Inserts text and offers one-tap Undo in the suggestion strip. */
     private fun insertWithUndo(text: String) {
+        val selected = if (captureActive()) null else
+            currentInputConnection?.getSelectedText(0)?.toString()
+        val anchors = editAnchors(0, !selected.isNullOrEmpty())
         commit(text)
         undoInsert = text
+        recordEdit(selected.orEmpty(), text, anchors)
         quickPasteText = null
         updateSuggestionsSoon()
     }
@@ -5372,7 +5540,9 @@ class LinkaKeyboardService : InputMethodService() {
                     ic.finishComposingText()
                 }
             } else {
+                val anchors = editAnchors(1, false)
                 ic.deleteSurroundingText(1, 0)
+                recordEdit(MyanmarEInputLogic.E.toString(), "", anchors)
             }
             updateSuggestionsSoon()
             return
@@ -5401,7 +5571,9 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         if (!selected.isNullOrEmpty()) {
+            val anchors = editAnchors(0, true)
             ic.commitText("", 1)
+            recordEdit(selected.toString(), "", anchors)
         } else {
             val before = ic.getTextBeforeCursor(16, 0)?.toString() ?: return
             if (before.isEmpty()) return
@@ -5411,8 +5583,11 @@ class LinkaKeyboardService : InputMethodService() {
             it.setText(before)
             val end = it.last()
             val start = it.previous()
-            val count = if (start == BreakIterator.DONE) 1 else end - start
-            ic.deleteSurroundingText(count.coerceAtLeast(1), 0)
+            val count = (if (start == BreakIterator.DONE) 1 else end - start)
+                .coerceAtLeast(1)
+            val anchors = editAnchors(count, false)
+            ic.deleteSurroundingText(count, 0)
+            recordEdit(before.takeLast(count), "", anchors)
         }
         updateSuggestionsSoon()
         // If Backspace removes the first character (or returns to a
@@ -5483,7 +5658,11 @@ class LinkaKeyboardService : InputMethodService() {
         while (i > 0 && before[i - 1].isWhitespace()) i--
         while (i > 0 && !before[i - 1].isWhitespace()) i--
         val count = before.length - i
-        if (count > 0) ic.deleteSurroundingText(count, 0)
+        if (count > 0) {
+            val anchors = editAnchors(count, false)
+            ic.deleteSurroundingText(count, 0)
+            recordEdit(before.takeLast(count), "", anchors)
+        }
         updateSuggestionsSoon()
     }
 
@@ -5785,6 +5964,11 @@ class LinkaKeyboardService : InputMethodService() {
                 return
             }
         }
+        // Undo/Redo chip (v2.51) after a delete/edit: before the
+        // email/PC/login/incognito returns so it shows there too
+        // (addUndoChip itself excludes incognito/password fields),
+        // and before the suggestions-off return below.
+        addUndoChip(bar)
         if (fieldEmail) {
             // Learn only a complete address typed into an email field.
             // Password/no-learning fields are excluded by incognito().
@@ -5896,8 +6080,12 @@ class LinkaKeyboardService : InputMethodService() {
             bar.addView(pastePhotoChip(quickImage))
         }
         if (!prefs.suggestions) return
-        // Undo / Quick Paste / calculator chips come first.
-        undoInsert?.let { inserted ->
+        // Undo / Quick Paste / calculator chips come first. The
+        // v2.51 undo chip above already covers recorded inserts.
+        undoInsert?.takeIf {
+            undoStack.chipLive(System.currentTimeMillis()) ==
+                UndoRedoLogic.Chip.NONE
+        }?.let { inserted ->
             bar.addView(iconChip(Icon.UNDO, "Undo") {
                 val ic = currentInputConnection
                 val before = ic?.getTextBeforeCursor(inserted.length, 0)?.toString()
@@ -6355,6 +6543,17 @@ class LinkaKeyboardService : InputMethodService() {
         false
     }
 
+    /** Plain text on the clipboard, or null (image / empty). */
+    private fun clipboardText(): String? = try {
+        val cm = getSystemService(ClipboardManager::class.java)
+        val clip = cm?.primaryClip
+        if (clip == null || clip.itemCount == 0) null
+        else clip.getItemAt(0).coerceToText(this)?.toString()
+            ?.takeIf { it.isNotEmpty() }
+    } catch (e: Exception) {
+        null
+    }
+
     /** One selection-action chip: icon + label, like WM's bar. */
     private fun selectionActionChip(
         action: SelectionActionsLogic.Action, selected: String
@@ -6432,14 +6631,24 @@ class LinkaKeyboardService : InputMethodService() {
             SelectionActionsLogic.Action.COPY ->
                 contextMenu(android.R.id.copy)
             SelectionActionsLogic.Action.CUT -> {
+                val anchors = editAnchors(0, true)
                 contextMenu(android.R.id.cut); selecting = false
+                recordEdit(selected, "", anchors)
+                updateSuggestionsSoon()
             }
             SelectionActionsLogic.Action.PASTE -> {
+                val anchors = editAnchors(0, true)
+                val pasted = clipboardText()
                 contextMenu(android.R.id.paste); selecting = false
+                if (pasted != null) recordEdit(selected, pasted, anchors)
+                updateSuggestionsSoon()
             }
             SelectionActionsLogic.Action.DELETE -> {
+                val anchors = editAnchors(0, true)
                 // Empty commit replaces the selection.
                 ic?.commitText("", 1); selecting = false
+                recordEdit(selected, "", anchors)
+                updateSuggestionsSoon()
             }
             SelectionActionsLogic.Action.CALL -> openIntent(
                 Intent(Intent.ACTION_DIAL, Uri.parse(
@@ -7825,31 +8034,43 @@ class LinkaKeyboardService : InputMethodService() {
                 ?.performContextMenuAction(android.R.id.selectAll)
         })
         actions.addView(actionButton(Icon.CUT, "Cut") {
+            val selected = currentInputConnection
+                ?.getSelectedText(0)?.toString().orEmpty()
+            val anchors = editAnchors(0, selected.isNotEmpty())
             currentInputConnection
                 ?.performContextMenuAction(android.R.id.cut)
             selecting = false
+            if (selected.isNotEmpty()) {
+                recordEdit(selected, "", anchors)
+            }
         })
         actions.addView(actionButton(Icon.COPY, "Copy") {
             currentInputConnection
                 ?.performContextMenuAction(android.R.id.copy)
         })
         actions.addView(actionButton(Icon.PASTE, "Paste", primary = true) {
+            val selected = currentInputConnection
+                ?.getSelectedText(0)?.toString().orEmpty()
+            val anchors = editAnchors(0, selected.isNotEmpty())
+            val pasted = clipboardText()
             currentInputConnection
                 ?.performContextMenuAction(android.R.id.paste)
             selecting = false
+            if (pasted != null) recordEdit(selected, pasted, anchors)
         })
         actions.addView(actionButton(Icon.BACKSPACE, "Delete",
             weight = 1.15f, repeat = true) { deleteOne() })
         body.addView(actions)
         container.addView(body)
 
-        // Slim extra row: Linka actions Gboard's panel doesn't have.
+        // Slim extra row: Undo/Redo first (own history stack,
+        // Ctrl+Z/Y fallback), then Linka's extra actions.
         container.addView(editRow(0.62f,
-            editButton(Icon.UNDO, description = "Undo") {
-                sendCtrlKey(KeyEvent.KEYCODE_Z)
+            editButton(Icon.UNDO, weight = 1.4f, description = "Undo") {
+                performUndo()
             },
-            editButton(Icon.REDO, description = "Redo") {
-                sendCtrlKey(KeyEvent.KEYCODE_Y)
+            editButton(Icon.REDO, weight = 1.4f, description = "Redo") {
+                performRedo()
             },
             editButton(Icon.WORD, description = "Select current word") {
                 selectCurrentWord()
