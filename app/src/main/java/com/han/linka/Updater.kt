@@ -624,23 +624,28 @@ object Updater {
         context.startActivity(intent)
     }
 
-    /** Launch the system installer for a verified downloaded APK. */
-    fun install(context: Context, apk: File) {
+    /** Installer intent for a verified downloaded APK (also used
+     *  as the update notification's Install action, v2.53). */
+    fun installIntent(context: Context, apk: File): Intent {
         val uri = Uri.Builder()
             .scheme("content")
             .authority("${context.packageName}.apkprovider")
             .appendPath(apk.name)
             .build()
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
         context.grantUriPermission(
             "com.google.android.packageinstaller", uri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
-        context.startActivity(intent)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    /** Launch the system installer for a verified downloaded APK. */
+    fun install(context: Context, apk: File) {
+        context.startActivity(installIntent(context, apk))
     }
 
     private fun open(url: String, accept: String): HttpURLConnection {

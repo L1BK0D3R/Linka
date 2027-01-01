@@ -167,6 +167,9 @@ object SettingsL10n {
         "Microphone permission" to "Microphone ခွင့်ပြုချက်",
         "SMS OTP codes" to "SMS OTP code",
         "Email OTP codes" to "Email OTP code",
+        "Update notifications" to "Update notification",
+        "Update alerts ✓" to "Update alert ✓",
+        "Update alerts ✗" to "Update alert ✗",
         "OTP paste chip" to "OTP paste chip",
         "Show SMS/email one-time codes on the toolbar" to
             "SMS/email code ကို toolbar မှာ ပြမယ်",

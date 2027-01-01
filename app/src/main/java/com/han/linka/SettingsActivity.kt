@@ -144,11 +144,15 @@ class SettingsActivity : Activity() {
         maybeAutoCheckUpdate()
     }
 
-    /** Check on every app entry. The initial check starts in onCreate;
-     *  later foreground returns are checked from onResume. Manual checks
-     *  remain independent, and automatic failures stay silent. */
+    /** Auto-check at most once an hour (v2.53; was every app
+     *  entry). Manual checks bypass the throttle, and automatic
+     *  failures stay silent. A found update also posts the
+     *  notification with its Download action. */
     private fun maybeAutoCheckUpdate() {
-        checkForUpdate(manual = false)
+        if (UpdateNotifier.dueForCheck(prefs.lastUpdateCheck,
+                System.currentTimeMillis())) {
+            checkForUpdate(manual = false)
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -204,6 +208,12 @@ class SettingsActivity : Activity() {
             val granted = smsOtpGranted()
             toast(if (granted) "SMS OTP permission granted"
                   else "SMS OTP permission denied — OTP chip stays off for SMS")
+            buildUi()
+        }
+        if (requestCode == REQ_NOTIFICATIONS) {
+            val granted = notificationsGranted()
+            toast(if (granted) "Update notifications on"
+                  else "Notifications denied — update notices stay off")
             buildUi()
         }
         if (requestCode == REQ_PHOTOS) {
@@ -363,9 +373,11 @@ class SettingsActivity : Activity() {
                     if (photosGranted()) "Photos ✓" else "Photos ✗",
                     if (smsOtpGranted()) "SMS OTP ✓" else "SMS OTP ✗",
                     if (notificationAccessGranted()) "Email OTP ✓"
-                    else "Email OTP ✗"
+                    else "Email OTP ✗",
+                    if (notificationsGranted()) "Update alerts ✓"
+                    else "Update alerts ✗"
                 ).joinToString(" • "),
-                "microphone mic photos photo gallery storage permission internet vibration sms otp code verification email notification"
+                "microphone mic photos photo gallery storage permission internet vibration sms otp code verification email notification update alert download"
             ) { listOf(permissionsCard()) },
             Page("About", Icon.GLOBE,
                 "Linka ${Updater.installedDisplay(this)} · website · update",
@@ -932,6 +944,18 @@ class SettingsActivity : Activity() {
             ) {
                 if (!emailOtpOk) requestNotificationAccess()
             })
+            addView(dividerView())
+            val notifPostOk = notificationsGranted()
+            addView(wizardTask(
+                "10", "Update notifications",
+                "Optional: get a notification when a new Linka " +
+                    "version is ready, with a Download button. " +
+                    "Linka checks for updates once an hour.",
+                if (notifPostOk) "Granted" else "Optional",
+                if (notifPostOk) "Granted" else "Allow notifications"
+            ) {
+                if (!notifPostOk) requestNotifications()
+            })
             addView(body(
                 "Privacy: microphone and photos are requested only for the features " +
                     "that use them. Offline models stay on this device. Internet access " +
@@ -1273,6 +1297,9 @@ class SettingsActivity : Activity() {
                     else
                         "You are up to date (latest ${release.displayVersion})."
                     buildUi()
+                    if (release.newerThanInstalled) {
+                        UpdateNotifier.showAvailable(this, release)
+                    }
                     if (release.newerThanInstalled &&
                         (manual || sessionPromptedCode !=
                             release.candidateCode)
@@ -3104,6 +3131,31 @@ class SettingsActivity : Activity() {
             })
         })
         addView(dividerView())
+        val updateNotifOk = notificationsGranted()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(rowLabel("Update notifications"))
+                addView(body("When a new version is ready, Linka " +
+                    "shows a notification with a Download button. " +
+                    "Update checks run once an hour. Optional."))
+            })
+            addView(TextView(this@SettingsActivity).apply {
+                text = if (updateNotifOk) "Done" else "Grant ›"
+                textSize = 14f
+                setTextColor(primary)
+                setPadding(dp(12), dp(8), 0, dp(8))
+                if (!updateNotifOk) setOnClickListener {
+                    requestNotifications()
+                }
+            })
+        })
+        addView(dividerView())
         addView(LinearLayout(this@SettingsActivity).apply {
             setPadding(dp(16), dp(10), dp(16), dp(14))
             addView(body("Internet (AI panel only) and vibration " +
@@ -3943,6 +3995,57 @@ class SettingsActivity : Activity() {
             .showTr()
     }
 
+    /** POST_NOTIFICATIONS (update alerts, v2.53): runtime
+     *  permission on Android 13+, always granted before that. */
+    private fun notificationsGranted(): Boolean =
+        UpdateNotifier.permissionGranted(this)
+
+    private fun requestNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val askedBefore = getSharedPreferences("linka", MODE_PRIVATE)
+            .getBoolean("notifications_asked", false)
+        if (askedBefore && !notificationsGranted() &&
+            !shouldShowRequestPermissionRationale(
+                Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("Update notifications")
+                .setMessage("Notifications are blocked for this app. " +
+                    "Open Android app settings and allow " +
+                    "Notifications, then come back.")
+                .setPositiveButton("Open app settings") { _, _ ->
+                    startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Not now", null)
+                .showTr()
+            return
+        }
+        getSharedPreferences("linka", MODE_PRIVATE).edit()
+            .putBoolean("notifications_asked", true).apply()
+        if (shouldShowRequestPermissionRationale(
+                Manifest.permission.POST_NOTIFICATIONS)) {
+            AlertDialog.Builder(this)
+                .setTitle("Update notifications")
+                .setMessage("Linka checks for a new version once " +
+                    "an hour and shows one notification with a " +
+                    "Download button when an update is ready. " +
+                    "No other notifications.")
+                .setPositiveButton("Continue") { _, _ ->
+                    requestPermissions(arrayOf(
+                        Manifest.permission.POST_NOTIFICATIONS),
+                        REQ_NOTIFICATIONS)
+                }
+                .setNegativeButton("Not now", null)
+                .showTr()
+        } else {
+            requestPermissions(arrayOf(
+                Manifest.permission.POST_NOTIFICATIONS),
+                REQ_NOTIFICATIONS)
+        }
+    }
+
     private fun photoPermissions(): Array<String> =
         if (android.os.Build.VERSION.SDK_INT >= 34) arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -4292,6 +4395,7 @@ class SettingsActivity : Activity() {
         private const val REQ_STICKER = 4
         private const val REQ_PHOTOS = 7
         private const val REQ_SMS_OTP = 8
+        private const val REQ_NOTIFICATIONS = 9
     }
 }
 

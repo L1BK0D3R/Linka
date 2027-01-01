@@ -17,7 +17,10 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- No POST_NOTIFICATIONS: Linka shows no notifications. -->
+    <!-- Update-available notification with a Download action
+         (v2.53). Requested at runtime from setup step 10 /
+         Settings -> Permissions; optional. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- In-app update: install the APK downloaded from GitHub Releases.
          Android still asks the user to allow installs from this app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -102,6 +105,11 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- Update notification Download action (v2.53). -->
+        <receiver
+            android:name=".UpdateDownloadReceiver"
+            android:exported="false" />
 
         <!-- OTP chip: incoming SMS codes (RECEIVE_SMS). -->
         <receiver

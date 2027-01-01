@@ -1,0 +1,218 @@
+package com.han.linka
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import java.io.File
+
+/**
+ * Update-available notification (v2.53) with a Download action.
+ * Tapping Download downloads + verifies the APK in the background
+ * (progress in the same notification, resumable via [Updater]),
+ * then the notification offers Install. Shown once per build;
+ * needs POST_NOTIFICATIONS on Android 13+ (setup step 10 /
+ * Settings -> Permissions), otherwise silently skipped.
+ */
+object UpdateNotifier {
+    private const val CHANNEL_ID = "linka_updates"
+    private const val NOTIFICATION_ID = 4201
+    const val ACTION_DOWNLOAD = "com.han.linka.UPDATE_DOWNLOAD"
+
+    /** Auto-check cadence: at most once an hour (Han, v2.53). */
+    const val CHECK_INTERVAL_MS = 60L * 60 * 1000
+
+    fun dueForCheck(lastCheckMs: Long, nowMs: Long): Boolean =
+        nowMs - lastCheckMs >= CHECK_INTERVAL_MS
+
+    fun permissionGranted(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun manager(context: Context): NotificationManager =
+        context.getSystemService(NotificationManager::class.java)
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        manager(context).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "App updates",
+                NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Tells you when a new Linka version " +
+                    "is ready to download"
+            })
+    }
+
+    private fun builder(context: Context): Notification.Builder =
+        if (Build.VERSION.SDK_INT >= 26)
+            Notification.Builder(context, CHANNEL_ID)
+        else @Suppress("DEPRECATION") Notification.Builder(context)
+
+    private fun openSettingsIntent(context: Context): PendingIntent {
+        val intent = Intent(context, SettingsActivity::class.java)
+            .putExtra("settings_page", "About")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(context, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun downloadIntent(
+        context: Context, release: Updater.Release
+    ): PendingIntent {
+        val intent = Intent(context, UpdateDownloadReceiver::class.java)
+            .setAction(ACTION_DOWNLOAD)
+            .putExtra("tag", release.tag)
+            .putExtra("name", release.name)
+            .putExtra("notes", release.notes)
+            .putExtra("asset_url", release.assetUrl)
+            .putExtra("asset_name", release.assetName)
+            .putExtra("asset_size", release.assetSize)
+            .putExtra("candidate_code", release.candidateCode)
+        return PendingIntent.getBroadcast(context, 2, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /**
+     * Post the update-available notification, once per build.
+     * Returns true when actually posted (dedupe is only recorded
+     * then, so granting permission later still gets the notice).
+     */
+    fun showAvailable(
+        context: Context, release: Updater.Release
+    ): Boolean {
+        if (!release.newerThanInstalled) return false
+        if (!permissionGranted(context)) return false
+        val sp = context.getSharedPreferences("linka",
+            Context.MODE_PRIVATE)
+        if (sp.getLong("last_notified_update_code", 0L) >=
+            release.candidateCode) return false
+        ensureChannel(context)
+        val size = if (release.assetSize > 0)
+            " (${release.assetSize / 1024 / 1024} MB)" else ""
+        val notification = builder(context)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Linka update available")
+            .setContentText(
+                "${release.displayVersion} is ready$size. " +
+                    release.notes)
+            .setStyle(Notification.BigTextStyle().bigText(
+                "${release.displayVersion} is ready$size.\n" +
+                    release.notes))
+            .setContentIntent(openSettingsIntent(context))
+            .addAction(Notification.Action.Builder(
+                null, "Download",
+                downloadIntent(context, release)).build())
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(NOTIFICATION_ID, notification)
+        sp.edit().putLong("last_notified_update_code",
+            release.candidateCode).apply()
+        return true
+    }
+
+    fun showProgress(
+        context: Context, release: Updater.Release, pct: Int
+    ) {
+        if (!permissionGranted(context)) return
+        ensureChannel(context)
+        val notification = builder(context)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Downloading Linka ${release.displayVersion}")
+            .setContentText("$pct%")
+            .setProgress(100, pct, false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openSettingsIntent(context))
+            .build()
+        manager(context).notify(NOTIFICATION_ID, notification)
+    }
+
+    fun showDownloaded(
+        context: Context, release: Updater.Release, apk: File
+    ) {
+        if (!permissionGranted(context)) return
+        ensureChannel(context)
+        val install = PendingIntent.getActivity(context, 3,
+            Updater.installIntent(context, apk),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE)
+        val notification = builder(context)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Linka ${release.displayVersion} downloaded")
+            .setContentText("Verified and ready — tap Install.")
+            .setContentIntent(install)
+            .addAction(Notification.Action.Builder(
+                null, "Install", install).build())
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(NOTIFICATION_ID, notification)
+    }
+
+    fun showFailed(context: Context, release: Updater.Release) {
+        if (!permissionGranted(context)) return
+        ensureChannel(context)
+        val notification = builder(context)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Linka update download failed")
+            .setContentText(
+                "Check your connection — progress is kept and " +
+                    "Download will resume.")
+            .setContentIntent(openSettingsIntent(context))
+            .addAction(Notification.Action.Builder(
+                null, "Download",
+                downloadIntent(context, release)).build())
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(NOTIFICATION_ID, notification)
+    }
+}
+
+/**
+ * Download action from the update notification: background
+ * download + verify with progress, then an Install notification.
+ * The APK is verified by [Updater.download] exactly as in-app.
+ */
+class UpdateDownloadReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != UpdateNotifier.ACTION_DOWNLOAD) return
+        val release = Updater.Release(
+            tag = intent.getStringExtra("tag") ?: return,
+            name = intent.getStringExtra("name") ?: "",
+            notes = intent.getStringExtra("notes") ?: "",
+            assetUrl = intent.getStringExtra("asset_url") ?: return,
+            assetName = intent.getStringExtra("asset_name")
+                ?: "Linka.apk",
+            assetSize = intent.getLongExtra("asset_size", 0L),
+            candidateCode = intent.getLongExtra("candidate_code", -1L),
+            newerThanInstalled = true
+        )
+        val pending = goAsync()
+        Thread {
+            try {
+                var lastPct = -1
+                val apk = Updater.download(context, release) { pct ->
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        UpdateNotifier.showProgress(
+                            context, release, pct)
+                    }
+                }
+                UpdateNotifier.showDownloaded(context, release, apk)
+            } catch (e: Exception) {
+                UpdateNotifier.showFailed(context, release)
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+}

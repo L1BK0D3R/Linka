@@ -368,8 +368,8 @@ class Prefs(context: Context) {
                 BackPreserveLogic.SEARCH_RESULTS_MAX_DP)
         ).apply()
 
-    /** Epoch ms of the last update check (record only; the
-     *  auto-check runs on every app entry, v1.51). */
+    /** Epoch ms of the last update check; auto-checks run at
+     *  most once an hour (v2.53), manual checks bypass. */
     var lastUpdateCheck: Long
         get() = sp.getLong("last_update_check", 0L)
         set(v) = sp.edit().putLong("last_update_check", v).apply()

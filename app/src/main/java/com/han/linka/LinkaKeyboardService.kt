@@ -1294,8 +1294,32 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun incognito(): Boolean = incognitoSession || fieldIncognito
 
+    /** Hourly update check (v2.53): when the keyboard opens and
+     *  the last check is over an hour old, check in the background
+     *  and post the update notification (Download action) if a
+     *  newer build exists. Silent on failure; never blocks typing. */
+    private fun maybeHourlyUpdateCheck() {
+        val now = System.currentTimeMillis()
+        if (!UpdateNotifier.dueForCheck(prefs.lastUpdateCheck, now)) {
+            return
+        }
+        // Stamp first so repeated opens don't queue more checks.
+        prefs.lastUpdateCheck = now
+        Thread {
+            try {
+                val release = Updater.checkLatest(this)
+                if (release.newerThanInstalled) {
+                    UpdateNotifier.showAvailable(this, release)
+                }
+            } catch (e: Exception) {
+                // Offline / GitHub hiccup: retry next hour.
+            }
+        }.start()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        maybeHourlyUpdateCheck()
         // Reopening after a back-hide in the same field restores the
         // preserved panel/search/capture (v2.14); a different field
         // (or a password field) resets as before.
