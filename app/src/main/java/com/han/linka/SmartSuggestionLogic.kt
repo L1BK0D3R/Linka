@@ -117,5 +117,5 @@ object SmartSuggestionLogic {
      * a word is still being typed.
      */
     fun emojiFor(word: String): String? =
-        emojiByWord[word.lowercase()]
+        emojiByWord[word.lowercase()] ?: EmojiKeywords.emojiForWord(word)
 }

@@ -344,3 +344,61 @@ object EmojiDisplay {
     fun text(emoji: String, bundledFont: Boolean): String =
         if (bundledFont) emoji.replace("\uFE0F", "") else emoji
 }
+
+/**
+ * CLDR emoji keywords EN + MY (v2.48): assets/dict/emoji_keywords.txt
+ * generated from Unicode CLDR annotations + annotationsDerived
+ * (en/my), Unicode License v3 (Unicode-3.0), see dict/NOTICES.txt.
+ * Covers every emoji in [EmojiData.categories]. Loaded async with
+ * the dictionary assets; until then authored aliases still work.
+ */
+object EmojiKeywords {
+    @Volatile private var byEmoji: Map<String, String> = emptyMap()
+    @Volatile private var byWord: Map<String, String> = emptyMap()
+    val size: Int get() = byEmoji.size
+    val wordCount: Int get() = byWord.size
+
+    fun install(lines: List<String>) {
+        val emojiMap = LinkedHashMap<String, String>()
+        val best = HashMap<String, Pair<Int, String>>()
+        for (line in lines) {
+            val parts = line.split("\t")
+            if (parts.size < 3) continue
+            val emoji = parts[0]
+            val keywords = (parts[1].split("|") + parts[2].split("|"))
+                .map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            emojiMap[emoji] = keywords.joinToString(" ")
+            keywords.forEachIndexed { i, kw ->
+                // Suggestion map: single-word keywords only, earliest
+                // keyword position wins, shorter emoji breaks ties.
+                if (' ' in kw) return@forEachIndexed
+                val cur = best[kw]
+                if (cur == null || i < cur.first ||
+                    (i == cur.first && emoji.length < cur.second.length)) {
+                    best[kw] = i to emoji
+                }
+            }
+        }
+        byEmoji = emojiMap
+        byWord = best.mapValues { it.value.second }
+    }
+
+    fun keywordsFor(emoji: String): String = byEmoji[emoji] ?: ""
+
+    /** Best emoji for an exactly-typed word, EN or MY. */
+    fun emojiForWord(word: String): String? = byWord[word.lowercase()]
+
+    /** Emoji whose CLDR keywords match every query token. */
+    fun search(tokens: List<String>, limit: Int = 96): List<String> {
+        if (tokens.isEmpty() || byEmoji.isEmpty()) return emptyList()
+        val out = ArrayList<String>()
+        for ((emoji, haystack) in byEmoji) {
+            val words = haystack.split(' ')
+            if (tokens.all { t -> words.any { it.startsWith(t) } }) {
+                out.add(emoji)
+                if (out.size >= limit) break
+            }
+        }
+        return out
+    }
+}

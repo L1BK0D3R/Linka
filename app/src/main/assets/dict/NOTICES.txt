@@ -42,5 +42,13 @@ en_freq.txt (48,738 words, most frequent first)
   Attribution: Hermit Dave, FrequencyWords. This derived list is
   shared under CC BY-SA 4.0.
 
+emoji_keywords.txt (1,923 emoji, EN + MY keywords)
+  Generated from Unicode CLDR annotations and annotationsDerived
+  (common/annotations/en.xml, my.xml and annotationsDerived),
+  https://github.com/unicode-org/cldr
+  Copyright (c) 1991-2026 Unicode, Inc.
+  SPDX-License-Identifier: Unicode-3.0
+  (Unicode License v3: https://www.unicode.org/license.txt)
+
 Not imported: Awesome-Myanmar-Wordlists-Dictionary-Collection
 (no license found; per-dataset licenses unverified).

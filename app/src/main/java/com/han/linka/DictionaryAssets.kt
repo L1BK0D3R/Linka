@@ -28,6 +28,11 @@ object DictionaryAssets {
                 Dictionary.installFrequency(freq)
             } catch (e: Exception) { /* authored ranking still works */ }
             try {
+                val kw = assets.open("dict/emoji_keywords.txt")
+                    .bufferedReader().use { it.readLines() }
+                EmojiKeywords.install(kw)
+            } catch (e: Exception) { /* authored aliases still work */ }
+            try {
                 val my = assets.open("dict/my.txt").bufferedReader()
                     .use { it.readLines() }
                 MyDictionary.install(my)

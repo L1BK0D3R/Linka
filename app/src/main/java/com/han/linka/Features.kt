@@ -452,6 +452,8 @@ object EmojiSearch {
         for ((key, list) in aliases) {
             if (tokens.any { key.startsWith(it) }) out.addAll(list)
         }
+        // CLDR keyword matches EN + MY, every emoji (v2.48).
+        out.addAll(EmojiKeywords.search(tokens, limit))
         // Word-prefix name matches (cat -> "cat face", "black cat"…).
         for ((emoji, haystack) in index) {
             if (out.size >= limit) return out.take(limit)

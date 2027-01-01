@@ -1,6 +1,7 @@
 import com.han.linka.Dictionary
 import com.han.linka.LanguageDetection
 import com.han.linka.MyDictionary
+import com.han.linka.EmojiKeywords
 import com.han.linka.NGramLogic
 import com.han.linka.SmartSuggestionLogic
 import com.han.linka.SortedWordIndex
@@ -163,6 +164,20 @@ fun main() {
     check("previousWords with prefix",
         SmartSuggestionLogic.previousWords("how are yo", "yo", 2) ==
             listOf("how", "are"))
+
+    // v2.48 CLDR emoji keywords EN + MY, all emoji.
+    val kwLines = File("app/src/main/assets/dict/emoji_keywords.txt")
+        .readLines()
+    EmojiKeywords.install(kwLines)
+    check("emoji keywords cover all", EmojiKeywords.size > 1900)
+    check("emoji keyword words", EmojiKeywords.wordCount > 3000)
+    check("emojiForWord coffee", EmojiKeywords.emojiForWord("coffee") == "☕")
+    check("emojiForWord myanmar cat",
+        EmojiKeywords.emojiForWord("ကြောင်") != null)
+    check("emoji search myanmar",
+        EmojiKeywords.search(listOf("ကြောင်")).isNotEmpty())
+    check("emoji search en",
+        EmojiKeywords.search(listOf("rocket")).contains("🚀"))
 
     // Mixed/neutral safety via detector (engine never autocorrects).
     check("mixed detected", LanguageDetection.detect("helloမင်္ဂလာ").script ==
