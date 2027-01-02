@@ -1,4 +1,4 @@
-// v2.73: clipboard panel search.
+// v2.74: clipboard panel search.
 import com.han.linka.ClipboardSearchLogic
 import java.io.File
 
@@ -59,6 +59,12 @@ fun main() {
     check("enter exits search", svc.contains("exitClipboardSearch(keepQuery = true)"))
     check("keys under panel", svc.contains("panel == Panel.CLIPBOARD && clipSearchMode -> true"))
     check("search row hint", svc.contains("hint = \"Search clipboard\""))
+    // v2.74: field must set palette text/hint colours (default
+    // EditText colour was invisible on the dark key background).
+    check("search text colour",
+        svc.contains("hint = \"Search clipboard\"\n            setTextColor(palette.keyText)\n            setHintTextColor(palette.mutedText)"))
+    check("search colour refresh",
+        svc.contains("clipSearchField?.apply {\n            setTextColor(palette.keyText)\n            setHintTextColor(palette.mutedText)"))
     check("live filter", svc.contains("ClipboardSearchLogic.filter("))
     check("no results text", svc.contains("No clipboard entries match"))
     check("clear hidden while searching",
@@ -66,9 +72,9 @@ fun main() {
     check("leaving clears capture",
         svc.contains("if (target != Panel.CLIPBOARD && clipSearchCapture)"))
     check("no forced english", !svc.contains("enterClipboardSearch() {\n        searchKeysCollapsed = false\n        clipSearchMode = true\n        clipSearchCapture = true\n        setSearchQuery(SearchField.CLIP, clipQuery)\n        forceEnglishForSearch()"))
-    check("version 2.73",
+    check("version 2.74",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.73\""))
+            .contains("versionName = \"2.74\""))
 
     println("ClipboardSearchTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

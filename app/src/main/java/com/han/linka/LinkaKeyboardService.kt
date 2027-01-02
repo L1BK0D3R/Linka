@@ -7857,6 +7857,8 @@ class LinkaKeyboardService : InputMethodService() {
         })
         val field = EditText(this).apply {
             hint = "Search clipboard"
+            setTextColor(palette.keyText)
+            setHintTextColor(palette.mutedText)
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -7934,6 +7936,8 @@ class LinkaKeyboardService : InputMethodService() {
 
     private fun updateClipboardSearchField() {
         clipSearchField?.apply {
+            setTextColor(palette.keyText)
+            setHintTextColor(palette.mutedText)
             if (text.toString() != clipQuery) setText(clipQuery)
             val (from, to) = searchSelection(SearchField.CLIP)
             if (selectionStart != from || selectionEnd != to)

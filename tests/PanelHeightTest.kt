@@ -135,8 +135,8 @@ fun main() {
     check("prefs per-panel delta",
         prefs.contains("fun panelHeightDeltaDp(panel: Panel)") &&
             prefs.contains("fun setPanelHeightDeltaDp(panel: Panel"))
-    check("version 2.73", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.73\""))
+    check("version 2.74", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.74\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("PanelHeightTest PASS")
