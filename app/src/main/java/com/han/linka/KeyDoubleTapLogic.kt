@@ -152,13 +152,29 @@ object KeyDoubleTapLogic {
         if (before.isNullOrEmpty()) return null
         val append = APPEND_PAIRS[output] == secondary
         val insertBefore = INSERT_BEFORE_PAIRS[output] == secondary
+        // Asat on a complete syllable (လိုက် + double-်): no-op,
+        // never swap to stacked ္. Bare ကက် + double-် still
+        // swaps to က္ (typing stacked consonants).
+        if (output == "်" && secondary == "္") {
+            val body = before.dropLast(1)
+            val hasVowel = body.takeLastWhile {
+                it in MyanmarEInputLogic.CONSONANTS ||
+                    it in MyanmarEInputLogic.MEDIALS ||
+                    it in MyanmarEInputLogic.SUFFIX_SIGNS
+            }.any { it in MyanmarEInputLogic.DEPENDENT_VOWELS ||
+                it == MyanmarEInputLogic.E }
+            return if (before.endsWith("်") && hasVowel)
+                CoOccurringPlan(0, "") else null
+        }
         if (!append && !insertBefore) return null
 
-        // Medial already reordered before a vowel suffix (Smart
-        // Input): ကျေ + double-ျ -> ကျှေ, ကှေ + double-ှ -> ကျေ.
-        // When the suffix IS the secondary the syllable is already
-        // complete (ပြဲ, ကွာ): no-op instead of the old toggle,
-        // which deleted the medial and duplicated the vowel.
+        // Medial already before a vowel suffix: the syllable is
+        // complete, so NEVER append (v2.82). ရျေ + double-ျ must
+        // swap to ရှေ, not add ှ (ရျှေ). Medial->medial swaps
+        // plainly via reorderedMedialReplacement (ျ<->ှ); a
+        // vowel/tone secondary (ြ->ဲ, ွ->ါ) is a no-op because
+        // the syllable already has its vowel (ကြော, ကွေ, ပြဲ,
+        // ကွာ stay as-is).
         val reordered = reorderedMedialLength(before, output)
         if (reordered > 0) {
             val suffix = MyanmarEInputLogic.activeSyllableSuffix(before)
@@ -168,16 +184,11 @@ object KeyDoubleTapLogic {
             if (suffix == secondary || secondaryVariant) {
                 return CoOccurringPlan(0, "")
             }
-            // Insert-before in reordered form (ကှေ + double-ှ):
-            // plain swap via reorderedMedialReplacement -> ကျေ.
-            if (insertBefore) return null
-            if (output != "ျ") return null
-            val cluster = before.dropLast(reordered)
-            if (secondary[0] in cluster.takeLastWhile {
-                    it in MyanmarEInputLogic.MEDIALS }) {
-                return CoOccurringPlan(0, "")
+            if (secondary.length == 1 &&
+                secondary[0] in MyanmarEInputLogic.MEDIALS) {
+                return null // plain medial swap
             }
-            return CoOccurringPlan(reordered, output + secondary + suffix)
+            return CoOccurringPlan(0, "")
         }
 
         // The base sign must be the trailing character (ါ may have
@@ -222,6 +233,16 @@ object KeyDoubleTapLogic {
         if (secondary[0] in syllable &&
             syllable.any { it in consonants }) {
             return CoOccurringPlan(0, "")
+        }
+        // Append validity (v2.82): ြ+ဲ only on ya-yit consonants
+        // and ျ+ှ only where both medials can stack. လြ +
+        // double-ြ swaps to လဲ (လြဲ is not a syllable); ရျ +
+        // double-ျ swaps to ရှ. ပြဲ / ကျှ still append.
+        if (append && (output == "ြ" || output == "ျ")) {
+            val base = syllable.firstOrNull { it in consonants }
+            val allowed = if (output == "ြ") "ကခဂငပဖဗမ"
+                else "ကခဂစဆဇတထပဖဗမလသ"
+            if (base == null || base !in allowed) return null
         }
         return when {
             // Medial base: must hang on a consonant cluster with no

@@ -3,7 +3,7 @@ package com.han.linka
 import java.io.File
 
 /**
- * End-to-end Myanmar typing regression suite (v2.81).
+ * End-to-end Myanmar typing regression suite (v2.82).
  *
  * Simulates the service pipeline on a plain string editor:
  * commitChar (MyanmarEInputLogic.decide + auto ာ/ါ) and the
@@ -11,7 +11,7 @@ import java.io.File
  * LinkaKeyboardService applies them. Covers every Myanmar key
  * on both layers, Smart Input on/off, auto ာ/ါ, backspace,
  * dotted-circle labels and whole-word typing, so a change to
- * one path cannot silently break another (ကွ -> ကွာ, v2.81).
+ * one path cannot silently break another (ကွ -> ကွာ, v2.82).
  * Run in CI by tests/run-myanmar-tests.sh.
  */
 private class MmEditor(
@@ -129,7 +129,7 @@ fun main() {
     // Medial makes ာ short even after a tall consonant.
     expect(MmEditor().apply { typeAll("ပ", "ျ", "ါ") }.text, "ပျာ", "ပျာ short")
     expect(MmEditor().apply { typeAll("ခ", "ွ", "ါ") }.text, "ခွာ", "ခွာ short")
-    // Typing ကွ alone never gains a ာ (v2.81 regression).
+    // Typing ကွ alone never gains a ာ (v2.82 regression).
     expect(MmEditor().apply { typeAll("က", "ွ") }.text, "ကွ", "ကွ stays")
     expect(MmEditor(smart = true).apply { typeAll("က", "ွ") }.text, "ကွ",
         "smart ကွ stays")
@@ -205,6 +205,24 @@ fun main() {
         "ကံ့ double-့ no-op")
     expect(MmEditor("ကျှ").apply { doubleTap("ှ", "ျ") }.text, "ကျှ",
         "ကျှ double-ှ no-op")
+    // Vowel-present / invalid-cluster double taps (v2.82).
+    expect(MmEditor("ရျေ").apply { doubleTap("ျ", "ှ") }.text, "ရှေ",
+        "ရျေ double-ျ swaps ရှေ not ရျှေ")
+    expect(MmEditor().apply {
+        typeAll("ရ", "ျ"); doubleTap("ျ", "ှ"); type("ေ")
+    }.text, "ရှေ", "type ရှေ via double-ျ")
+    expect(MmEditor().apply {
+        typeAll("လ", "ြ"); doubleTap("ြ", "ဲ")
+    }.text, "လဲ", "လြ double-ြ swaps လဲ not လြဲ")
+    expect(MmEditor("လိုက်").apply { doubleTap("်", "္") }.text, "လိုက်",
+        "လိုက် double-် no-op")
+    expect(MmEditor("ကြော").apply { doubleTap("ြ", "ဲ") }.text, "ကြော",
+        "ကြော double-ြ no-op")
+    expect(MmEditor("ကွေ").apply { doubleTap("ွ", "ါ") }.text, "ကွေ",
+        "ကွေ double-ွ no-op")
+    expect(MmEditor().apply {
+        typeAll("က", "ျ"); doubleTap("ျ", "ှ")
+    }.text, "ကျှ", "ကျှ append still valid")
     // Pause repeats base: no swap outside the window (policy).
     expectTrue(!KeyDoubleTapLogic.shouldSwap(true, true, true, false),
         "pause repeats base")
@@ -274,7 +292,7 @@ fun main() {
     expectTrue("KeyDoubleTapLogic.coOccurringPlan(" in svc,
         "service double-tap plan")
     expectTrue(File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.81\""), "version 2.81")
+        .contains("versionName = \"2.82\""), "version 2.82")
 
     println("MyanmarTypingRegressionTest: $checks checks PASS")
 }

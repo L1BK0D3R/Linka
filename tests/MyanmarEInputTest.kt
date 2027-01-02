@@ -226,7 +226,7 @@ fun main() {
         late.deleteCount == 2 && late.commit == "ြော",
         "late medial deletes exact 2-char suffix: $late")
     // Held-ေ backspace cancels held ေ only, consonant stays
-    // (v2.32; stale pre-v2.32 expectation fixed v2.81).
+    // (v2.32; stale pre-v2.32 expectation fixed v2.82).
     check(Editor().apply { typeAll("က", "ေ"); backspace() }.text == "က",
         "backspace after rejected e cancels e only")
     // Multi-syllable ON visual order with diphthongs.
@@ -335,7 +335,7 @@ fun main() {
     check("backspaceAction(" in svcBs && "CANCEL_HELD_E" in svcBs,
         "service wires e backspace")
     check(File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.81\""), "version 2.81")
+        .contains("versionName = \"2.82\""), "version 2.82")
 
     println("MyanmarEInputTest: $n checks PASS")
 }

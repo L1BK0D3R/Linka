@@ -41,8 +41,8 @@ fun main() {
         svc.contains("forgottenEmails"))
     check("purge on update", prefs.contains("purge Duck aliases") &&
         prefs.contains("cleaned != raw"))
-    check("version 2.81", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.81\""))
+    check("version 2.82", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.82\""))
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("DuckEmailLearnTest PASS")
