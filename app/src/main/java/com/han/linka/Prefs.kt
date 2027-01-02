@@ -444,11 +444,15 @@ class Prefs(context: Context) {
 
     /** Email addresses learned only from completed email fields; kept locally. */
     var learnedEmailAddresses: List<String>
-        get() = stringList("learned_email_addresses")
+        // Filter on read too, so Duck aliases learned before v2.65
+        // are never suggested again.
+        get() = EmailLearnLogic.suggestible(
+            stringList("learned_email_addresses"))
         private set(v) = putStringList("learned_email_addresses", v.take(5))
 
     fun rememberEmailAddress(address: String) {
         val normalized = address.trim().lowercase(java.util.Locale.ROOT)
+        if (!EmailLearnLogic.shouldLearn(normalized)) return
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(normalized).matches()) return
         learnedEmailAddresses = listOf(normalized) +
             learnedEmailAddresses.filterNot { it.equals(normalized, ignoreCase = true) }

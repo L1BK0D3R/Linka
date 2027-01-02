@@ -6195,6 +6195,7 @@ class LinkaKeyboardService : InputMethodService() {
         addUndoChip(bar)
         if (fieldEmail) {
             // Learn only a complete address typed into an email field.
+            // Duck aliases are excluded in Prefs (EmailLearnLogic).
             // Password/no-learning fields are excluded by incognito().
             val emailText = currentInputConnection
                 ?.getTextBeforeCursor(128, 0)?.toString().orEmpty()

@@ -79,8 +79,8 @@ fun main() {
         "app/src/main/java/com/han/linka/Tools.kt").readText()
     check("pool reloads on pack change",
         tools.contains("loadedPack != pack"))
-    check("version 2.64", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.64\""))
+    check("version 2.65", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.65\""))
 
     if (failures > 0) {
         println("KeySoundTest: $failures FAILURES")

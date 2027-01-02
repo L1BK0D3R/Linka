@@ -55,9 +55,9 @@ fun main() {
         groupsBlock.indexOf("\"Tools\"") < groupsBlock.indexOf("\"Currency converter\"") &&
         groupsBlock.indexOf("\"Typing & language\"") < groupsBlock.indexOf("\"Voice\"") &&
         groupsBlock.indexOf("\"Voice\"") < groupsBlock.indexOf("\"Tools\""))
-    check("version 2.64",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.64\""))
-    // v2.64: keyboard test FAB + page with every input type.
+    check("version 2.65",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.65\""))
+    // v2.65: keyboard test FAB + page with every input type.
     check("test FAB", s.contains("Keyboard test FAB") &&
         s.contains("currentPage = \"Keyboard test\""))
     check("test fields", listOf(

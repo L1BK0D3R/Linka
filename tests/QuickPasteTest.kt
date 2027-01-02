@@ -50,8 +50,8 @@ fun main() {
     check("dismiss handler", svc.contains("fun dismissQuickPaste"))
     check("capture guard", svc.contains("QuickPasteLogic.isDismissed"))
     check("visibility guard", svc.contains("QuickPasteLogic.chipVisible"))
-    check("version 2.64", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.64\""))
+    check("version 2.65", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.65\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("QuickPasteTest PASS")
