@@ -39,8 +39,8 @@ fun main() {
             svc.contains("Long-press to delete"))
     check("deleted email not instantly re-learned",
         svc.contains("forgottenEmails"))
-    check("version 2.66", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.66\""))
+    check("version 2.67", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.67\""))
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("DuckEmailLearnTest PASS")

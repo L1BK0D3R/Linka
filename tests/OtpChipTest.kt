@@ -98,8 +98,8 @@ fun main() {
         !logic.contains("SharedPreferences") &&
         !logic.contains("Log.") &&
         !logic.contains("putString"))
-    check("version 2.66", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.66\""))
+    check("version 2.67", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.67\""))
 
     if (failures > 0) { println("$failures FAILURES"); kotlin.system.exitProcess(1) }
     println("OtpChipTest ALL PASS")

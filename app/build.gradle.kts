@@ -72,7 +72,7 @@ android {
         // published APK is newer than the last and installs as an update.
         // Local builds fall back to a fixed code above the old releases.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4) + 100
-        versionName = "2.66"
+        versionName = "2.67"
         // ONNX Runtime and DJL tokenizer native binaries: arm64-v8a
         // only (v2.20) — every real phone Han targets is arm64;
         // x86_64 emulator images will not install this APK.

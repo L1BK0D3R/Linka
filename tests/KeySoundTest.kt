@@ -10,11 +10,14 @@ private fun check(name: String, cond: Boolean) {
 
 fun main() {
     // The six packs Han picked, in picker order.
-    check("six packs", KeySoundLogic.PACKS.map { it.label } == listOf(
+    check("18 packs", KeySoundLogic.PACKS.map { it.label } == listOf(
         "Default", "Mechanical", "Typewriter",
-        "Bubble pop", "Wood tap", "Soft thock"))
+        "Bubble pop", "Wood tap", "Soft thock",
+        "iPhone", "Gboard", "Samsung", "MX Blue", "MX Brown",
+        "MX Red", "Topre", "Alps", "Membrane", "Laptop",
+        "Creamy", "Pebble"))
     check("ids unique",
-        KeySoundLogic.PACKS.map { it.id }.toSet().size == 6)
+        KeySoundLogic.PACKS.map { it.id }.toSet().size == 18)
     check("fromId roundtrip", KeySoundLogic.PACKS.all {
         KeySoundLogic.fromId(it.id) == it })
     check("fromId fallback",
@@ -42,7 +45,7 @@ fun main() {
             }
         }
     }
-    check("packs sound different", hashes.size == 6)
+    check("packs sound different", hashes.size == 18)
     check("function softer than key",
         KeySoundLogic.samples(
             KeySoundLogic.Pack.MECHANICAL,
@@ -79,8 +82,8 @@ fun main() {
         "app/src/main/java/com/han/linka/Tools.kt").readText()
     check("pool reloads on pack change",
         tools.contains("loadedPack != pack"))
-    check("version 2.66", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.66\""))
+    check("version 2.67", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.67\""))
 
     if (failures > 0) {
         println("KeySoundTest: $failures FAILURES")

@@ -18,7 +18,21 @@ object KeySoundLogic {
         TYPEWRITER("typewriter", "Typewriter"),
         BUBBLE("bubble", "Bubble pop"),
         WOOD("wood", "Wood tap"),
-        THOCK("thock", "Soft thock")
+        THOCK("thock", "Soft thock"),
+        // v2.67: many more varieties (all synthesised approximations,
+        // no recorded samples). Han disliked only having six.
+        IPHONE("iphone", "iPhone"),
+        GBOARD("gboard", "Gboard"),
+        SAMSUNG("samsung", "Samsung"),
+        MX_BLUE("mx_blue", "MX Blue"),
+        MX_BROWN("mx_brown", "MX Brown"),
+        MX_RED("mx_red", "MX Red"),
+        TOPRE("topre", "Topre"),
+        ALPS("alps", "Alps"),
+        MEMBRANE("membrane", "Membrane"),
+        LAPTOP("laptop", "Laptop"),
+        CREAMY("creamy", "Creamy"),
+        PEBBLE("pebble", "Pebble")
     }
 
     /** Key family voicing: backspace lower, function softer. */
@@ -54,6 +68,18 @@ object KeySoundLogic {
             Pack.BUBBLE -> 85
             Pack.WOOD -> 70
             Pack.THOCK -> 95
+            Pack.IPHONE -> 40
+            Pack.GBOARD -> 50
+            Pack.SAMSUNG -> 55
+            Pack.MX_BLUE -> 85
+            Pack.MX_BROWN -> 70
+            Pack.MX_RED -> 65
+            Pack.TOPRE -> 90
+            Pack.ALPS -> 80
+            Pack.MEMBRANE -> 75
+            Pack.LAPTOP -> 55
+            Pack.CREAMY -> 95
+            Pack.PEBBLE -> 80
         }
         val frames = SAMPLE_RATE * durationMs / 1000
         val out = DoubleArray(frames)
@@ -110,6 +136,45 @@ object KeySoundLogic {
                     (sin(phase) * 0.9 +
                         sin(phase * 2.0) * 0.18) *
                         exp(-t * 48.0) * (1.0 - exp(-t * 260.0))
+                }
+                else -> {
+                    // noiseAmt, noiseDecay, resHz, resAmt, bodyHz,
+                    // bodyAmt, bodyDecay, clackAt, clackAmt
+                    val spec = when (pack) {
+                        Pack.IPHONE -> doubleArrayOf(
+                            0.25, 600.0, 2600.0, 0.55, 1300.0, 0.35, 220.0, 0.0, 0.0)
+                        Pack.GBOARD -> doubleArrayOf(
+                            0.35, 500.0, 1900.0, 0.45, 950.0, 0.35, 180.0, 0.0, 0.0)
+                        Pack.SAMSUNG -> doubleArrayOf(
+                            0.30, 450.0, 2200.0, 0.40, 1100.0, 0.40, 160.0, 0.012, 0.20)
+                        Pack.MX_BLUE -> doubleArrayOf(
+                            1.0, 380.0, 3400.0, 0.65, 1500.0, 0.40, 140.0, 0.016, 0.55)
+                        Pack.MX_BROWN -> doubleArrayOf(
+                            0.55, 420.0, 2100.0, 0.45, 880.0, 0.40, 130.0, 0.020, 0.35)
+                        Pack.MX_RED -> doubleArrayOf(
+                            0.35, 400.0, 1600.0, 0.35, 720.0, 0.45, 110.0, 0.022, 0.40)
+                        Pack.TOPRE -> doubleArrayOf(
+                            0.20, 350.0, 900.0, 0.35, 380.0, 0.80, 70.0, 0.024, 0.25)
+                        Pack.ALPS -> doubleArrayOf(
+                            0.80, 360.0, 2900.0, 0.55, 1250.0, 0.45, 120.0, 0.014, 0.50)
+                        Pack.MEMBRANE -> doubleArrayOf(
+                            0.15, 300.0, 700.0, 0.25, 320.0, 0.70, 90.0, 0.020, 0.15)
+                        Pack.LAPTOP -> doubleArrayOf(
+                            0.45, 520.0, 2400.0, 0.40, 1050.0, 0.30, 190.0, 0.010, 0.25)
+                        Pack.CREAMY -> doubleArrayOf(
+                            0.12, 280.0, 650.0, 0.30, 290.0, 0.85, 55.0, 0.026, 0.20)
+                        else -> doubleArrayOf( // PEBBLE
+                            0.18, 320.0, 1100.0, 0.30, 520.0, 0.65, 80.0, 0.018, 0.18)
+                    }
+                    val clack = if (spec[7] > 0.0 && t > spec[7]) {
+                        n * spec[8] * exp(-(t - spec[7]) * 240.0)
+                    } else 0.0
+                    n * spec[0] * exp(-t * spec[1]) +
+                        sin(2.0 * PI * spec[2] * pitch * t) *
+                            spec[3] * exp(-t * 170.0) +
+                        sin(2.0 * PI * spec[4] * pitch * t) *
+                            spec[5] * exp(-t * spec[6]) +
+                        clack
                 }
             }
             out[i] = v

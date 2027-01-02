@@ -31,7 +31,7 @@ fun main() {
     check("19 pages (18 home rows + keyboard test)", Regex("Page\\(\\\"").findAll(s).count() == 19)
     // Every pre-v2.25 card still reachable.
     val cards = listOf(
-        "setupWizardCard()", "setupCard()", "appearanceCard()",
+        "setupWizardCard()", "appearanceCard()",
         "toolbarCard()", "customizerCard()", "typingCard()",
         "personalDictionaryCard()", "currencyCard()", "floatingCard()",
         "voiceCard()", "nllbOfflineTranslationCard()", "aiCard()",
@@ -40,8 +40,9 @@ fun main() {
         "websiteCard()", "updateCard()", "backupCard()", "privacyCard()"
     )
     check("all cards kept", cards.all { s.contains(it) })
-    check("setup merged",
-        s.contains("listOf(setupWizardCard(), setupCard())"))
+    check("setup no duplicated bottom card",
+        s.contains("listOf(setupWizardCard())") &&
+            !s.contains("setupCard()"))
     check("about merged",
         s.contains("listOf(aboutCard(), websiteCard(), updateCard())"))
     check("old page aliases resolve",
@@ -55,9 +56,9 @@ fun main() {
         groupsBlock.indexOf("\"Tools\"") < groupsBlock.indexOf("\"Currency converter\"") &&
         groupsBlock.indexOf("\"Typing & language\"") < groupsBlock.indexOf("\"Voice\"") &&
         groupsBlock.indexOf("\"Voice\"") < groupsBlock.indexOf("\"Tools\""))
-    check("version 2.66",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.66\""))
-    // v2.66: keyboard test FAB + page with every input type.
+    check("version 2.67",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.67\""))
+    // v2.67: keyboard test FAB + page with every input type.
     check("test FAB", s.contains("Keyboard test FAB") &&
         s.contains("currentPage = \"Keyboard test\""))
     check("test fields", listOf(

@@ -320,7 +320,7 @@ class SettingsActivity : Activity() {
         return listOf(
             Page("Setup", Icon.GLOBE, setupSummary,
                 "setup getting started welcome walkthrough first run onboarding enable switch keyboard try typing language permissions microphone photos model download"
-            ) { listOf(setupWizardCard(), setupCard()) },
+            ) { listOf(setupWizardCard()) },
             Page("Appearance", Icon.PALETTE, "$themeName • $accentName accent",
                 "theme light dark amoled accent color label size number row borders pc layout function preview round chips suggestion animation key press effect emoji size toolbar icon size settings language myanmar burmese english မြန်မာ ဘာသာ") { listOf(appearanceCard()) },
             Page("Toolbar", Icon.GEAR, "${prefs.toolbarTools.size} tools pinned",
@@ -1081,84 +1081,6 @@ class SettingsActivity : Activity() {
         })
     }
 
-    private fun setupCard(): View = cardView {
-        val enabled = isKeyboardEnabled()
-        val selected = isKeyboardSelected()
-        addView(setupRow(1, "Enable keyboard", enabled) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        })
-        addView(dividerView())
-        addView(setupRow(2, "Switch keyboard", selected) {
-            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
-        })
-        addView(dividerView())
-        addView(LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
-            addView(LinearLayout(this@SettingsActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(IconView(this@SettingsActivity, Icon.KEYBOARD, muted).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
-                })
-                addView(TextView(this@SettingsActivity).apply {
-                    text = "3. Try typing"
-                    textSize = 16f
-                    setTextColor(fg)
-                    setPadding(dp(12), 0, 0, 0)
-                })
-            })
-            addView(EditText(this@SettingsActivity).apply {
-                hint = "Type here to test keyboard…"
-                setTextColor(fg)
-                setHintTextColor(muted)
-                textSize = 15f
-                background = bordered(card, 12, outlineColor)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                layoutParams = matchWrap(top = 12)
-            })
-            addView(body("Globe key cycles " +
-                "EN / မြန်မာ / PC.").apply { setPadding(0, dp(8), 0, 0) })
-        })
-    }
-
-    private fun setupRow(num: Int, title: String, done: Boolean, onClick: () -> Unit): View =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(15), dp(16), dp(15))
-            isClickable = true
-            setOnClickListener { onClick() }
-            addView(TextView(this@SettingsActivity).apply {
-                text = if (done) "✓" else num.toString()
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(primary)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.TRANSPARENT)
-                    setStroke(dp(2), primary)
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
-            })
-            addView(TextView(this@SettingsActivity).apply {
-                text = "$num. $title"
-                textSize = 16f
-                setTextColor(fg)
-                setPadding(dp(12), 0, 0, 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(TextView(this@SettingsActivity).apply {
-                text = if (done) "Done" else "Open ›"
-                textSize = 14f
-                setTextColor(primary)
-            })
-        }
-
-
-    /** About page identity: app icon, name, version. */
     private fun aboutCard(): View = cardView {
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
