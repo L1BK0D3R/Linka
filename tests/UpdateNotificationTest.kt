@@ -40,7 +40,7 @@ fun main() {
     // (duplicate Download/Install buttons stacked).
     check("no duplicate standard action",
         !notifier.contains("addAction"))
-    check("big button 56dp", layout.contains("56dp") &&
+    check("big button 48dp", layout.contains("48dp") &&
         layout.contains("update_action_button"))
     check("once per build dedupe",
         notifier.contains("last_notified_update_code"))
@@ -128,8 +128,31 @@ fun main() {
         File(".github/scripts/send_fcm_update.py").readText()
             .contains("linka_updates"))
 
-    check("version 2.74", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.74\""))
+    // v2.75: notification download stopped mid-way -- the
+    // goAsync() broadcast thread is killed after ~10s. It now
+    // runs in a dataSync foreground service + wake lock, and
+    // the big button is slightly smaller (48dp).
+    check("fgs permissions", manifest.contains(
+        "android.permission.FOREGROUND_SERVICE_DATA_SYNC") &&
+        manifest.contains("android.permission.WAKE_LOCK"))
+    check("download service declared dataSync",
+        manifest.contains(".UpdateDownloadService") &&
+        manifest.contains("foregroundServiceType=\"dataSync\""))
+    check("receiver forwards to fgs, no goAsync download",
+        notifier.contains("startForegroundService(service)") &&
+        !notifier.contains("pending = goAsync"))
+    check("service goes foreground with progress",
+        notifier.contains("class UpdateDownloadService : Service()") &&
+        notifier.contains("FOREGROUND_SERVICE_TYPE_DATA_SYNC") &&
+        notifier.contains("progressNotification("))
+    check("wake lock held during download",
+        notifier.contains("PARTIAL_WAKE_LOCK"))
+    check("install posted after detach",
+        notifier.indexOf("detach()") <
+        notifier.indexOf("showDownloaded(this, release, apk)"))
+
+    check("version 2.75", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.75\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

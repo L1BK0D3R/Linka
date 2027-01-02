@@ -87,8 +87,8 @@ fun main() {
     check("duck chip inline generate",
         svc.contains("generateDuckAddress { address ->"))
     check("duck chip setup", svc.contains("🦆 Set up Duck email"))
-    check("version 2.74", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.74\""))
+    check("version 2.75", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.75\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("LearnedEmojiTest PASS")

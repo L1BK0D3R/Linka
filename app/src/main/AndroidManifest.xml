@@ -23,6 +23,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Persisted hourly update-check job survives reboot (v2.56). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Notification update download runs in a dataSync
+         foreground service (v2.75): the old goAsync() broadcast
+         thread was killed ~10s in, mid-download. Wake lock
+         keeps the download going with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-app update: install the APK downloaded from GitHub Releases.
          Android still asks the user to allow installs from this app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -128,10 +136,15 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="linka_updates" />
 
-        <!-- Update notification Download action (v2.53). -->
+        <!-- Update notification Download action (v2.53):
+             receiver forwards to the foreground service. -->
         <receiver
             android:name=".UpdateDownloadReceiver"
             android:exported="false" />
+        <service
+            android:name=".UpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- OTP chip: incoming SMS codes (RECEIVE_SMS). -->
         <receiver

@@ -133,8 +133,8 @@ fun main() {
         !File("app/src/main/java/com/han/linka/KeySoundLogic.kt")
             .readText().contains("fun samples") &&
             !tools.contains("writeWav"))
-    check("version 2.74", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.74\""))
+    check("version 2.75", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.75\""))
 
     if (failures > 0) {
         println("KeySoundTest: $failures FAILURES")

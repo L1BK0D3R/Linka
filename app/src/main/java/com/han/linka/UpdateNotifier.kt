@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.Service
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -14,7 +15,10 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
 import android.widget.RemoteViews
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object UpdateNotifier {
     private const val CHANNEL_ID = "linka_updates"
-    private const val NOTIFICATION_ID = 4201
+    const val NOTIFICATION_ID = 4201
     const val ACTION_DOWNLOAD = "com.han.linka.UPDATE_DOWNLOAD"
 
     /** Auto-check cadence: at most once an hour (Han, v2.53). */
@@ -157,7 +161,7 @@ object UpdateNotifier {
     /**
      * Big custom button (v2.70, Han): the standard notification
      * action row is small and easy to miss, so Download/Install
-     * get a full-width 56dp RemoteViews button. No standard
+     * get a full-width 48dp RemoteViews button. No standard
      * action row alongside it (v2.72): keeping both showed two
      * Download/Install buttons stacked. DecoratedCustomViewStyle
      * keeps the app header.
@@ -232,12 +236,11 @@ object UpdateNotifier {
         return true
     }
 
-    fun showProgress(
+    fun progressNotification(
         context: Context, release: Updater.Release, pct: Int
-    ) {
-        if (!permissionGranted(context)) return
+    ): Notification {
         ensureChannel(context)
-        val notification = builder(context)
+        return builder(context)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Downloading Linka ${release.displayVersion}")
             .setContentText("$pct%")
@@ -246,7 +249,14 @@ object UpdateNotifier {
             .setOnlyAlertOnce(true)
             .setContentIntent(openSettingsIntent(context))
             .build()
-        manager(context).notify(NOTIFICATION_ID, notification)
+    }
+
+    fun showProgress(
+        context: Context, release: Updater.Release, pct: Int
+    ) {
+        if (!permissionGranted(context)) return
+        manager(context).notify(NOTIFICATION_ID,
+            progressNotification(context, release, pct))
     }
 
     fun showDownloaded(
@@ -305,42 +315,142 @@ object UpdateNotifier {
 }
 
 /**
- * Download action from the update notification: background
- * download + verify with progress, then an Install notification.
- * The APK is verified by [Updater.download] exactly as in-app.
+ * Download action from the update notification. This receiver
+ * only forwards to [UpdateDownloadService] (v2.75): doing the
+ * download here with goAsync() stopped mid-download (Han) —
+ * a broadcast only gets ~10s before the system can kill the
+ * process, and a 52 MB APK takes longer than that. Starting a
+ * foreground service from here is allowed: the user tapped the
+ * notification, and Linka is the current input method.
  */
 class UpdateDownloadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != UpdateNotifier.ACTION_DOWNLOAD) return
+        val service = Intent(context, UpdateDownloadService::class.java)
+            .setAction(UpdateNotifier.ACTION_DOWNLOAD)
+            .putExtras(intent)
+        try {
+            context.startForegroundService(service)
+        } catch (e: Exception) {
+            // FGS start refused (rare): keep the resumable
+            // Download notification so Han can retry / open app.
+            val tag = intent.getStringExtra("tag") ?: return
+            UpdateNotifier.showFailed(context, Updater.Release(
+                tag = tag,
+                name = intent.getStringExtra("name") ?: "",
+                notes = intent.getStringExtra("notes") ?: "",
+                assetUrl = intent.getStringExtra("asset_url") ?: "",
+                assetName = intent.getStringExtra("asset_name")
+                    ?: "Linka.apk",
+                assetSize = intent.getLongExtra("asset_size", 0L),
+                candidateCode = intent.getLongExtra(
+                    "candidate_code", -1L),
+                newerThanInstalled = true))
+        }
+    }
+}
+
+/**
+ * Foreground service (dataSync) that owns the notification
+ * download (v2.75). The progress notification is the FGS
+ * notification, updated via startForeground on each percent,
+ * so the process cannot be killed mid-download the way the
+ * old goAsync() broadcast thread was. A partial wake lock
+ * keeps the CPU (and the sockets) alive with the screen off.
+ * On finish it detaches and posts the Install / failed
+ * notification under the same id, exactly as before.
+ */
+class UpdateDownloadService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(
+        intent: Intent?, flags: Int, startId: Int
+    ): Int {
         val release = Updater.Release(
-            tag = intent.getStringExtra("tag") ?: return,
-            name = intent.getStringExtra("name") ?: "",
-            notes = intent.getStringExtra("notes") ?: "",
-            assetUrl = intent.getStringExtra("asset_url") ?: return,
-            assetName = intent.getStringExtra("asset_name")
+            tag = intent?.getStringExtra("tag") ?: "",
+            name = intent?.getStringExtra("name") ?: "",
+            notes = intent?.getStringExtra("notes") ?: "",
+            assetUrl = intent?.getStringExtra("asset_url") ?: "",
+            assetName = intent?.getStringExtra("asset_name")
                 ?: "Linka.apk",
-            assetSize = intent.getLongExtra("asset_size", 0L),
-            candidateCode = intent.getLongExtra("candidate_code", -1L),
+            assetSize = intent?.getLongExtra("asset_size", 0L) ?: 0L,
+            candidateCode = intent?.getLongExtra(
+                "candidate_code", -1L) ?: -1L,
             newerThanInstalled = true
         )
-        val pending = goAsync()
+        // Must go foreground immediately, before any work --
+        // even on a malformed intent, or the system crashes
+        // the app for not calling startForeground in time.
+        foreground(release, 0)
+        if (release.tag.isEmpty() || release.assetUrl.isEmpty()) {
+            detach()
+            return stop(startId)
+        }
+        if (!running.compareAndSet(false, true)) {
+            return START_NOT_STICKY // already downloading
+        }
         Thread {
+            val wakeLock = try {
+                (getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK,
+                        "Linka:update-download")
+                    ?.apply {
+                        setReferenceCounted(false)
+                        acquire(30L * 60 * 1000)
+                    })
+            } catch (e: Exception) { null }
             try {
-                var lastPct = -1
-                val apk = Updater.download(context, release) { pct ->
+                var lastPct = 0
+                val apk = Updater.download(this, release) { pct ->
                     if (pct != lastPct) {
                         lastPct = pct
-                        UpdateNotifier.showProgress(
-                            context, release, pct)
+                        foreground(release, pct)
                     }
                 }
-                UpdateNotifier.showDownloaded(context, release, apk)
+                detach()
+                UpdateNotifier.showDownloaded(this, release, apk)
             } catch (e: Exception) {
-                UpdateNotifier.showFailed(context, release)
+                detach()
+                UpdateNotifier.showFailed(this, release)
             } finally {
-                pending.finish()
+                try {
+                    if (wakeLock?.isHeld == true) wakeLock.release()
+                } catch (e: Exception) { }
+                running.set(false)
+                stopSelf(startId)
             }
         }.start()
+        return START_NOT_STICKY
+    }
+
+    private fun stop(startId: Int): Int {
+        stopSelf(startId)
+        return START_NOT_STICKY
+    }
+
+    private fun foreground(release: Updater.Release, pct: Int) {
+        val notification = UpdateNotifier.progressNotification(
+            this, release, pct)
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(UpdateNotifier.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(UpdateNotifier.NOTIFICATION_ID,
+                notification)
+        }
+    }
+
+    /** Leave foreground without removing the notification. */
+    private fun detach() {
+        try {
+            stopForeground(STOP_FOREGROUND_DETACH)
+        } catch (e: Exception) { }
+    }
+
+    companion object {
+        private val running = AtomicBoolean(false)
     }
 }
 
