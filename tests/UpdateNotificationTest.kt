@@ -36,6 +36,10 @@ fun main() {
         notifier.contains("update_action_button"))
     val layout = File(
         "app/src/main/res/layout/notification_update.xml").readText()
+    // v2.72: no standard action row next to the big button
+    // (duplicate Download/Install buttons stacked).
+    check("no duplicate standard action",
+        !notifier.contains("addAction"))
     check("big button 56dp", layout.contains("56dp") &&
         layout.contains("update_action_button"))
     check("once per build dedupe",
@@ -124,8 +128,8 @@ fun main() {
         File(".github/scripts/send_fcm_update.py").readText()
             .contains("linka_updates"))
 
-    check("version 2.71", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.71\""))
+    check("version 2.72", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.72\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

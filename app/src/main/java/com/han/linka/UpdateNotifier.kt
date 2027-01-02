@@ -157,9 +157,10 @@ object UpdateNotifier {
     /**
      * Big custom button (v2.70, Han): the standard notification
      * action row is small and easy to miss, so Download/Install
-     * also get a full-width 56dp RemoteViews button. The standard
-     * action stays as fallback for surfaces that drop custom
-     * views. DecoratedCustomViewStyle keeps the app header.
+     * get a full-width 56dp RemoteViews button. No standard
+     * action row alongside it (v2.72): keeping both showed two
+     * Download/Install buttons stacked. DecoratedCustomViewStyle
+     * keeps the app header.
      */
     private fun bigButtonViews(
         context: Context, title: String, text: String,
@@ -223,9 +224,6 @@ object UpdateNotifier {
                     release.notes,
                 "Download", downloadIntent(context, release)))
             .setStyle(Notification.DecoratedCustomViewStyle())
-            .addAction(Notification.Action.Builder(
-                null, "Download",
-                downloadIntent(context, release)).build())
             .setAutoCancel(true)
             .build()
         manager(context).notify(NOTIFICATION_ID, notification)
@@ -274,8 +272,6 @@ object UpdateNotifier {
                 "Verified and ready — tap Install.",
                 "Install", install))
             .setStyle(Notification.DecoratedCustomViewStyle())
-            .addAction(Notification.Action.Builder(
-                null, "Install", install).build())
             .setAutoCancel(true)
             .build()
         manager(context).notify(NOTIFICATION_ID, notification)
@@ -302,9 +298,6 @@ object UpdateNotifier {
                     "Download will resume.",
                 "Download", downloadIntent(context, release)))
             .setStyle(Notification.DecoratedCustomViewStyle())
-            .addAction(Notification.Action.Builder(
-                null, "Download",
-                downloadIntent(context, release)).build())
             .setAutoCancel(true)
             .build()
         manager(context).notify(NOTIFICATION_ID, notification)
