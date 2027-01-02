@@ -4630,32 +4630,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun resolveMyanmarAutoAa(before: String, output: String): String {
-        if (!prefs.autoAa ||
-            (output != "ာ" && output != "ါ" && output != "ော" && output != "ေါ")) {
-            return output
-        }
-        val consonants = "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ"
-        var medial = false
-        var base: Char? = null
-        var i = before.length - 1
-        while (i >= 0) {
-            val c = before[i]
-            when {
-                c in "ျြွှ" -> medial = true
-                c == 'ေ' -> Unit
-                c in consonants -> { base = c; break }
-                else -> break
-            }
-            i--
-        }
-        if (base == null) return output
-        val tall = !medial && base in "ခဂငဒပဝ"
-        return when (output) {
-            "ာ", "ါ" -> if (tall) "ါ" else "ာ"
-            else -> if (tall) "ေါ" else "ော"
-        }
-    }
+    private fun resolveMyanmarAutoAa(before: String, output: String): String =
+        MyanmarEInputLogic.resolveAutoAa(before, output, prefs.autoAa)
 
     /** Android's system input method picker (globe long-press).
      *  Never throws into the touch handler. */
@@ -5474,7 +5450,7 @@ class LinkaKeyboardService : InputMethodService() {
             // COMMIT falls through to the normal path below (auto
             // \u102c/\u102b, punctuation spacing, auto-capitalize).
         }
-        val consonants = "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ"
+        val consonants = "ကခဂဃငစဆဇဈညဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ"
         // Punctuation auto-spacing (SwiftKey/Gboard): "hello ." ->
         // "hello." (drop the space before closing punctuation), and
         // "hello.World" -> "hello. World" (space after sentence end

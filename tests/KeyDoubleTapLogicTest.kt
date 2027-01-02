@@ -86,7 +86,7 @@ fun main() {
     check("null before no match",
         !KeyDoubleTapLogic.insertedMatches(null, "မ", autoAa = true))
 
-    // Co-occurring sign pairs (v2.80): base + secondary both belong
+    // Co-occurring sign pairs (v2.81): base + secondary both belong
     // to the syllable, so double tap ADDS the secondary instead of
     // replacing the base. Han's case: ပြ + double-ြ -> ပြဲ, not ပဲ.
     fun plan(before: String, output: String, secondary: String) =
@@ -108,7 +108,7 @@ fun main() {
             KeyDoubleTapLogic.CoOccurringPlan(0, "့", true))
     check("ကုံ double-ံ adds ့ (ကုံ့)",
         plan("ကုံ", "ံ", "့")?.commit == "့")
-    // Reverse order plain-swaps (v2.80): double-tapping ါ is how
+    // Reverse order plain-swaps (v2.81): double-tapping ါ is how
     // ွ is typed, so ကာ + double-ါ -> ကွ, NOT auto ကွာ (Han).
     check("ကာ double-ါ swaps to ကွ, no plan", plan("ကာ", "ါ", "ွ") == null)
     check("ပါ tall double-ါ swaps, no plan", plan("ပါ", "ါ", "ွ") == null)
@@ -148,9 +148,9 @@ fun main() {
     check("ေ/ဗ pair, no plan", plan("ကေ", "ေ", "ဗ") == null)
     check("ု/ဒ pair, no plan", plan("ကု", "ု", "ဒ") == null)
     check("ာ/ဦ row4 pair, no plan", plan("ကာ", "ာ", "ဦ") == null)
-    check("version 2.80",
+    check("version 2.81",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.80\""))
+            .contains("versionName = \"2.81\""))
 
     // Wiring: service tracks position+secondary, excludes capture and
     // symbol/numpad layers, clears held-ေ preview instead of deleting.

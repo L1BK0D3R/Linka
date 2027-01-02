@@ -151,8 +151,8 @@ fun main() {
         notifier.indexOf("detach()") <
         notifier.indexOf("showDownloaded(this, release, apk)"))
 
-    check("version 2.80", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.80\""))
+    check("version 2.81", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.81\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

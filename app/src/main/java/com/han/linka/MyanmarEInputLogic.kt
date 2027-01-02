@@ -39,7 +39,7 @@ object MyanmarEInputLogic {
 
     /** Base consonants ေ can attach to (incl. independent အ). */
     val CONSONANTS: Set<Char> =
-        "ကခဂဃငစဆနဇဈဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ".toSet()
+        "ကခဂဃငစဆဇဈညဉဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ".toSet()
 
     /** Medials that belong between consonant and vowel. */
     val MEDIALS: Set<Char> = "ျြွှ".toSet()
@@ -321,6 +321,38 @@ object MyanmarEInputLogic {
         state.heldE || previewActive -> BackspaceAction.CANCEL_HELD_E
         before.lastOrNull() == E -> BackspaceAction.DELETE_E_ONLY
         else -> BackspaceAction.NORMAL
+    }
+
+    /**
+     * Auto ာ/ါ (and ော/ေါ) form selection (extracted from the
+     * service in v2.81 so it is regression-tested): tall ါ after
+     * ခဂငဒပဝ with no medial, short ာ otherwise. Never ADDS a
+     * sign — typing ကွ must stay ကွ (v2.80).
+     */
+    fun resolveAutoAa(before: String, output: String, autoAa: Boolean): String {
+        if (!autoAa ||
+            (output != "ာ" && output != "ါ" && output != "ော" && output != "ေါ")) {
+            return output
+        }
+        var medial = false
+        var base: Char? = null
+        var i = before.length - 1
+        while (i >= 0) {
+            val c = before[i]
+            when {
+                c in MEDIALS -> medial = true
+                c == E -> Unit
+                c in CONSONANTS -> { base = c; break }
+                else -> break
+            }
+            i--
+        }
+        if (base == null) return output
+        val tall = !medial && base in "ခဂငဒပဝ"
+        return when (output) {
+            "ာ", "ါ" -> if (tall) "ါ" else "ာ"
+            else -> if (tall) "ေါ" else "ော"
+        }
     }
 }
 

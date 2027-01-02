@@ -38,6 +38,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Myanmar typing regression tests
+        shell: bash
+        run: |
+          if ! command -v kotlinc >/dev/null; then
+            curl -sL -o "$RUNNER_TEMP/kotlin.zip" \
+              https://github.com/JetBrains/kotlin/releases/download/v2.0.20/kotlin-compiler-2.0.20.zip
+            unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/kotlinc/bin:$PATH"
+          fi
+          bash tests/run-myanmar-tests.sh
+
       - name: Install Android NDK
         shell: bash
         run: |
