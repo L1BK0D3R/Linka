@@ -128,7 +128,7 @@ fun main() {
         File(".github/scripts/send_fcm_update.py").readText()
             .contains("linka_updates"))
 
-    // v2.75: notification download stopped mid-way -- the
+    // v2.76: notification download stopped mid-way -- the
     // goAsync() broadcast thread is killed after ~10s. It now
     // runs in a dataSync foreground service + wake lock, and
     // the big button is slightly smaller (48dp).
@@ -151,8 +151,8 @@ fun main() {
         notifier.indexOf("detach()") <
         notifier.indexOf("showDownloaded(this, release, apk)"))
 
-    check("version 2.75", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.75\""))
+    check("version 2.76", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.76\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

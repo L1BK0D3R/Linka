@@ -474,7 +474,12 @@ object StickerStore {
     fun dir(context: Context): File = File(context.filesDir, "stickers").apply { mkdirs() }
 
     fun all(context: Context): List<File> =
-        dir(context).listFiles { f -> f.isFile && f.name.endsWith(".png") }
+        // mix_* are downloaded Emoji Mix stickers (v2.76), served by
+        // the same provider but not user stickers.
+        dir(context).listFiles { f ->
+            f.isFile && f.name.endsWith(".png") &&
+                !f.name.startsWith("mix_")
+        }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
 
     /**

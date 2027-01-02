@@ -236,6 +236,13 @@ class LinkaKeyboardService : InputMethodService() {
         set(v) { uiState = uiState.copy(shift = v) }
     private var lastShiftTap = 0L
     private var emojiCategory = 0
+    // Emoji Mix tab state (emojiCategory == -6, v2.76): Gboard-style
+    // Emoji Kitchen. Pick an emoji, then tap a mashup sticker.
+    private var mixIndex: EmojiMixLogic.Index? = null
+    private var mixFirst: String? = null
+    private var mixShown = 0
+    private val mixBitmapCache =
+        LinkedHashMap<String, android.graphics.Bitmap>()
     // GIF tab state (emojiCategory == -4). Items are cached per
     // provider+query so panel rebuilds do not refetch.
     private var gifItems: List<GifClient.GifItem> = emptyList()
@@ -8818,7 +8825,10 @@ class LinkaKeyboardService : InputMethodService() {
             return container
         }
         container.addView(buildPanelDragHandle())
-        container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4 || emojiCategory == -5))
+        // Mix tab has its own header (no emoji search field).
+        if (emojiCategory != -6) {
+            container.addView(buildEmojiSearchHeader(forGif = emojiCategory == -4 || emojiCategory == -5))
+        }
         // A kept query (after Done/Enter) shows its results full-panel
         // until cleared or a category tab is tapped.
         if (emojiQuery.isNotBlank() && emojiCategory >= 0) {
@@ -8839,7 +8849,7 @@ class LinkaKeyboardService : InputMethodService() {
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // GIF, recent GIFs, recent emoji, kaomoji and special tabs before categories.
         for ((index, icon) in listOf(
-            -4 to "GIF", -5 to "HISTORY", -1 to "🕐", -2 to "(^^)", -3 to "★"
+            -4 to "GIF", -6 to "MIX", -5 to "HISTORY", -1 to "🕐", -2 to "(^^)", -3 to "★"
         )) {
             val tab = if (index == -5) {
                 IconView(this, Icon.HISTORY, palette.keyText, PanelMetrics.PANEL_ICON_DP)
@@ -8848,12 +8858,13 @@ class LinkaKeyboardService : InputMethodService() {
                     text = emojiDisplayText(icon)
                     setTextColor(palette.keyText)
                     if (index == -1) emojiTypeface()?.let { typeface = it }
-                    textSize = if (index == -4) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
+                    textSize = if (index == -4 || index == -6) 14f else if (index == -2) 13f else if (index == -3) 22f else 20f
                     gravity = Gravity.CENTER
                 }
             }
             tab.contentDescription = when (index) {
                 -4 -> "GIFs"
+                -6 -> "Emoji Mix"
                 -5 -> "Recent GIFs"
                 -1 -> "Recent emoji"
                 -2 -> "Kaomoji"
@@ -8920,6 +8931,10 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (emojiCategory == -5) {
             container.addView(buildRecentGifContent())
+            return container
+        }
+        if (emojiCategory == -6) {
+            container.addView(buildEmojiMixContent())
             return container
         }
 
@@ -9306,6 +9321,238 @@ class LinkaKeyboardService : InputMethodService() {
             box.addView(row)
             i += 8
         }
+    }
+
+    // ------------------------------------------------------------ emoji mix
+    /**
+     * Emoji Mix tab (v2.76), Gboard-style: pick one emoji, then a grid
+     * of Emoji Kitchen mashup stickers for it (downloaded online from
+     * Google's CDN); tap a mashup to insert it as a sticker image.
+     * Tapping the chosen emoji in the header picks a different one.
+     */
+    private fun buildEmojiMixContent(): View {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val index = mixIndex ?: try {
+            assets.open("emoji/kitchen_index.txt").bufferedReader()
+                .use { EmojiMixLogic.parse(it.readText()) }
+                .also { mixIndex = it }
+        } catch (e: Exception) {
+            null
+        }
+        if (index == null) {
+            content.addView(gifStatus("Emoji Mix is unavailable."))
+            return content
+        }
+        val first = mixFirst
+        // Header: chosen emoji + hint, or the pick prompt.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        if (first != null) {
+            header.addView(TextView(this).apply {
+                text = emojiDisplayText(EmojiMixLogic.emojiString(first))
+                emojiTypeface()?.let { typeface = it }
+                textSize = 28f
+                gravity = Gravity.CENTER
+                contentDescription = "Change emoji"
+                background = rounded(palette.accentContainer, 14)
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                attachPressEffect(this)
+                setOnClickListener {
+                    feedback(); mixFirst = null; showPanel(Panel.EMOJI)
+                }
+            })
+            header.addView(TextView(this).apply {
+                text = "＋"
+                textSize = 18f
+                setTextColor(palette.mutedText)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(52))
+            })
+        }
+        header.addView(TextView(this).apply {
+            text = if (first == null) "Pick an emoji to mix"
+                else "Tap a mix to send it as a sticker"
+            textSize = 13.5f
+            setTextColor(palette.mutedText)
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        content.addView(header)
+
+        if (first == null) {
+            // Supported-emoji picker grid (Gboard order).
+            val grid = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            var i = 0
+            while (i < index.emoji.size) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                for (j in 0 until 8) {
+                    val cp = index.emoji.getOrNull(i + j)
+                    row.addView(TextView(this).apply {
+                        if (cp != null) {
+                            text = emojiDisplayText(
+                                EmojiMixLogic.emojiString(cp))
+                            emojiTypeface()?.let { typeface = it }
+                            contentDescription = "Mix ${EmojiMixLogic.emojiString(cp)}"
+                            attachPressEffect(this)
+                            setOnClickListener {
+                                feedback()
+                                mixFirst = cp
+                                mixShown = 0
+                                showPanel(Panel.EMOJI)
+                            }
+                        }
+                        textSize = PanelMetrics.EMOJI_GLYPH_SP *
+                            (prefs.emojiSizePercent / 100f)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, dp(PanelMetrics.emojiCellDp(
+                                prefs.emojiSizePercent)), 1f)
+                    })
+                }
+                grid.addView(row)
+                i += 8
+            }
+            content.addView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(grid)
+            })
+            return content
+        }
+
+        val mixes = index.mixesFor(first)
+        if (mixes.isEmpty()) {
+            content.addView(gifStatus("No mixes for this emoji yet."))
+            return content
+        }
+        // Mashup sticker grid, appended in pages on scroll so opening
+        // the tab never builds hundreds of image cells at once.
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        mixShown = 0
+        fun appendPage() {
+            val end = minOf(mixShown + 48, mixes.size)
+            var i = mixShown
+            while (i < end) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                for (j in 0 until 4) {
+                    val mix = mixes.getOrNull(i + j)
+                    row.addView(if (mix == null) View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, dp(PanelMetrics.STICKER_CELL_DP), 1f)
+                    } else mixCell(first, mix))
+                }
+                grid.addView(row)
+                i += 4
+            }
+            mixShown = end
+        }
+        appendPage()
+        content.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(grid)
+            setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                val child = getChildAt(0) ?: return@setOnScrollChangeListener
+                if (mixShown < mixes.size &&
+                    child.height - (scrollY + height) < dp(600)) {
+                    appendPage()
+                }
+            }
+        })
+        content.addView(TextView(this).apply {
+            text = "Emoji Kitchen · tap to send · needs internet"
+            textSize = 11f
+            setTextColor(palette.mutedText)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(3))
+        })
+        return content
+    }
+
+    private fun mixCell(first: String, mix: EmojiMixLogic.Mix): ImageView =
+        ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rounded(palette.keyBackground, 12)
+            contentDescription = "Emoji mix " +
+                EmojiMixLogic.emojiString(first) + " " +
+                EmojiMixLogic.emojiString(mix.partner) +
+                ". Tap to send as sticker."
+            layoutParams = LinearLayout.LayoutParams(
+                0, dp(PanelMetrics.STICKER_CELL_DP), 1f
+            ).apply {
+                val m = dp(PanelMetrics.GRID_CELL_MARGIN_DP)
+                setMargins(m, m, m, m)
+            }
+            loadMixPreview(this, mix.url)
+            attachPressEffect(this)
+            setOnClickListener { feedback(); insertEmojiMix(mix) }
+        }
+
+    private fun loadMixPreview(view: ImageView, url: String) {
+        val cached = synchronized(mixBitmapCache) { mixBitmapCache[url] }
+        if (cached != null) {
+            view.setImageBitmap(cached)
+            return
+        }
+        Thread {
+            try {
+                val bytes = GifClient.downloadBytes(url)
+                val bitmap = android.graphics.BitmapFactory
+                    .decodeByteArray(bytes, 0, bytes.size) ?: return@Thread
+                synchronized(mixBitmapCache) {
+                    mixBitmapCache[url] = bitmap
+                    while (mixBitmapCache.size > 60) {
+                        mixBitmapCache.remove(mixBitmapCache.keys.first())
+                    }
+                }
+                handler.post { view.setImageBitmap(bitmap) }
+            } catch (e: Exception) {
+                // Preview is best-effort; the cell stays blank offline.
+            }
+        }.start()
+    }
+
+    /** Downloads the mashup PNG and inserts it via the sticker path. */
+    private fun insertEmojiMix(mix: EmojiMixLogic.Mix) {
+        Toast.makeText(this, "Downloading mix…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val bytes = GifClient.downloadBytes(mix.url)
+                val dir = StickerStore.dir(this)
+                // Keep only the newest few mix files; they are not
+                // user stickers (StickerStore.all excludes mix_*).
+                dir.listFiles { f -> f.name.startsWith("mix_") }
+                    ?.sortedBy { it.lastModified() }
+                    ?.dropLast(10)?.forEach { it.delete() }
+                val file = java.io.File(
+                    dir, "mix_${System.currentTimeMillis()}.png")
+                file.writeBytes(bytes)
+                handler.post { insertSticker(file) }
+            } catch (e: Exception) {
+                handler.post {
+                    Toast.makeText(this,
+                        "Could not download the mix. Check your connection.",
+                        Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
     }
 
     // --------------------------------------------------------------- sticker

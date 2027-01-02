@@ -126,6 +126,7 @@ Use Linka as a movable floating keyboard instead of the standard docked layout.
 - Search emoji by English or Burmese words.
 - Special-character and symbol collection.
 - GIF search and discovery powered by GIPHY.
+- Emoji Mix (MIX tab in the emoji panel, Gboard-style): pick an emoji, then tap an Emoji Kitchen mashup to send it as a sticker image. Mashup images download online from Google's CDN; the pair index is bundled.
 - Create simple stickers from gallery photos with a rounded shape and border.
 - Insert GIFs and stickers into apps that support Android rich-content input.
 
@@ -377,6 +378,7 @@ docs/
 - **Key sounds:** recordings from [Monkeytype](https://github.com/monkeytypegame/monkeytype) (`frontend/static/sounds`, commit `d7eb4b76f3b3`), packaged by [wmkeyboard-monkeytype-sounds](https://github.com/wasi-master/wmkeyboard-monkeytype-sounds) — trimmed, downmixed to mono, levelled per set, switch sets cut into press/release samples. Monkeytype is **GPL-3.0**; the recordings are redistributed under GPL-3.0-or-later. See `app/src/main/assets/keysounds/NOTICE.txt` and `licenses/GPL-3.0.txt`.
 - **Emoji font:** Noto Color Emoji, SIL Open Font License 1.1. The bundled font license is included in the app assets.
 - **GIF search:** GIPHY.
+- **Emoji Mix:** mashup images are Google Emoji Kitchen artwork served from Google's CDN at runtime; the bundled pair index (`app/src/main/assets/emoji/kitchen_index.txt`) was compacted from the community metadata at [xsalazar/emoji-kitchen-backend](https://github.com/xsalazar/emoji-kitchen-backend).
 - **AI and online voice transcription:** Google Gemini.
 - **Offline translation:** Meta NLLB-200 model. Review the model's upstream license and usage terms before redistributing model files.
 
