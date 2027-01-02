@@ -55,7 +55,10 @@ fun main() {
     check("gif cell shorter",
         m.GIF_CELL_DP + m.GRID_CELL_MARGIN_DP * 2 < oldGif)
     check("language row shorter", m.LANG_ROW_DP < oldLangRow)
-    check("emoji tab shorter", m.EMOJI_TAB_H_DP < 44)
+    check("emoji tab bg = icon bg", m.EMOJI_TAB_H_DP == m.ICON_BG_DP && m.EMOJI_TAB_W_DP == m.ICON_BG_DP)
+    check("header action bg = icon bg", m.HEADER_ACTION_W_DP == m.ICON_BG_DP && m.HEADER_ACTION_H_DP == m.ICON_BG_DP)
+    check("list row button bg = icon bg", m.LIST_ROW_BUTTON_DP == m.ICON_BG_DP)
+    check("lang pin bg = icon bg", m.LANG_PIN_DP == m.ICON_BG_DP)
     check("photo thumb smaller", m.LIST_PHOTO_THUMB_DP < 56)
 
     // 2. Usability floors: buttons still tappable, text readable.
@@ -131,8 +134,8 @@ fun main() {
         svc.split("PanelMetrics.PANEL_ICON_DP").size > 15)
     check("no oversized panel glyphs left",
         !svc.contains(", 28f") && !svc.contains("palette.accent, 23f"))
-    check("version 2.65", java.io.File("app/build.gradle.kts")
-        .readText().contains("versionName = \"2.65\""))
+    check("version 2.66", java.io.File("app/build.gradle.kts")
+        .readText().contains("versionName = \"2.66\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

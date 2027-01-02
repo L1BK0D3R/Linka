@@ -458,6 +458,13 @@ class Prefs(context: Context) {
             learnedEmailAddresses.filterNot { it.equals(normalized, ignoreCase = true) }
     }
 
+    /** Long-press on a learned email chip deletes it (v2.66). */
+    fun forgetEmailAddress(address: String) {
+        learnedEmailAddresses = learnedEmailAddresses.filterNot {
+            it.equals(address.trim(), ignoreCase = true)
+        }
+    }
+
     private fun stringList(key: String): List<String> =
         (sp.getString(key, "") ?: "").split("\u0001").filter { it.isNotEmpty() }
 

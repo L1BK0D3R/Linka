@@ -31,8 +31,16 @@ fun main() {
         prefs.contains("EmailLearnLogic.shouldLearn(normalized)"))
     check("getter filters duck",
         prefs.contains("EmailLearnLogic.suggestible("))
-    check("version 2.65", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.65\""))
+    val svc = File(
+        "app/src/main/java/com/han/linka/" +
+            "LinkaKeyboardService.kt").readText()
+    check("long-press deletes learned email",
+        svc.contains("prefs.forgetEmailAddress(address)") &&
+            svc.contains("Long-press to delete"))
+    check("deleted email not instantly re-learned",
+        svc.contains("forgottenEmails"))
+    check("version 2.66", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.66\""))
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("DuckEmailLearnTest PASS")

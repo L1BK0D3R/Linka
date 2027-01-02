@@ -381,6 +381,7 @@ class LinkaKeyboardService : InputMethodService() {
     private val otpExpiryRunnable = Runnable { updateSuggestionsSoon() }
     @Volatile private var lastOtpSmsCheckAt = 0L
     private var duckAddress = ""
+    private val forgottenEmails = mutableSetOf<String>()
     // Learned word/phrase -> emoji (v2.62), parsed once, kept in sync.
     private var learnedEmojiCache: List<LearnedEmojiLogic.Entry>? = null
     private fun learnedEmoji(): List<LearnedEmojiLogic.Entry> =
@@ -3133,11 +3134,12 @@ class LinkaKeyboardService : InputMethodService() {
     /** Small round icon button used inside panels. */
     private fun iconButton(
         icon: Icon, desc: String, tint: Int = palette.mutedText,
-        sizeDp: Int = 44, onClick: () -> Unit
+        sizeDp: Int = PanelMetrics.ICON_BG_DP, onClick: () -> Unit
     ): View = IconView(this, icon, tint,
         PanelMetrics.PANEL_ICON_DP).apply {
         contentDescription = desc
-        background = keyBackground(palette.background, 10)
+        background = keyBackground(palette.background,
+            PanelMetrics.ICON_BG_RADIUS_DP)
         minimumWidth = dp(sizeDp)
         minimumHeight = dp(sizeDp)
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
@@ -6210,7 +6212,9 @@ class LinkaKeyboardService : InputMethodService() {
                         (it.range.first == 0 ||
                             !trimmedEmailText[it.range.first - 1].isLetterOrDigit())
                 }?.value
-            if (completedEmail != null && !incognito()) {
+            if (completedEmail != null && !incognito() &&
+                completedEmail.lowercase(java.util.Locale.ROOT)
+                    !in forgottenEmails) {
                 prefs.rememberEmailAddress(completedEmail)
             }
             // Duck email chip (v2.62): tapping an email field offers
@@ -6264,6 +6268,20 @@ class LinkaKeyboardService : InputMethodService() {
                     }
                     ic.commitText(address, 1)
                     updateSuggestionsSoon()
+                }.apply {
+                    contentDescription =
+                        "$address. Long-press to delete."
+                    setOnLongClickListener {
+                        feedback()
+                        forgottenEmails +=
+                            address.lowercase(java.util.Locale.ROOT)
+                        prefs.forgetEmailAddress(address)
+                        Toast.makeText(this@LinkaKeyboardService,
+                            "Deleted $address",
+                            Toast.LENGTH_SHORT).show()
+                        updateSuggestionsSoon()
+                        true
+                    }
                 })
             }
             return
@@ -6816,9 +6834,12 @@ class LinkaKeyboardService : InputMethodService() {
         icon: Icon, desc: String, onClick: () -> Unit
     ): View = IconView(this, icon, palette.keyText, PanelMetrics.PANEL_ICON_DP).apply {
         contentDescription = desc
-        background = rounded(palette.specialKeyBackground, 18)
+        background = rounded(palette.specialKeyBackground,
+            PanelMetrics.ICON_BG_RADIUS_DP)
         layoutParams = LinearLayout.LayoutParams(
-            dp(46), dp(toolbarStripHeightDp() - 10))
+            dp(PanelMetrics.ICON_BG_DP),
+            dp(minOf(PanelMetrics.ICON_BG_DP,
+                toolbarStripHeightDp() - 10)))
             .apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
@@ -6989,10 +7010,12 @@ class LinkaKeyboardService : InputMethodService() {
     ).apply {
         contentDescription = desc
         background = rounded(
-            if (primary) palette.accent else palette.accentContainer, 16)
-        minimumWidth = dp(48)
-        minimumHeight = dp(44)
-        layoutParams = LinearLayout.LayoutParams(dp(54), dp(44))
+            if (primary) palette.accent else palette.accentContainer,
+            PanelMetrics.ICON_BG_RADIUS_DP)
+        minimumWidth = dp(PanelMetrics.ICON_BG_DP)
+        minimumHeight = dp(PanelMetrics.ICON_BG_DP)
+        layoutParams = LinearLayout.LayoutParams(
+            dp(PanelMetrics.ICON_BG_DP), dp(PanelMetrics.ICON_BG_DP))
             .apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
         attachPressEffect(this)
         setOnClickListener { feedback(); onClick() }
@@ -7446,7 +7469,8 @@ class LinkaKeyboardService : InputMethodService() {
             row.addView(IconView(this, actionIcon, palette.accent,
                 PanelMetrics.PANEL_ICON_DP).apply {
                 contentDescription = actionDesc
-                background = rounded(palette.accentContainer, 16)
+                background = rounded(palette.accentContainer,
+                    PanelMetrics.ICON_BG_RADIUS_DP)
                 layoutParams = LinearLayout.LayoutParams(
                     dp(PanelMetrics.HEADER_ACTION_W_DP),
                     dp(PanelMetrics.HEADER_ACTION_H_DP))
@@ -8611,7 +8635,8 @@ class LinkaKeyboardService : InputMethodService() {
                 dp(PanelMetrics.EMOJI_TAB_W_DP), dp(PanelMetrics.EMOJI_TAB_H_DP))
             tab.background = rounded(
                 if (index == emojiCategory) palette.accentContainer
-                else palette.background, 12)
+                else palette.background,
+                PanelMetrics.ICON_BG_RADIUS_DP)
             attachPressEffect(tab)
             tab.setOnClickListener {
                 feedback()

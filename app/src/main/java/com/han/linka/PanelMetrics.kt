@@ -17,8 +17,8 @@ object PanelMetrics {
     const val HEADER_HEIGHT_DP = 44
     const val HEADER_ICON_W_DP = 30
     const val HEADER_ICON_H_DP = 34
-    const val HEADER_ACTION_W_DP = 42
-    const val HEADER_ACTION_H_DP = 48
+    const val HEADER_ACTION_W_DP = 44
+    const val HEADER_ACTION_H_DP = 44
     const val HEADER_TITLE_SP = 14.5f
 
     // One drawn icon size for every panel tool/header/row icon
@@ -26,6 +26,12 @@ object PanelMetrics {
     // Touch targets stay as they were; only the glyph shrinks.
     // Keyboard keys and the user-sized toolbar keep their sizes.
     const val PANEL_ICON_DP = 20f
+    // One background box for every secondary-panel icon button
+    // (v2.66): header action, Insert/Copy, list-row actions,
+    // emoji tabs and strip icon chips were 42x48 / 54x44 / 48 /
+    // 44x40 / 46 wide. Now all 44x44, same corner radius.
+    const val ICON_BG_DP = 44
+    const val ICON_BG_RADIUS_DP = 14
     /** Edit-panel D-pad glyphs: a step up, still not oversized. */
     const val EDIT_ICON_DP = 22f
 
@@ -38,7 +44,7 @@ object PanelMetrics {
     const val LIST_ROW_PAD_R_DP = 2
     const val LIST_ROW_RADIUS_DP = 10
     const val LIST_TEXT_SP = 13.5f
-    const val LIST_ROW_BUTTON_DP = 48
+    const val LIST_ROW_BUTTON_DP = 44
     const val LIST_PHOTO_THUMB_DP = 44
     const val LIST_EMPTY_PAD_V_DP = 10
 
@@ -51,7 +57,7 @@ object PanelMetrics {
 
     // Emoji panel (tabs were 48x44, cells 52dp at 100% size).
     const val EMOJI_TAB_W_DP = 44
-    const val EMOJI_TAB_H_DP = 40
+    const val EMOJI_TAB_H_DP = 44
     const val EMOJI_SEARCH_HEADER_DP = 42
     const val EMOJI_SEARCH_FIELD_DP = 38
     const val EMOJI_CHIPS_ROW_DP = 36
@@ -73,7 +79,7 @@ object PanelMetrics {
     const val LANG_ROW_DP = 44
     const val LANG_TITLE_SP = 15f
     const val LANG_SUB_SP = 12f
-    const val LANG_PIN_DP = 48
+    const val LANG_PIN_DP = 44
     const val LANG_SECTION_PAD_TOP_DP = 7
 
     // AI assistant (v2.04): fixed dark surface, compact horizontal
