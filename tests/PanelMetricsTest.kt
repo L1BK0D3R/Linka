@@ -121,6 +121,19 @@ fun main() {
             cols in 1..m.ALTERNATE_MAX_COLUMNS)
     }
 
+    // v2.63: one panel icon size everywhere (was 16-28dp).
+    check("panel icon 20dp", m.PANEL_ICON_DP == 20f)
+    check("edit icon 22dp", m.EDIT_ICON_DP == 22f)
+    val svc = java.io.File(
+        "app/src/main/java/com/han/linka/LinkaKeyboardService.kt"
+    ).readText()
+    check("panel icons use constant",
+        svc.split("PanelMetrics.PANEL_ICON_DP").size > 15)
+    check("no oversized panel glyphs left",
+        !svc.contains(", 28f") && !svc.contains("palette.accent, 23f"))
+    check("version 2.63", java.io.File("app/build.gradle.kts")
+        .readText().contains("versionName = \"2.63\""))
+
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

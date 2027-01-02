@@ -2548,7 +2548,8 @@ class LinkaKeyboardService : InputMethodService() {
         frame.addView(transcript)
         frame.addView(providerBadge)
         val stop = IconView(
-            this, Icon.STOP, palette.onAccentContainer, 20f
+            this, Icon.STOP, palette.onAccentContainer,
+            PanelMetrics.PANEL_ICON_DP
         ).apply {
             contentDescription = "Stop voice input"
             background = rounded(palette.accentContainer, 18)
@@ -2670,7 +2671,8 @@ class LinkaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
             setPadding(dp(12), 0, dp(12), 0)
-            addView(IconView(this@LinkaKeyboardService, Icon.MORE, palette.accent, 18f).apply {
+            addView(IconView(this@LinkaKeyboardService, Icon.MORE, palette.accent,
+                PanelMetrics.PANEL_ICON_DP).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
             })
             addView(TextView(this@LinkaKeyboardService).apply {
@@ -2827,7 +2829,8 @@ class LinkaKeyboardService : InputMethodService() {
                 rounded(palette.accentContainer, 12, palette.accent)
             else keyBackground(palette.specialKeyBackground, 12)
             setPadding(dp(3), dp(4), dp(3), dp(4))
-            addView(IconView(this@LinkaKeyboardService, item.icon, tint, 22f).apply {
+            addView(IconView(this@LinkaKeyboardService, item.icon, tint,
+                PanelMetrics.PANEL_ICON_DP).apply {
                 isClickable = false
                 isFocusable = false
                 layoutParams = LinearLayout.LayoutParams(dp(25), dp(25))
@@ -3131,7 +3134,8 @@ class LinkaKeyboardService : InputMethodService() {
     private fun iconButton(
         icon: Icon, desc: String, tint: Int = palette.mutedText,
         sizeDp: Int = 44, onClick: () -> Unit
-    ): View = IconView(this, icon, tint).apply {
+    ): View = IconView(this, icon, tint,
+        PanelMetrics.PANEL_ICON_DP).apply {
         contentDescription = desc
         background = keyBackground(palette.background, 10)
         minimumWidth = dp(sizeDp)
@@ -6809,7 +6813,7 @@ class LinkaKeyboardService : InputMethodService() {
     /** Icon-only strip chip (Done / Cancel / Undo / Search …). */
     private fun iconChip(
         icon: Icon, desc: String, onClick: () -> Unit
-    ): View = IconView(this, icon, palette.keyText, 20f).apply {
+    ): View = IconView(this, icon, palette.keyText, PanelMetrics.PANEL_ICON_DP).apply {
         contentDescription = desc
         background = rounded(palette.specialKeyBackground, 18)
         layoutParams = LinearLayout.LayoutParams(
@@ -6871,7 +6875,8 @@ class LinkaKeyboardService : InputMethodService() {
                 dp(toolbarStripHeightDp() - 10)
             ).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) }
         }
-        row.addView(IconView(this, icon, palette.keyText, 18f).apply {
+        row.addView(IconView(this, icon, palette.keyText,
+            PanelMetrics.PANEL_ICON_DP).apply {
             layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
         })
         row.addView(TextView(this).apply {
@@ -6978,7 +6983,8 @@ class LinkaKeyboardService : InputMethodService() {
         onClick: () -> Unit
     ): View = IconView(
         this, icon,
-        if (primary) palette.onAccent else palette.onAccentContainer, 22f
+        if (primary) palette.onAccent else palette.onAccentContainer,
+        PanelMetrics.PANEL_ICON_DP
     ).apply {
         contentDescription = desc
         background = rounded(
@@ -7416,7 +7422,8 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = "$title panel header"
         }
         if (icon != null) {
-            row.addView(IconView(this, icon, palette.accent).apply {
+            row.addView(IconView(this, icon, palette.accent,
+                PanelMetrics.PANEL_ICON_DP).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     dp(PanelMetrics.HEADER_ICON_W_DP),
                     dp(PanelMetrics.HEADER_ICON_H_DP))
@@ -7435,7 +7442,8 @@ class LinkaKeyboardService : InputMethodService() {
         })
         if (actionIcon != null) {
             // Icon-only header action; name in contentDescription.
-            row.addView(IconView(this, actionIcon, palette.accent, 22f).apply {
+            row.addView(IconView(this, actionIcon, palette.accent,
+                PanelMetrics.PANEL_ICON_DP).apply {
                 contentDescription = actionDesc
                 background = rounded(palette.accentContainer, 16)
                 layoutParams = LinearLayout.LayoutParams(
@@ -8157,7 +8165,7 @@ class LinkaKeyboardService : InputMethodService() {
                 primary -> palette.onAccent
                 active -> palette.onAccentContainer
                 else -> palette.keyText
-            }, 28f
+            }, PanelMetrics.EDIT_ICON_DP
         ).apply {
             contentDescription = description
             background = keyBackground(when {
@@ -8209,7 +8217,8 @@ class LinkaKeyboardService : InputMethodService() {
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, weight)
                     .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
             }
-            row.addView(IconView(this, icon, fg, 24f).apply {
+            row.addView(IconView(this, icon, fg,
+                PanelMetrics.PANEL_ICON_DP).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             })
             row.addView(TextView(this).apply {
@@ -8579,7 +8588,7 @@ class LinkaKeyboardService : InputMethodService() {
             -4 to "GIF", -5 to "HISTORY", -1 to "🕐", -2 to "(^^)", -3 to "★"
         )) {
             val tab = if (index == -5) {
-                IconView(this, Icon.HISTORY, palette.keyText, 20f)
+                IconView(this, Icon.HISTORY, palette.keyText, PanelMetrics.PANEL_ICON_DP)
             } else {
                 TextView(this).apply {
                     text = emojiDisplayText(icon)
@@ -8766,7 +8775,7 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
             addView(IconView(
                 this@LinkaKeyboardService, Icon.KEYBOARD,
-                palette.keyText, 24f).apply {
+                palette.keyText, PanelMetrics.PANEL_ICON_DP).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             })
             addView(TextView(this@LinkaKeyboardService).apply {
@@ -8790,7 +8799,8 @@ class LinkaKeyboardService : InputMethodService() {
         }
         if (emojiSearchMode || (forGif && gifSearchMode)) {
             row.addView(IconView(
-                this, Icon.CHEVRON_LEFT, palette.keyText, 24f
+                this, Icon.CHEVRON_LEFT, palette.keyText,
+                PanelMetrics.PANEL_ICON_DP
             ).apply {
                 contentDescription = if (forGif) "Back to GIFs" else "Back to emoji"
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
@@ -8843,7 +8853,8 @@ class LinkaKeyboardService : InputMethodService() {
         // Clear button: only meaningful with a query; kept in the tree
         // (invisible when empty) so the field width never jumps.
         row.addView(IconView(
-            this, Icon.CLOSE, palette.mutedText, 20f
+            this, Icon.CLOSE, palette.mutedText,
+                PanelMetrics.PANEL_ICON_DP
         ).apply {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
@@ -9719,7 +9730,7 @@ class LinkaKeyboardService : InputMethodService() {
         dictField = field
         fieldRow.addView(field)
         fieldRow.addView(IconView(
-            this, Icon.CLOSE, palette.mutedText, 20f).apply {
+            this, Icon.CLOSE, palette.mutedText, PanelMetrics.PANEL_ICON_DP).apply {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
             visibility = if (dictQuery.isEmpty()) View.INVISIBLE
@@ -10434,7 +10445,8 @@ class LinkaKeyboardService : InputMethodService() {
             }
 
         row.addView(languageCard(translateSource(), 0))
-        row.addView(IconView(this, Icon.SWAP, palette.accent, 23f).apply {
+        row.addView(IconView(this, Icon.SWAP, palette.accent,
+                PanelMetrics.PANEL_ICON_DP).apply {
             contentDescription = "Swap source and target languages"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(48))
             attachPressEffect(this)
@@ -10536,7 +10548,8 @@ class LinkaKeyboardService : InputMethodService() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         row.addView(IconView(
-            this, Icon.CHEVRON_LEFT, palette.keyText, 24f
+            this, Icon.CHEVRON_LEFT, palette.keyText,
+                PanelMetrics.PANEL_ICON_DP
         ).apply {
             contentDescription = "Back to Translate"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
@@ -10566,7 +10579,8 @@ class LinkaKeyboardService : InputMethodService() {
         field.requestFocus()
         row.addView(field)
         row.addView(IconView(
-            this, Icon.CLOSE, palette.mutedText, 20f
+            this, Icon.CLOSE, palette.mutedText,
+                PanelMetrics.PANEL_ICON_DP
         ).apply {
             contentDescription = "Clear search"
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
@@ -10760,7 +10774,8 @@ class LinkaKeyboardService : InputMethodService() {
         if (lang.code != TranslateLanguage.AUTO_CODE) {
             row.addView(IconView(
                 this, Icon.PUSH_PIN,
-                if (pinned) palette.accent else palette.mutedText, 22f
+                if (pinned) palette.accent else palette.mutedText,
+                PanelMetrics.PANEL_ICON_DP
             ).apply {
                 // Unpinned pin is faded; pinned is full-strength.
                 alpha = if (pinned) 1f else 0.4f
@@ -11354,7 +11369,7 @@ class LinkaKeyboardService : InputMethodService() {
         val aiOnAccent = if (palette.dark) palette.onAccent else LinkaDarkColors.ON_ACCENT
 
         fun aiIconButton(icon: Icon, description: String, onClick: () -> Unit): View =
-            IconView(this, icon, aiText, 20f).apply {
+            IconView(this, icon, aiText, PanelMetrics.PANEL_ICON_DP).apply {
                 contentDescription = description
                 background = rounded(aiSurfaceRaised, 14, aiBorder)
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
@@ -11396,7 +11411,8 @@ class LinkaKeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(PanelMetrics.AI_HEADER_H_DP))
             contentDescription = "AI Assistant panel header"
         }
-        header.addView(IconView(this, Icon.SPARKLE, aiAccent, 23f).apply {
+        header.addView(IconView(this, Icon.SPARKLE, aiAccent,
+                PanelMetrics.PANEL_ICON_DP).apply {
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(36))
         })
         val heading = LinearLayout(this).apply {

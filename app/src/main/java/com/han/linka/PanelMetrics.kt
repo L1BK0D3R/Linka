@@ -21,6 +21,14 @@ object PanelMetrics {
     const val HEADER_ACTION_H_DP = 48
     const val HEADER_TITLE_SP = 14.5f
 
+    // One drawn icon size for every panel tool/header/row icon
+    // (v2.63): they ranged 16-28dp and some looked oversized.
+    // Touch targets stay as they were; only the glyph shrinks.
+    // Keyboard keys and the user-sized toolbar keep their sizes.
+    const val PANEL_ICON_DP = 20f
+    /** Edit-panel D-pad glyphs: a step up, still not oversized. */
+    const val EDIT_ICON_DP = 22f
+
     // Clipboard / Saved text rows (was ~62dp: 44dp buttons +
     // 8dp vertical padding + 3dp margins each side).
     const val LIST_ROW_MARGIN_H_DP = 4
