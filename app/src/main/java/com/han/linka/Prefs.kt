@@ -152,6 +152,20 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_QUICK_PASTE, true)
         set(v) = sp.edit().putBoolean(KEY_QUICK_PASTE, v).apply()
 
+    /** Fingerprints of clips dismissed via the Quick Paste ✕
+     *  (v2.78). Persisted so the dismissal survives IME process
+     *  restarts; fingerprints only, never clip text. Not backed
+     *  up — a dismissal is this device's business. */
+    var dismissedQuickPaste: List<String>
+        get() = stringList("dismissed_quick_paste")
+        private set(v) = putStringList("dismissed_quick_paste",
+            v.distinct().take(QuickPasteLogic.MAX_DISMISSED))
+
+    fun dismissQuickPaste(text: String) {
+        dismissedQuickPaste =
+            QuickPasteLogic.addDismissed(dismissedQuickPaste, text)
+    }
+
     /** OTP paste chip (v2.50): SMS/email one-time code on the
      *  toolbar. Needs SMS permission / notification access; the
      *  code itself is memory-only and never stored. */

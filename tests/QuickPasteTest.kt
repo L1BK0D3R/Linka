@@ -16,31 +16,41 @@ fun main() {
     check("fingerprint is hash not text",
         fp.length == 64 && !fp.contains("hello"))
 
-    // Dismissed at t=10_000 for a clip copied at t=9_000.
+    // Dismissed clip never shows again (v2.78: persisted list,
+    // survives process restart; whitespace variants match too).
+    val dismissed = QuickPasteLogic.addDismissed(emptyList(), clip)
     check("same clip dismissed",
-        QuickPasteLogic.isDismissed(clip, fp, 10_000, 9_000))
-    check("same clip unknown ts still dismissed",
-        QuickPasteLogic.isDismissed(clip, fp, 10_000, 0))
+        QuickPasteLogic.isDismissed(clip, dismissed))
+    check("whitespace variant dismissed",
+        QuickPasteLogic.isDismissed("  $clip\n", dismissed))
     check("new clip shows",
-        !QuickPasteLogic.isDismissed("new text", fp, 10_000, 11_000))
-    check("genuine re-copy shows again",
-        !QuickPasteLogic.isDismissed(clip, fp, 10_000, 11_000))
+        !QuickPasteLogic.isDismissed("new text", dismissed))
     check("no dismissal recorded",
-        !QuickPasteLogic.isDismissed(clip, null, 0, 9_000))
+        !QuickPasteLogic.isDismissed(clip, emptyList()))
+    val two = QuickPasteLogic.addDismissed(dismissed, "second")
+    check("both dismissed remembered",
+        QuickPasteLogic.isDismissed(clip, two) &&
+            QuickPasteLogic.isDismissed("second", two))
+    check("re-dismiss dedupes",
+        QuickPasteLogic.addDismissed(two, clip).size == 2)
+    var many = emptyList<String>()
+    for (i in 1..80) many = QuickPasteLogic.addDismissed(many, "clip$i")
+    check("dismissed capped",
+        many.size == QuickPasteLogic.MAX_DISMISSED &&
+            QuickPasteLogic.isDismissed("clip80", many) &&
+            !QuickPasteLogic.isDismissed("clip1", many))
 
     // Chip visibility window + dismissal.
     check("chip visible fresh",
-        QuickPasteLogic.chipVisible(clip, 9_000, 20_000, null, 0))
+        QuickPasteLogic.chipVisible(clip, 9_000, 20_000, emptyList()))
     check("chip hidden after window",
-        !QuickPasteLogic.chipVisible(clip, 9_000, 90_000, null, 0))
+        !QuickPasteLogic.chipVisible(clip, 9_000, 90_000, emptyList()))
     check("chip hidden once dismissed",
-        !QuickPasteLogic.chipVisible(clip, 9_000, 20_000, fp, 10_000))
+        !QuickPasteLogic.chipVisible(clip, 9_000, 20_000, dismissed))
     check("chip visible for new clip after dismiss",
-        QuickPasteLogic.chipVisible("new text", 11_000, 20_000, fp, 10_000))
-    check("chip visible on re-copy after dismiss",
-        QuickPasteLogic.chipVisible(clip, 11_000, 20_000, fp, 10_000))
+        QuickPasteLogic.chipVisible("new text", 11_000, 20_000, dismissed))
     check("chip hidden blank",
-        !QuickPasteLogic.chipVisible("  ", 9_000, 20_000, null, 0))
+        !QuickPasteLogic.chipVisible("  ", 9_000, 20_000, emptyList()))
 
     // Wiring: ✕ chip + dismiss + capture guard in the service.
     val svc = File(
@@ -50,8 +60,19 @@ fun main() {
     check("dismiss handler", svc.contains("fun dismissQuickPaste"))
     check("capture guard", svc.contains("QuickPasteLogic.isDismissed"))
     check("visibility guard", svc.contains("QuickPasteLogic.chipVisible"))
-    check("version 2.77", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.77\""))
+    check("dismissal persisted in prefs",
+        svc.contains("prefs.dismissQuickPaste(text)") &&
+            svc.contains("prefs.dismissedQuickPaste"))
+    check("no in-memory-only dismissal",
+        !svc.contains("dismissedQuickPasteFingerprint"))
+    check("recheck does not re-arm known clip",
+        svc.contains("fromListener || !known"))
+    val prefs = File(
+        "app/src/main/java/com/han/linka/Prefs.kt").readText()
+    check("prefs stores fingerprints",
+        prefs.contains("\"dismissed_quick_paste\""))
+    check("version 2.78", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.78\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("QuickPasteTest PASS")

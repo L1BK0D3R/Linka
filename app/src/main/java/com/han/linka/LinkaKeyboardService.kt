@@ -367,12 +367,10 @@ class LinkaKeyboardService : InputMethodService() {
     private var numpadMyanmar = false
     @Volatile private var quickPasteText: String? = null
     @Volatile private var quickPasteAt = 0L
-    // Clip dismissed via the Quick Paste chip's ✕ (v2.58): only its
-    // fingerprint is kept, in memory, so that exact copy never
-    // re-arms the chip. A new clip (or a genuine re-copy with a
-    // newer clipboard timestamp) shows again. See QuickPasteLogic.
-    @Volatile private var dismissedQuickPasteFingerprint: String? = null
-    @Volatile private var dismissedQuickPasteAt = 0L
+    // Clips dismissed via the Quick Paste chip's ✕: fingerprints
+    // persisted in Prefs (v2.78) so that exact clip never re-arms
+    // the chip, even after the IME process restarts. A different
+    // clip shows again. See QuickPasteLogic.
     // Freshly copied photo: "Paste photo" chip in the strip (v1.82).
     @Volatile private var quickPasteImageUri: String? = null
     @Volatile private var quickPasteImageAt = 0L
@@ -5631,12 +5629,15 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /** Inserts text and offers one-tap Undo in the suggestion strip. */
-    /** ✕ on the Quick Paste chip: hide this clip permanently
-     *  (same copy never re-arms); a new copy shows again. */
+    /** ✕ on the Quick Paste chip: hide this clip permanently —
+     *  persisted fingerprint, so it never shows in the strip
+     *  again; a different clip shows as usual. */
     private fun dismissQuickPaste(text: String) {
-        dismissedQuickPasteFingerprint = QuickPasteLogic.fingerprint(text)
-        dismissedQuickPasteAt = System.currentTimeMillis()
-        if (quickPasteText == text) quickPasteText = null
+        prefs.dismissQuickPaste(text)
+        if (quickPasteText?.let {
+                QuickPasteLogic.fingerprint(it) ==
+                    QuickPasteLogic.fingerprint(text)
+            } == true) quickPasteText = null
         updateSuggestions()
     }
 
@@ -6461,7 +6462,7 @@ class LinkaKeyboardService : InputMethodService() {
         if (quick != null && prefs.quickPaste &&
             QuickPasteLogic.chipVisible(
                 quick, quickPasteAt, System.currentTimeMillis(),
-                dismissedQuickPasteFingerprint, dismissedQuickPasteAt)
+                prefs.dismissedQuickPaste)
         ) {
             bar.addView(chip("Paste: " + quick.replace("\n", " ").trim().take(18)) {
                 insertWithUndo(quick)
@@ -7363,13 +7364,22 @@ class LinkaKeyboardService : InputMethodService() {
                 quickPasteImageUri = null
                 updateSuggestionsSoon()
             }
-            val isNew = clipboardStore.all().firstOrNull()?.text != text.trim()
+            // Known = already in history anywhere. (The old check
+            // compared only the top entry, but all() sorts pinned
+            // first — with any pinned clip the current clip was
+            // never "top", so every keyboard-open recheck looked
+            // new and re-armed the chip for an old clip.)
+            val known = clipboardStore.all().any { it.text == text.trim() }
             clipboardStore.add(text)
-            noteClipEvent("text clip mimes=$mimeTypes new=$isNew")
-            if (isNew && prefs.quickPaste && text.isNotBlank() &&
+            noteClipEvent("text clip mimes=$mimeTypes known=$known")
+            // Arm on a genuine copy event (listener) or a clip we
+            // have never seen; a mere recheck on keyboard open
+            // must not resurrect the chip. Dismissed clips (✕)
+            // never arm again.
+            if ((fromListener || !known) && prefs.quickPaste &&
+                text.isNotBlank() &&
                 !QuickPasteLogic.isDismissed(
-                    text, dismissedQuickPasteFingerprint,
-                    dismissedQuickPasteAt, clipTimestampMs)
+                    text, prefs.dismissedQuickPaste)
             ) {
                 quickPasteText = text
                 quickPasteAt = now

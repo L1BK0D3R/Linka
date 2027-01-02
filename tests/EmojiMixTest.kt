@@ -74,9 +74,9 @@ fun main() {
         "app/src/main/java/com/han/linka/Features.kt").readText()
     check("mix files not user stickers",
         features.contains("!f.name.startsWith(\"mix_\")"))
-    check("version 2.77",
+    check("version 2.78",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.77\""))
+            .contains("versionName = \"2.78\""))
 
     if (failures > 0) error("$failures EmojiMix checks failed")
     println("EmojiMixTest PASS")

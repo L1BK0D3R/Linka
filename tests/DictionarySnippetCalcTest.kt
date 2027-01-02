@@ -142,9 +142,9 @@ fun main() {
         calcPanel.contains("setOnLongClickListener") &&
             calcPanel.contains(
                 "state.history = state.history.filter { it != item }"))
-    check("version 2.77",
+    check("version 2.78",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.77\""))
+            .contains("versionName = \"2.78\""))
 
     println("DictionarySnippetCalcTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
