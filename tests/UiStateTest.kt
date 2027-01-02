@@ -21,8 +21,8 @@ fun main() {
     check("uiState held", svc.contains("private var uiState = KeyboardUiState()"))
     check("panel delegates", svc.contains("uiState.copy(panel = v)"))
     check("language delegates", svc.contains("uiState.copy(language = v)"))
-    check("version 2.72", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.72\""))
+    check("version 2.73", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.73\""))
     println("UiStateTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

@@ -1,4 +1,4 @@
-// v2.72: unit converter panel/tool.
+// v2.71: unit converter panel/tool.
 import com.han.linka.Panel
 import com.han.linka.PanelHeightLogic
 import com.han.linka.ToolRegistry
@@ -102,8 +102,8 @@ fun main() {
     check("ruler icon drawn", File(
         "app/src/main/java/com/han/linka/Icons.kt").readText()
         .contains("Icon.RULER ->"))
-    check("version 2.72", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.72\""))
+    check("version 2.73", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.73\""))
 
     println("UnitConverterTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

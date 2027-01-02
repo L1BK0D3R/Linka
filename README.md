@@ -111,7 +111,7 @@ Use Linka as a movable floating keyboard instead of the standard docked layout.
 
 ### 5. Clipboard and text tools
 
-- Clipboard history with pin, delete and clear controls.
+- Clipboard history with search, pin, delete and clear controls.
 - Sensitive clipboard entries are excluded from clipboard history.
 - Paste copied photos into compatible apps when the required photo permission is granted.
 - Text editing panel with cursor navigation, selection, cut, copy, paste, delete, undo and redo.

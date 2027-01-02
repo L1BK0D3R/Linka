@@ -297,6 +297,20 @@ class LinkaKeyboardService : InputMethodService() {
     private var dictLookedUp = ""
     private var dictGeneration = 0
     private val dictDebounce = Runnable { lookupDictionary(dictQuery) }
+    // Clipboard search (v2.73): tap the search row in the clipboard
+    // panel, keys come up under the filtered list (emoji-search
+    // style). Language is NOT forced to English: clipboard text is
+    // often Myanmar, so the user searches in the current language
+    // and can globe-switch with the panel staying open (v2.37).
+    private var clipSearchMode = false
+    private var clipSearchCapture = false
+    private var clipQuery = ""
+    private var clipSelStart = 0
+    private var clipSelEnd = 0
+    private var clipSearchField: EditText? = null
+    private var clipSearchClear: View? = null
+    private var clipboardListBox: LinearLayout? = null
+    private val clipSearchDebounce = Runnable { refreshClipboardResults() }
     private var translateInput = ""
     private var translateCursorPosition: Int? = null
     private var translateMyanmarEPreviewAt: Int? = null
@@ -551,7 +565,7 @@ class LinkaKeyboardService : InputMethodService() {
             val panelOrCaptureOpen = panel != Panel.KEYBOARD ||
                 emojiSearchMode || gifSearchMode || emojiSearchCapture ||
                 gifSearchCapture || translateCapture || noteCapture ||
-                dictCapture || langPickerSide != null
+                dictCapture || clipSearchCapture || langPickerSide != null
             when (BackPreserveLogic.backAction(
                 (overlay?.childCount ?: 0) > 0, panelOrCaptureOpen,
                 keysUnderPanelVisible())) {
@@ -575,6 +589,7 @@ class LinkaKeyboardService : InputMethodService() {
             panel == Panel.EMOJI && (emojiSearchMode || gifSearchMode) ->
                 !searchKeysCollapsed
             panel == Panel.DICTIONARY -> true
+            panel == Panel.CLIPBOARD && clipSearchMode -> true
             panel == Panel.TRANSLATE ->
                 langPickerSide != null || translateCapture
             panel == Panel.NOTEPAD -> noteCapture
@@ -610,6 +625,11 @@ class LinkaKeyboardService : InputMethodService() {
         clearTranslateMyanmarState()
         translateCapturePreview = null
         translateCaptureCount = null
+        // Clipboard search ends with the panel; the query is kept
+        // so reopening shows the same filtered list (emoji-style).
+        clipSearchMode = false
+        clipSearchCapture = false
+        handler.removeCallbacks(clipSearchDebounce)
         refreshToolbar()
         showPanel(Panel.KEYBOARD)
     }
@@ -1413,6 +1433,7 @@ class LinkaKeyboardService : InputMethodService() {
             myanmarEPreviewActive = false
             emojiSearchMode = false; emojiSearchCapture = false; dictCapture = false
             gifSearchMode = false; gifSearchCapture = false
+            clipSearchMode = false; clipSearchCapture = false
             searchKeysCollapsed = false
             panelKeysCollapsed = false
             splitPrevLanguage = null
@@ -2111,6 +2132,12 @@ class LinkaKeyboardService : InputMethodService() {
             (if (panelKeysCollapsed)
                 BackPreserveLogic.SEARCH_SHOW_BAR_DP
              else panelHeightDp()) + 264
+        // Clipboard search: header + field + filtered list above
+        // the keys (v2.73). Without search it is a full panel.
+        panel == Panel.CLIPBOARD && clipSearchMode ->
+            (if (panelKeysCollapsed)
+                BackPreserveLogic.SEARCH_SHOW_BAR_DP
+             else panelHeightDp()) + 300
         // Calculator: header + expression + preview sit above 5 key
         // rows; at plain keyboard height each row shrank to ~35dp
         // (keys looked squashed, v2.51 screenshot). Extra height
@@ -3048,7 +3075,7 @@ class LinkaKeyboardService : InputMethodService() {
             suggestionsEnabled = prefs.suggestions,
             captureActive = emojiSearchMode || langPickerSide != null ||
                 gifSearchCapture || emojiSearchCapture || translateCapture ||
-                noteCapture || dictCapture,
+                noteCapture || dictCapture || clipSearchCapture,
             // A selection means the user is editing, not composing.
             // The action bar replaces the strip instead (v2.46):
             // pinned tools hide so every action is reachable.
@@ -3173,6 +3200,11 @@ class LinkaKeyboardService : InputMethodService() {
         if (target != Panel.DICTIONARY && dictCapture) {
             dictCapture = false
             handler.removeCallbacks(dictDebounce)
+        }
+        if (target != Panel.CLIPBOARD && clipSearchCapture) {
+            clipSearchCapture = false
+            clipSearchMode = false
+            handler.removeCallbacks(clipSearchDebounce)
         }
         val changed = panel != target
         if (changed && target == Panel.EMOJI && !emojiSearchMode) {
@@ -4216,6 +4248,8 @@ class LinkaKeyboardService : InputMethodService() {
                             insertIntoSearch(SearchField.LANG, " ", false)
                         dictCapture ->
                             insertIntoSearch(SearchField.DICT, " ", false)
+                        clipSearchCapture ->
+                            insertIntoSearch(SearchField.CLIP, " ", false)
                         noteCapture -> appendNoteDraft(" ")
                         else -> appendTranslateInput(" ")
                     }
@@ -4233,6 +4267,12 @@ class LinkaKeyboardService : InputMethodService() {
                 } else handleSpace()
             }
             KeyType.ENTER -> {
+                if (clipSearchCapture) {
+                    // Enter = done searching: full panel, filtered
+                    // list and query stay (emoji-search style).
+                    exitClipboardSearch(keepQuery = true)
+                    return
+                }
                 if (dictCapture) {
                     handler.removeCallbacks(dictDebounce)
                     lookupDictionary(dictQuery)
@@ -4714,17 +4754,19 @@ class LinkaKeyboardService : InputMethodService() {
     /** Typing is being captured by a search/translate field. */
     private fun captureActive(): Boolean =
         gifSearchCapture || emojiSearchCapture || translateCapture ||
-            noteCapture || dictCapture || langPickerSide != null
+            noteCapture || dictCapture || clipSearchCapture ||
+            langPickerSide != null
 
 
     // ------------------------------------------------ capture cursor
     /** Which of Linka's own search fields is capturing typing. */
-    private enum class SearchField { EMOJI, GIF, LANG, DICT }
+    private enum class SearchField { EMOJI, GIF, LANG, DICT, CLIP }
 
     private fun activeSearchField(): SearchField? = when {
         gifSearchCapture -> SearchField.GIF
         emojiSearchCapture -> SearchField.EMOJI
         dictCapture -> SearchField.DICT
+        clipSearchCapture -> SearchField.CLIP
         langPickerSide != null -> SearchField.LANG
         else -> null
     }
@@ -4734,6 +4776,7 @@ class LinkaKeyboardService : InputMethodService() {
         SearchField.GIF -> gifQuery
         SearchField.LANG -> langQuery
         SearchField.DICT -> dictQuery
+        SearchField.CLIP -> clipQuery
     }
 
     private fun searchSelection(f: SearchField): Pair<Int, Int> =
@@ -4742,11 +4785,13 @@ class LinkaKeyboardService : InputMethodService() {
             SearchField.GIF -> gifSelStart
             SearchField.LANG -> langSelStart
             SearchField.DICT -> dictSelStart
+            SearchField.CLIP -> clipSelStart
         }, when (f) {
             SearchField.EMOJI -> emojiSelEnd
             SearchField.GIF -> gifSelEnd
             SearchField.LANG -> langSelEnd
             SearchField.DICT -> dictSelEnd
+            SearchField.CLIP -> clipSelEnd
         })
 
     private fun setSearchEdit(f: SearchField, edit: CaptureCursorLogic.Edit) {
@@ -4767,6 +4812,10 @@ class LinkaKeyboardService : InputMethodService() {
                 dictQuery = edit.text
                 dictSelStart = edit.selStart; dictSelEnd = edit.selEnd
             }
+            SearchField.CLIP -> {
+                clipQuery = edit.text
+                clipSelStart = edit.selStart; clipSelEnd = edit.selEnd
+            }
         }
     }
 
@@ -4779,6 +4828,7 @@ class LinkaKeyboardService : InputMethodService() {
         val field = when (f) {
             SearchField.LANG -> langSearchField
             SearchField.DICT -> dictField
+            SearchField.CLIP -> clipSearchField
             else -> emojiSearchField
         }
         val start = field?.selectionStart?.takeIf { it >= 0 } ?: return
@@ -5026,6 +5076,11 @@ class LinkaKeyboardService : InputMethodService() {
                 handler.removeCallbacks(emojiSearchDebounce)
                 handler.postDelayed(emojiSearchDebounce, 90)
             }
+            clipSearchCapture -> {
+                updateClipboardSearchField()
+                handler.removeCallbacks(clipSearchDebounce)
+                handler.postDelayed(clipSearchDebounce, 90)
+            }
             dictCapture -> {
                 updateDictField()
                 handler.removeCallbacks(dictDebounce)
@@ -5230,7 +5285,7 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, text, false)
                 langPickerSide != null -> insertIntoSearch(SearchField.LANG, text, false)
             dictCapture -> insertIntoSearch(SearchField.DICT, text, false)
-                dictCapture -> insertIntoSearch(SearchField.DICT, text, false)
+                clipSearchCapture -> insertIntoSearch(SearchField.CLIP, text, false)
                 noteCapture -> { appendNoteDraft(text); return }
                 else -> {
                     appendTranslateInput(text)
@@ -5280,6 +5335,7 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, output, true)
                 langPickerSide != null -> insertIntoSearch(SearchField.LANG, output, true)
                 dictCapture -> insertIntoSearch(SearchField.DICT, output, true)
+                clipSearchCapture -> insertIntoSearch(SearchField.CLIP, output, true)
                 noteCapture -> {
                     appendNoteCaptureChar(output)
                     return
@@ -5616,6 +5672,7 @@ class LinkaKeyboardService : InputMethodService() {
         emojiSearchCapture -> searchBeforeCursor(SearchField.EMOJI, maxLen)
         langPickerSide != null -> searchBeforeCursor(SearchField.LANG, maxLen)
         dictCapture -> searchBeforeCursor(SearchField.DICT, maxLen)
+        clipSearchCapture -> searchBeforeCursor(SearchField.CLIP, maxLen)
         noteCapture -> {
             val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
                 ?: noteDraft.length).coerceIn(0, noteDraft.length)
@@ -5638,6 +5695,7 @@ class LinkaKeyboardService : InputMethodService() {
             emojiSearchCapture -> deleteSearchCount(SearchField.EMOJI, count)
             langPickerSide != null -> deleteSearchCount(SearchField.LANG, count)
             dictCapture -> deleteSearchCount(SearchField.DICT, count)
+            clipSearchCapture -> deleteSearchCount(SearchField.CLIP, count)
             noteCapture -> {
                 val cursor = (notePreview?.selectionStart?.takeIf { it >= 0 }
                     ?: noteDraft.length).coerceIn(0, noteDraft.length)
@@ -5666,6 +5724,7 @@ class LinkaKeyboardService : InputMethodService() {
             gifSearchCapture -> insertIntoSearch(SearchField.GIF, text, false)
             emojiSearchCapture -> insertIntoSearch(SearchField.EMOJI, text, false)
             langPickerSide != null -> insertIntoSearch(SearchField.LANG, text, false)
+            clipSearchCapture -> insertIntoSearch(SearchField.CLIP, text, false)
             noteCapture -> { appendNoteDraft(text); return }
             translateCapture -> { appendTranslateInput(text); return }
         }
@@ -5688,6 +5747,7 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchCapture -> deleteSearchOne(SearchField.EMOJI)
                 langPickerSide != null -> deleteSearchOne(SearchField.LANG)
                 dictCapture -> deleteSearchOne(SearchField.DICT)
+                clipSearchCapture -> deleteSearchOne(SearchField.CLIP)
                 noteCapture -> {
                     val editor = notePreview
                     val start = editor?.selectionStart?.takeIf { it >= 0 } ?: noteDraft.length
@@ -5854,6 +5914,7 @@ class LinkaKeyboardService : InputMethodService() {
                 emojiSearchCapture -> deleteSearchWord(SearchField.EMOJI)
                 langPickerSide != null -> deleteSearchWord(SearchField.LANG)
                 dictCapture -> deleteSearchWord(SearchField.DICT)
+                clipSearchCapture -> deleteSearchWord(SearchField.CLIP)
                 noteCapture -> {
                     val editor = notePreview
                     val start = editor?.selectionStart?.takeIf { it >= 0 }
@@ -7608,7 +7669,10 @@ class LinkaKeyboardService : InputMethodService() {
         // the history can always be emptied completely.
         container.addView(panelHeader(
             "Clipboard", Icon.CLIPBOARD,
-            if (entries.isEmpty()) null else Icon.TRASH,
+            // While a search filter is on, Clear would delete
+            // entries the user cannot see — hide it until the
+            // query is cleared.
+            if (entries.isEmpty() || clipQuery.isNotBlank()) null else Icon.TRASH,
             if (hasUnpinned) "Clear clipboard" else "Clear pinned"
         ) {
             clipboardUndoEntries = entries
@@ -7625,10 +7689,39 @@ class LinkaKeyboardService : InputMethodService() {
                 showPanel(Panel.CLIPBOARD)
             })
         }
+        container.addView(buildClipboardSearchRow(entries.isNotEmpty()))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (entries.isEmpty()) {
+        clipboardListBox = list
+        fillClipboardList(list)
+        container.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(list)
+        })
+        if (clipSearchMode) {
+            container.addView(
+                if (panelKeysCollapsed) buildShowKeyboardBar()
+                else buildKeyboard())
+        }
+        return container
+    }
+
+    /** Fill (or refill, on each search keystroke) the entry list. */
+    private fun fillClipboardList(list: LinearLayout) {
+        val all = clipboardStore.all()
+        val entries = ClipboardSearchLogic.filter(
+            all, clipQuery, { it.text }, { it.imageUri })
+        if (all.isEmpty()) {
             list.addView(TextView(this).apply {
                 text = "Copied text and photos will appear here. Tap an entry to paste it."
+                textSize = 14f
+                setTextColor(palette.mutedText)
+                setPadding(dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP), dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP))
+            })
+        }
+        if (all.isNotEmpty() && entries.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "No clipboard entries match \"$clipQuery\"."
                 textSize = 14f
                 setTextColor(palette.mutedText)
                 setPadding(dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP), dp(12), dp(PanelMetrics.LIST_EMPTY_PAD_V_DP))
@@ -7738,12 +7831,124 @@ class LinkaKeyboardService : InputMethodService() {
             })
             list.addView(row)
         }
-        container.addView(ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            addView(list)
+    }
+
+    /**
+     * Search row on top of the clipboard list (v2.73). Tapping it
+     * enters search: keys come up under the filtered list and
+     * typing filters live. Enter / header ✕ leave search; the
+     * query stays until the ✕ in the row clears it.
+     */
+    private fun buildClipboardSearchRow(hasEntries: Boolean): View {
+        if (!hasEntries && clipQuery.isBlank()) {
+            return View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0)
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        row.addView(IconView(this, Icon.SEARCH, palette.mutedText,
+            PanelMetrics.PANEL_ICON_DP).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(42))
         })
-        return container
+        val field = EditText(this).apply {
+            hint = "Search clipboard"
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 15f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            showSoftInputOnFocus = false
+            isFocusable = clipSearchMode
+            isFocusableInTouchMode = clipSearchMode
+            isCursorVisible = clipSearchMode
+            setText(clipQuery)
+            val (selFrom, selTo) = searchSelection(SearchField.CLIP)
+            setSelection(selFrom, selTo)
+            background = rounded(palette.keyBackground, 21, palette.outline)
+            setPadding(dp(14), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            contentDescription = "Search clipboard"
+        }
+        clipSearchField = field
+        if (clipSearchMode) {
+            attachTapCursor(field) { offset ->
+                setSearchEdit(SearchField.CLIP,
+                    CaptureCursorLogic.Edit(clipQuery, offset, offset))
+            }
+            field.setOnClickListener {
+                if (panelKeysCollapsed) expandPanelKeys()
+            }
+            field.requestFocus()
+        } else {
+            field.setOnClickListener { feedback(); enterClipboardSearch() }
+        }
+        row.addView(field)
+        val clear = IconView(
+            this, Icon.CLOSE, palette.mutedText, PanelMetrics.PANEL_ICON_DP).apply {
+            contentDescription = "Clear search"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(42))
+            visibility = if (clipQuery.isEmpty()) View.INVISIBLE
+                else View.VISIBLE
+            attachPressEffect(this)
+            setOnClickListener {
+                feedback()
+                setSearchQuery(SearchField.CLIP, "")
+                if (clipSearchMode) {
+                    updateClipboardSearchField()
+                    refreshClipboardResults()
+                } else showPanel(Panel.CLIPBOARD)
+            }
+        }
+        clipSearchClear = clear
+        row.addView(clear)
+        return row
+    }
+
+    private fun enterClipboardSearch() {
+        searchKeysCollapsed = false
+        panelKeysCollapsed = false
+        clipSearchMode = true
+        clipSearchCapture = true
+        setSearchQuery(SearchField.CLIP, clipQuery)
+        showPanel(Panel.CLIPBOARD)
+        updateSuggestionsSoon()
+    }
+
+    private fun exitClipboardSearch(keepQuery: Boolean = false) {
+        searchKeysCollapsed = false
+        panelKeysCollapsed = false
+        preservedEditorKey = null
+        clipSearchMode = false
+        clipSearchCapture = false
+        handler.removeCallbacks(clipSearchDebounce)
+        if (!keepQuery) setSearchQuery(SearchField.CLIP, "")
+        showPanel(Panel.CLIPBOARD)
+        updateSuggestionsSoon()
+    }
+
+    private fun updateClipboardSearchField() {
+        clipSearchField?.apply {
+            if (text.toString() != clipQuery) setText(clipQuery)
+            val (from, to) = searchSelection(SearchField.CLIP)
+            if (selectionStart != from || selectionEnd != to)
+                setSelection(from, to)
+        }
+        clipSearchClear?.visibility =
+            if (clipQuery.isEmpty()) View.INVISIBLE else View.VISIBLE
+    }
+
+    /** Re-filter the list in place; keys and field stay untouched. */
+    private fun refreshClipboardResults() {
+        val box = clipboardListBox ?: return
+        if (panel != Panel.CLIPBOARD) return
+        box.removeAllViews()
+        fillClipboardList(box)
     }
 
     /** Sampled thumbnail for a clipboard photo (cached, max ~112px). */
