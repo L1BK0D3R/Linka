@@ -89,7 +89,7 @@ Linka uses the Android Input Method Framework. The keyboard interface is built w
 - Number-aware suggestions for amounts, calculations and mixed text.
 - Incognito mode to avoid saving typing activity in supported fields.
 - Adjustable keyboard height, key size, borders, sounds and vibration.
-- Every tool panel (clipboard, AI, translate, dictionary, calculator and the rest) has a drag handle on top: drag to resize that panel, double-tap to reset; each panel remembers its own height.
+- Every tool panel (clipboard, AI, translate, dictionary, calculator and the rest) has a short drag bar across its top edge (WMKeyboard style): drag to resize that panel, double-tap to reset; each panel remembers its own height.
 - Six synthesised key-sound packs: Default, Mechanical, Typewriter, Bubble pop, Wood tap and Soft thock (Settings → Typing, tap to preview).
 
 ### 3. Customizable toolbar
@@ -371,7 +371,7 @@ docs/
 
 - **Myanmar offline speech recognition:** Freococo Myanmar ASR model and the related MBoard approach, from [eimg/mboard](https://github.com/eimg/mboard), MIT License. Linka downloads the model separately; see the upstream project for its license and attribution.
 - **English word frequency:** FrequencyWords by Hermit Dave (OpenSubtitles 2018), content CC BY-SA 4.0; see `app/src/main/assets/dict/NOTICES.txt`.
-- **Emoji keywords:** Unicode CLDR annotations (EN + MY), Unicode License v3; see `app/src/main/assets/dict/NOTICES.txt`.
+- **Emoji keywords:** Unicode CLDR annotations (EN + MY), Unicode License v3, plus gemoji aliases/tags (GitHub, MIT); see `app/src/main/assets/dict/NOTICES.txt`.
 - **Emoji font:** Noto Color Emoji, SIL Open Font License 1.1. The bundled font license is included in the app assets.
 - **GIF search:** GIPHY.
 - **AI and online voice transcription:** Google Gemini.

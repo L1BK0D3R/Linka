@@ -52,6 +52,7 @@ object BackupLogic {
         // Typing
         "autocorrect" to 'b', "suggestions" to 'b',
         "next_word_prediction" to 'b', "emoji_suggestions" to 'b',
+        "learned_emoji" to 's',
         "auto_capitalize" to 'b', "double_space" to 'b',
         "auto_space_after_punctuation" to 'b', "auto_aa" to 'b',
         "myanmar_smart_input" to 'b', "long_press_ms" to 'i',

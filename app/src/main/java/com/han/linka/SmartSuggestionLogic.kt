@@ -212,12 +212,16 @@ object SmartSuggestionLogic {
     fun emojisFor(
         word: String,
         previous: List<String> = emptyList(),
-        limit: Int = 3
+        limit: Int = 3,
+        learned: List<LearnedEmojiLogic.Entry> = emptyList()
     ): List<String> {
         val w = word.lowercase()
             .trim('.', ',', '!', '?', '။', '၊', '"', '\'', '(', ')')
         if (w.isEmpty() || limit <= 0) return emptyList()
         val out = LinkedHashSet<String>()
+        // Learned associations rank first (v2.62): the emoji the
+        // user actually picked after this word/phrase before.
+        out.addAll(LearnedEmojiLogic.forWord(learned, w, previous, limit))
         val prev = previous.map { it.lowercase() }
         for (take in 3 downTo 2) {
             val phrase = (prev + w).takeLast(take).joinToString(" ")
@@ -229,7 +233,7 @@ object SmartSuggestionLogic {
             emojiRelated[key]?.let { out.addAll(it) }
             out.addAll(EmojiKeywords.emojisForWord(key, limit))
         }
-        if (out.isEmpty()) collect(w)
+        if (out.size < limit) collect(w)
         if (out.isEmpty()) {
             for (stem in stems(w)) {
                 collect(stem)

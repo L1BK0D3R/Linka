@@ -25,9 +25,10 @@ object BackPreserveLogic {
         else -> Action.SYSTEM_HIDE
     }
 
-    // Emoji/GIF search results height (v2.16): drag the handle at the
+    // Emoji/GIF search results height (v2.16): drag the bar at the
     // top of search, same as the emoji panel; double-tap resets.
-    const val SEARCH_HANDLE_DP = 24
+    // Bar band 16dp with a 36x4 pill (WMKeyboard style, v2.62).
+    const val SEARCH_HANDLE_DP = 16
     const val SEARCH_HEADER_DP = 46
     const val SEARCH_CHIPS_DP = 40
     const val SEARCH_RESULTS_DEFAULT_DP = 156

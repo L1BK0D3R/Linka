@@ -29,17 +29,17 @@ fun main() {
             BackPreserveLogic.Action.HIDE_OVERLAY)
     check("collapsed height keeps results, drops keys",
         BackPreserveLogic.searchContentHeightDp(280, true) ==
-            24 + 46 + 40 + 156 + 48)
+            16 + 46 + 40 + 156 + 48)
     check("expanded height is split with full keyboard",
         BackPreserveLogic.searchContentHeightDp(280, false) ==
-            280 + 24 + 46 + 40 + 156)
+            280 + 16 + 46 + 40 + 156)
     // v2.16: adjustable search results height.
     check("custom results height expanded",
         BackPreserveLogic.searchContentHeightDp(280, false, 300) ==
-            280 + 24 + 46 + 40 + 300)
+            280 + 16 + 46 + 40 + 300)
     check("custom results height collapsed",
         BackPreserveLogic.searchContentHeightDp(280, true, 300) ==
-            48 + 24 + 46 + 40 + 300)
+            48 + 16 + 46 + 40 + 300)
     check("results default when unsaved",
         BackPreserveLogic.clampedSearchResultsHeightDp(0, 400) == 156)
     check("results clamped to min",
@@ -50,10 +50,10 @@ fun main() {
         BackPreserveLogic.clampedSearchResultsHeightDp(0, 104) == 104)
     check("expanded max reserves full keyboard",
         BackPreserveLogic.searchResultsMaxDp(800, 48, 280, false) ==
-            800 - 48 - 24 - 46 - 40 - 280)
+            800 - 48 - 16 - 46 - 40 - 280)
     check("collapsed max frees keyboard room",
         BackPreserveLogic.searchResultsMaxDp(700, 48, 280, true) ==
-            700 - 48 - 24 - 46 - 40 - 48)
+            700 - 48 - 16 - 46 - 40 - 48)
     check("results max never below min",
         BackPreserveLogic.searchResultsMaxDp(400, 48, 280, false) == 104)
     check("results max capped",
@@ -116,8 +116,8 @@ fun main() {
     check("search results pref shared",
         File("app/src/main/java/com/han/linka/Prefs.kt").readText()
             .contains("\"search_results_height_dp\""))
-    check("version 2.61",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.61\""))
+    check("version 2.62",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.62\""))
 
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

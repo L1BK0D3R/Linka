@@ -49,6 +49,15 @@ emoji_keywords.txt (1,923 emoji, EN + MY keywords)
   Copyright (c) 1991-2026 Unicode, Inc.
   SPDX-License-Identifier: Unicode-3.0
   (Unicode License v3: https://www.unicode.org/license.txt)
+  English aliases/tags merged in from gemoji
+  (https://github.com/github/gemoji, db/emoji.json), MIT License:
+  Copyright (c) 2019 GitHub, Inc.
+  Permission is hereby granted, free of charge, to any person
+  obtaining a copy of this software and associated documentation
+  files, to deal in the Software without restriction, subject to
+  including the above copyright notice and this permission notice
+  in all copies or substantial portions. THE SOFTWARE IS PROVIDED
+  "AS IS", WITHOUT WARRANTY OF ANY KIND.
 
 Not imported: Awesome-Myanmar-Wordlists-Dictionary-Collection
 (no license found; per-dataset licenses unverified).

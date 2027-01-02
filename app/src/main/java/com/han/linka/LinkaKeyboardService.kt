@@ -45,6 +45,7 @@ import android.view.WindowManager
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.provider.Settings
 import android.util.Size
 import android.view.autofill.AutofillManager
@@ -380,6 +381,32 @@ class LinkaKeyboardService : InputMethodService() {
     private val otpExpiryRunnable = Runnable { updateSuggestionsSoon() }
     @Volatile private var lastOtpSmsCheckAt = 0L
     private var duckAddress = ""
+    // Learned word/phrase -> emoji (v2.62), parsed once, kept in sync.
+    private var learnedEmojiCache: List<LearnedEmojiLogic.Entry>? = null
+    private fun learnedEmoji(): List<LearnedEmojiLogic.Entry> =
+        learnedEmojiCache ?: LearnedEmojiLogic.parse(prefs.learnedEmojiRaw)
+            .also { learnedEmojiCache = it }
+    private fun learnEmoji(word: String, previous: List<String>, emoji: String) {
+        if (incognito() || fieldLogin) return
+        var entries = learnedEmoji()
+        for (key in LearnedEmojiLogic.learnKeys(word, previous)) {
+            entries = LearnedEmojiLogic.record(entries, key, emoji)
+        }
+        if (entries != learnedEmojiCache) {
+            learnedEmojiCache = entries
+            prefs.learnedEmojiRaw = LearnedEmojiLogic.serialize(entries)
+        }
+    }
+    private fun forgetLearnedEmoji(
+        word: String, previous: List<String>, emoji: String
+    ): Boolean {
+        val before = learnedEmoji()
+        val after = LearnedEmojiLogic.forget(before, word, previous, emoji)
+        if (after.size == before.size) return false
+        learnedEmojiCache = after
+        prefs.learnedEmojiRaw = LearnedEmojiLogic.serialize(after)
+        return true
+    }
     private var duckStatus = ""
     private var duckBusy = false
 
@@ -2116,9 +2143,15 @@ class LinkaKeyboardService : InputMethodService() {
             contentDescription = if (searchResults)
                 "Drag to resize search results. Double tap to reset height."
             else "Drag to resize panel. Double tap to reset height."
+            // WMKeyboard bar look (v2.62): short 36x4 pill, muted
+            // at half alpha, centred in a slim 16dp band; the whole
+            // band is the drag target.
             addView(View(this@LinkaKeyboardService).apply {
-                background = rounded(palette.mutedText, 3)
-                layoutParams = FrameLayout.LayoutParams(dp(48), dp(5)).apply {
+                background = rounded(
+                    Color.argb(128, Color.red(palette.mutedText),
+                        Color.green(palette.mutedText),
+                        Color.blue(palette.mutedText)), 2)
+                layoutParams = FrameLayout.LayoutParams(dp(36), dp(4)).apply {
                     gravity = Gravity.CENTER
                 }
             })
@@ -2130,9 +2163,91 @@ class LinkaKeyboardService : InputMethodService() {
         var maxHeightPx = 0
         var lastTapMs = 0L
         var moved = false
-        // Tool-panel mode: default captured on DOWN so the delta
-        // persisted on UP is against the state the drag started in.
-        var startDefaultDp = 0
+        // Shared bounds/persist for drag + TalkBack step actions.
+        fun minTotalDp(): Int = when {
+            searchResults -> {
+                val overhead = BackPreserveLogic.SEARCH_HANDLE_DP +
+                    BackPreserveLogic.SEARCH_HEADER_DP +
+                    BackPreserveLogic.SEARCH_CHIPS_DP +
+                    if (searchKeysCollapsed)
+                        BackPreserveLogic.SEARCH_SHOW_BAR_DP
+                    else panelHeightDp()
+                overhead + BackPreserveLogic.SEARCH_RESULTS_MIN_DP
+            }
+            panel != null ->
+                PanelHeightLogic.minTotalDp(defaultContentHeightDp())
+            else -> emojiPanelMinDp()
+        }
+        fun maxTotalDp(): Int = when {
+            searchResults -> {
+                val overhead = BackPreserveLogic.SEARCH_HANDLE_DP +
+                    BackPreserveLogic.SEARCH_HEADER_DP +
+                    BackPreserveLogic.SEARCH_CHIPS_DP +
+                    if (searchKeysCollapsed)
+                        BackPreserveLogic.SEARCH_SHOW_BAR_DP
+                    else panelHeightDp()
+                overhead + searchResultsMaxDp()
+            }
+            panel != null -> PanelHeightLogic.maxTotalDp(
+                defaultContentHeightDp(), emojiPanelMaxDp())
+            else -> emojiPanelMaxDp()
+        }
+        fun persistTotal(heightDp: Int) {
+            when {
+                searchResults -> {
+                    val overhead = BackPreserveLogic.SEARCH_HANDLE_DP +
+                        BackPreserveLogic.SEARCH_HEADER_DP +
+                        BackPreserveLogic.SEARCH_CHIPS_DP +
+                        if (searchKeysCollapsed)
+                            BackPreserveLogic.SEARCH_SHOW_BAR_DP
+                        else panelHeightDp()
+                    prefs.searchResultsHeightDp = heightDp - overhead
+                }
+                panel != null -> prefs.setPanelHeightDeltaDp(panel,
+                    PanelHeightLogic.deltaForTotal(
+                        defaultContentHeightDp(), heightDp))
+                else -> prefs.emojiPanelHeightDp = heightDp
+            }
+        }
+        // TalkBack (WM style): Make taller / Make shorter, a
+        // 48dp step at a time, in place of the drag.
+        handle.accessibilityDelegate =
+            object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(
+                    host: View, info: AccessibilityNodeInfo
+                ) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(AccessibilityNodeInfo
+                        .AccessibilityAction(
+                            R.id.panel_make_taller,
+                            "Make the panel taller"))
+                    info.addAction(AccessibilityNodeInfo
+                        .AccessibilityAction(
+                            R.id.panel_make_shorter,
+                            "Make the panel shorter"))
+                }
+                override fun performAccessibilityAction(
+                    host: View, action: Int, args: Bundle?
+                ): Boolean {
+                    val step = when (action) {
+                        R.id.panel_make_taller -> 48
+                        R.id.panel_make_shorter -> -48
+                        else -> return super.performAccessibilityAction(
+                            host, action, args)
+                    }
+                    val total = (contentHeightDp() + step)
+                        .coerceIn(minTotalDp(), maxTotalDp())
+                    persistTotal(total)
+                    contentFrame?.let { frame ->
+                        frame.layoutParams = frame.layoutParams.apply {
+                            height = dp(contentHeightDp())
+                        }
+                        frame.requestLayout()
+                    }
+                    feedback()
+                    return true
+                }
+            }
         handle.setOnTouchListener { view, event ->
             val frame = contentFrame ?: return@setOnTouchListener false
             when (event.actionMasked) {
@@ -2142,26 +2257,8 @@ class LinkaKeyboardService : InputMethodService() {
                     startHeightPx = frame.height.takeIf { it > 0 }
                         ?: dp(contentHeightDp())
                     lastHeightPx = startHeightPx
-                    if (searchResults) {
-                        val overhead = BackPreserveLogic.SEARCH_HANDLE_DP +
-                            BackPreserveLogic.SEARCH_HEADER_DP +
-                            BackPreserveLogic.SEARCH_CHIPS_DP +
-                            if (searchKeysCollapsed)
-                                BackPreserveLogic.SEARCH_SHOW_BAR_DP
-                            else panelHeightDp()
-                        minHeightPx = dp(overhead +
-                            BackPreserveLogic.SEARCH_RESULTS_MIN_DP)
-                        maxHeightPx = dp(overhead + searchResultsMaxDp())
-                    } else if (panel != null) {
-                        startDefaultDp = defaultContentHeightDp()
-                        minHeightPx = dp(
-                            PanelHeightLogic.minTotalDp(startDefaultDp))
-                        maxHeightPx = dp(PanelHeightLogic.maxTotalDp(
-                            startDefaultDp, emojiPanelMaxDp()))
-                    } else {
-                        minHeightPx = dp(emojiPanelMinDp())
-                        maxHeightPx = dp(emojiPanelMaxDp())
-                    }
+                    minHeightPx = dp(minTotalDp())
+                    maxHeightPx = dp(maxTotalDp())
                     moved = false
                     true
                 }
@@ -2182,22 +2279,7 @@ class LinkaKeyboardService : InputMethodService() {
                         // Persist in dp so it survives rotation/reopen.
                         val heightDp = (lastHeightPx /
                             resources.displayMetrics.density).toInt()
-                        if (searchResults) {
-                            val overhead =
-                                BackPreserveLogic.SEARCH_HANDLE_DP +
-                                BackPreserveLogic.SEARCH_HEADER_DP +
-                                BackPreserveLogic.SEARCH_CHIPS_DP +
-                                if (searchKeysCollapsed)
-                                    BackPreserveLogic.SEARCH_SHOW_BAR_DP
-                                else panelHeightDp()
-                            prefs.searchResultsHeightDp = heightDp - overhead
-                        } else if (panel != null) {
-                            prefs.setPanelHeightDeltaDp(panel,
-                                PanelHeightLogic.deltaForTotal(
-                                    startDefaultDp, heightDp))
-                        } else {
-                            prefs.emojiPanelHeightDp = heightDp
-                        }
+                        persistTotal(heightDp)
                         feedback()
                     } else {
                         val now = System.currentTimeMillis()
@@ -6126,6 +6208,33 @@ class LinkaKeyboardService : InputMethodService() {
             if (completedEmail != null && !incognito()) {
                 prefs.rememberEmailAddress(completedEmail)
             }
+            // Duck email chip (v2.62): tapping an email field offers
+            // inline @duck.com generation without opening the panel.
+            // Shows even with suggestions off; generation only ever
+            // starts from this explicit tap.
+            bar.addView(chip(when {
+                prefs.duckEmailToken.isBlank() -> "🦆 Set up Duck email"
+                duckBusy -> "🦆 Generating…"
+                duckAddress.isNotEmpty() -> "🦆 $duckAddress"
+                else -> "🦆 Generate Duck email"
+            }) {
+                when {
+                    prefs.duckEmailToken.isBlank() ->
+                        openSettings("Duck email")
+                    duckBusy -> Unit
+                    duckAddress.isNotEmpty() ->
+                        insertEmailAddress(duckAddress)
+                    else -> {
+                        generateDuckAddress { address ->
+                            insertEmailAddress(address)
+                        }
+                        updateSuggestionsSoon()
+                    }
+                }
+            }.apply {
+                contentDescription =
+                    "Generate a private Duck email address"
+            })
             if (incognito() || !prefs.suggestions) return
 
             // Show previously learned addresses on an empty field, or
@@ -6296,7 +6405,8 @@ class LinkaKeyboardService : InputMethodService() {
             // (centre slot, v2.49) — either alone keeps it alive.
             val emojiAfterSpace = prefs.emojiSuggestions &&
                 previousWord != null &&
-                SmartSuggestionLogic.emojisFor(previousWord).isNotEmpty()
+                SmartSuggestionLogic.emojisFor(previousWord,
+                    learned = learnedEmoji()).isNotEmpty()
             if (!afterSpace || sentenceEnded || previousWord == null ||
                 (!prefs.nextWordPrediction && !emojiAfterSpace)) return
         }
@@ -6365,10 +6475,12 @@ class LinkaKeyboardService : InputMethodService() {
             val context = SmartSuggestionLogic
                 .previousWords(beforeText, prefix, 3)
             if (prefix.isNotEmpty()) {
-                SmartSuggestionLogic.emojisFor(prefix, context)
+                SmartSuggestionLogic.emojisFor(prefix, context,
+                    learned = learnedEmoji())
             } else if (context.isNotEmpty()) {
                 SmartSuggestionLogic.emojisFor(
-                    context.last(), context.dropLast(1))
+                    context.last(), context.dropLast(1),
+                    learned = learnedEmoji())
             } else emptyList()
         } else emptyList()
         if (effectiveSuggestions.isEmpty() && emojiSuggestions.isEmpty() &&
@@ -6432,14 +6544,37 @@ class LinkaKeyboardService : InputMethodService() {
                 setOnClickListener {
                     feedback()
                     if (isEmojiSuggestion) {
+                        // Learn word/phrase -> this emoji (v2.62).
+                        val ctx = SmartSuggestionLogic.previousWords(
+                            beforeText, prefix, 3)
+                        if (prefix.isNotEmpty())
+                            learnEmoji(prefix, ctx, suggestion)
+                        else if (ctx.isNotEmpty())
+                            learnEmoji(ctx.last(), ctx.dropLast(1), suggestion)
                         commit(suggestion)
                         updateSuggestionsSoon()
                     } else insertSuggestion(suggestion)
                 }
                 // MBoard: hold a learned suggestion to forget it.
                 setOnLongClickListener {
-                    if (!isEmojiSuggestion &&
-                        recentWords.forget(suggestion)) {
+                    if (isEmojiSuggestion) {
+                        val ctx = SmartSuggestionLogic.previousWords(
+                            beforeText, prefix, 3)
+                        val forgot = if (prefix.isNotEmpty())
+                            forgetLearnedEmoji(prefix, ctx, suggestion)
+                        else if (ctx.isNotEmpty())
+                            forgetLearnedEmoji(
+                                ctx.last(), ctx.dropLast(1), suggestion)
+                        else false
+                        if (forgot) {
+                            feedback()
+                            Toast.makeText(this@LinkaKeyboardService,
+                                "Forgot learned emoji",
+                                Toast.LENGTH_SHORT).show()
+                            updateSuggestions()
+                            true
+                        } else false
+                    } else if (recentWords.forget(suggestion)) {
                         feedback()
                         Toast.makeText(this@LinkaKeyboardService,
                             "Forgot \"$suggestion\"",
@@ -8591,6 +8726,20 @@ class LinkaKeyboardService : InputMethodService() {
                     // capture routing must not swallow the emoji.
                     val wasCapture = emojiSearchCapture
                     emojiSearchCapture = false
+                    // Learn (v2.62): search query -> emoji, else the
+                    // word before the cursor -> emoji.
+                    if (emojiSearchMode && emojiQuery.isNotBlank()) {
+                        learnEmoji(emojiQuery.trim(), emptyList(), emoji)
+                    } else {
+                        val before = currentInputConnection
+                            ?.getTextBeforeCursor(64, 0)?.toString()
+                            .orEmpty()
+                        val words = SmartSuggestionLogic
+                            .previousWords(before, "", 3)
+                        if (words.isNotEmpty())
+                            learnEmoji(words.last(),
+                                words.dropLast(1), emoji)
+                    }
                     commit(emoji)
                     emojiSearchCapture = wasCapture
                     if (category != -2) emojiRecents.add(emoji)
@@ -9237,7 +9386,7 @@ class LinkaKeyboardService : InputMethodService() {
         }
     }
 
-    private fun generateDuckAddress() {
+    private fun generateDuckAddress(onDone: ((String) -> Unit)? = null) {
         val token = prefs.duckEmailToken
         if (token.isBlank()) {
             duckStatus = "Add your DuckDuckGo Email token in " +
@@ -9294,8 +9443,27 @@ class LinkaKeyboardService : InputMethodService() {
                     duckStatus = error
                 }
                 if (panel == Panel.DUCK) showPanel(Panel.DUCK)
+                else updateSuggestionsSoon()
+                if (result.isNotEmpty()) onDone?.invoke(result)
+                else if (error.isNotEmpty() && onDone != null)
+                    Toast.makeText(this@LinkaKeyboardService, error,
+                        Toast.LENGTH_LONG).show()
             }
         }.start()
+    }
+
+    /** Replace the partial email token before the cursor. */
+    private fun insertEmailAddress(address: String) {
+        val ic = currentInputConnection ?: return
+        val current = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val token = current.trimEnd().takeLastWhile {
+            !it.isWhitespace() && it !in ",;<>" && it != '"' &&
+                it != 39.toChar()
+        }
+        if (token.isNotEmpty())
+            ic.deleteSurroundingText(token.length, 0)
+        ic.commitText(address, 1)
+        updateSuggestionsSoon()
     }
 
     private fun buildDuckPanel(): View {

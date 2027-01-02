@@ -118,6 +118,16 @@ fun main() {
         svc.contains("PanelHeightLogic.deltaForTotal("))
     check("double-tap resets panel",
         svc.contains("prefs.setPanelHeightDeltaDp(panel, 0)"))
+    // WMKeyboard bar look (v2.62): 16dp band, 36x4 pill at half
+    // alpha, TalkBack taller/shorter in 48dp steps.
+    check("WM bar band 16dp",
+        PanelHeightLogic.HANDLE_DP == 16 &&
+            BackPreserveLogic.SEARCH_HANDLE_DP == 16)
+    check("WM pill 36x4", svc.contains("dp(36), dp(4)"))
+    check("WM pill half alpha", svc.contains("Color.argb(128,"))
+    check("talkback taller", svc.contains("Make the panel taller"))
+    check("talkback shorter", svc.contains("Make the panel shorter"))
+    check("talkback 48dp step", svc.contains("R.id.panel_make_taller -> 48"))
     check("main keyboard has no handle path",
         !svc.contains("buildPanelDragHandle(panel = Panel.KEYBOARD)"))
     val prefs = File(
@@ -125,8 +135,8 @@ fun main() {
     check("prefs per-panel delta",
         prefs.contains("fun panelHeightDeltaDp(panel: Panel)") &&
             prefs.contains("fun setPanelHeightDeltaDp(panel: Panel"))
-    check("version 2.61", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.61\""))
+    check("version 2.62", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.62\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("PanelHeightTest PASS")

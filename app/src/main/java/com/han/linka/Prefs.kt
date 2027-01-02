@@ -390,6 +390,12 @@ class Prefs(context: Context) {
         ).apply()
     }
 
+    /** Learned word/phrase -> emoji associations (v2.62),
+     *  serialised by LearnedEmojiLogic. On device + backup. */
+    var learnedEmojiRaw: String
+        get() = sp.getString("learned_emoji", "") ?: ""
+        set(v) = sp.edit().putString("learned_emoji", v).apply()
+
     /** Epoch ms of the last update check; auto-checks run at
      *  most once an hour (v2.53), manual checks bypass. */
     var lastUpdateCheck: Long

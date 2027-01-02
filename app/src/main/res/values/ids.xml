@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TalkBack custom actions on the panel height bar (v2.62). -->
+    <item name="panel_make_taller" type="id" />
+    <item name="panel_make_shorter" type="id" />
+</resources>

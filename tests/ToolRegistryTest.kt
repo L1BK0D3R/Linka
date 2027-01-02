@@ -36,8 +36,8 @@ fun main() {
     check("settings uses registry", File(
         "app/src/main/java/com/han/linka/SettingsActivity.kt").readText()
         .contains("ToolRegistry.all"))
-    check("version 2.61", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.61\""))
+    check("version 2.62", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.62\""))
     println("ToolRegistryTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
