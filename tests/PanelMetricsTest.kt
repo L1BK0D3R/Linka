@@ -131,8 +131,8 @@ fun main() {
         svc.split("PanelMetrics.PANEL_ICON_DP").size > 15)
     check("no oversized panel glyphs left",
         !svc.contains(", 28f") && !svc.contains("palette.accent, 23f"))
-    check("version 2.63", java.io.File("app/build.gradle.kts")
-        .readText().contains("versionName = \"2.63\""))
+    check("version 2.64", java.io.File("app/build.gradle.kts")
+        .readText().contains("versionName = \"2.64\""))
 
     println("\n$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

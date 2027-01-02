@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
@@ -393,6 +394,10 @@ class SettingsActivity : Activity() {
             ) { listOf(aboutCard(), websiteCard(), updateCard()) },
             Page("Backup", Icon.CLIPBOARD, "Export / import your data",
                 "backup export import restore saved shortcuts learned words file") { listOf(backupCard()) },
+            Page("Keyboard test", Icon.KEYBOARD,
+                "Try every input type",
+                "keyboard test try typing input type text email password number phone otp code multiline search url field"
+            ) { listOf(keyboardTestCard()) },
             Page("Privacy", Icon.INCOGNITO, "On-device processing",
                 "privacy data clipboard learned local"
             ) { listOf(privacyCard()) }
@@ -530,7 +535,32 @@ class SettingsActivity : Activity() {
         scrollView = scroll
         root.addView(scroll)
         translateTree(root)
-        setContentView(root)
+        // Keyboard test FAB (v2.64): floating button on every
+        // Settings page except the test page itself.
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(bg)
+            addView(root, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT))
+            if (currentPage != "Keyboard test") {
+                addView(IconView(this@SettingsActivity,
+                    Icon.KEYBOARD, onPrimary, 24f).apply {
+                    contentDescription = "Keyboard test"
+                    background = ripple(rounded(primary, 18), 18)
+                    elevation = dp(6).toFloat()
+                    layoutParams = FrameLayout.LayoutParams(
+                        dp(56), dp(56),
+                        Gravity.BOTTOM or Gravity.END).apply {
+                        setMargins(0, 0, dp(18), dp(18))
+                    }
+                    setOnClickListener {
+                        currentPage = "Keyboard test"
+                        buildUi()
+                    }
+                })
+            }
+        }
+        setContentView(frame)
         builtPage = currentPage
         hasBuilt = true
         // Restore this page's saved scroll position once laid out.
@@ -4152,6 +4182,91 @@ class SettingsActivity : Activity() {
         cornerRadius = dp(KeyboardVisualMetrics.SETTINGS_CARD_RADIUS_DP).toFloat()
         setColor(card)
         setStroke(maxOf(1, dp(1)), divider)
+    }
+
+    /**
+     * Keyboard test page (v2.64, FAB): one field per input type so
+     * every keyboard behaviour can be tried in one place — Duck
+     * chip in email, OTP chip, numpad for number/phone, password
+     * privacy, search/URL actions, multiline Enter.
+     */
+    private fun keyboardTestCard(): View = cardView {
+        setPadding(dp(18), dp(16), dp(18), dp(18))
+        addView(body(
+            "Tap a field and type. Nothing here is saved or sent."))
+        val fields = mutableListOf<EditText>()
+        fun testField(
+            label: String, hint: String, type: Int,
+            imeAction: Int = EditorInfo.IME_ACTION_NEXT,
+            autofill: String? = null, multiline: Boolean = false
+        ) {
+            addView(fieldLabel(label).apply {
+                setPadding(0, dp(14), 0, dp(6))
+            })
+            val field = inputField(hint).apply {
+                inputType = type
+                imeOptions = imeAction
+                if (autofill != null && Build.VERSION.SDK_INT >= 26)
+                    setAutofillHints(autofill)
+                if (multiline) {
+                    minLines = 3
+                    gravity = Gravity.TOP or Gravity.START
+                    isSingleLine = false
+                } else isSingleLine = true
+            }
+            fields.add(field)
+            addView(field)
+        }
+        testField("Text", "Type something…",
+            InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        testField("Email", "you@example.com — try the Duck chip",
+            InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            autofill = "emailAddress")
+        testField("Password", "Password",
+            InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            autofill = "password")
+        testField("Number", "123.45",
+            InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                InputType.TYPE_NUMBER_FLAG_SIGNED)
+        testField("Phone", "+974 …",
+            InputType.TYPE_CLASS_PHONE, autofill = "phone")
+        testField("OTP code", "6-digit code",
+            InputType.TYPE_CLASS_NUMBER,
+            imeAction = EditorInfo.IME_ACTION_DONE,
+            autofill = "smsOTPCode")
+        testField("Multiline", "Line one\nLine two…",
+            InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+            imeAction = EditorInfo.IME_ACTION_NONE,
+            multiline = true)
+        testField("Search", "Search…",
+            InputType.TYPE_CLASS_TEXT,
+            imeAction = EditorInfo.IME_ACTION_SEARCH)
+        testField("URL", "https://example.com",
+            InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_URI,
+            imeAction = EditorInfo.IME_ACTION_GO)
+        addView(TextView(this@SettingsActivity).apply {
+            text = "Clear all"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(primary)
+            background = ripple(
+                bordered(Color.TRANSPARENT, 999, outlineColor), 999)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(18)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            setOnClickListener { fields.forEach { it.text.clear() } }
+        })
     }
 
     private fun cardView(fill: LinearLayout.() -> Unit): View =

@@ -28,7 +28,7 @@ fun main() {
         !s.contains("\"Toolbar\" to listOf(\"Toolbar\")"))
     check("no quick access duplicates",
         !s.contains("Quick access") && !s.contains("quickAccessTile"))
-    check("18 pages", Regex("Page\\(\\\"").findAll(s).count() == 18)
+    check("19 pages (18 home rows + keyboard test)", Regex("Page\\(\\\"").findAll(s).count() == 19)
     // Every pre-v2.25 card still reachable.
     val cards = listOf(
         "setupWizardCard()", "setupCard()", "appearanceCard()",
@@ -55,8 +55,18 @@ fun main() {
         groupsBlock.indexOf("\"Tools\"") < groupsBlock.indexOf("\"Currency converter\"") &&
         groupsBlock.indexOf("\"Typing & language\"") < groupsBlock.indexOf("\"Voice\"") &&
         groupsBlock.indexOf("\"Voice\"") < groupsBlock.indexOf("\"Tools\""))
-    check("version 2.63",
-        File("app/build.gradle.kts").readText().contains("versionName = \"2.63\""))
+    check("version 2.64",
+        File("app/build.gradle.kts").readText().contains("versionName = \"2.64\""))
+    // v2.64: keyboard test FAB + page with every input type.
+    check("test FAB", s.contains("Keyboard test FAB") &&
+        s.contains("currentPage = \"Keyboard test\""))
+    check("test fields", listOf(
+        "TYPE_TEXT_VARIATION_EMAIL_ADDRESS",
+        "TYPE_TEXT_VARIATION_PASSWORD",
+        "TYPE_CLASS_NUMBER", "TYPE_CLASS_PHONE",
+        "smsOTPCode", "TYPE_TEXT_FLAG_MULTI_LINE",
+        "IME_ACTION_SEARCH", "TYPE_TEXT_VARIATION_URI"
+    ).all { s.contains(it) })
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
