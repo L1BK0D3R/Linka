@@ -3738,6 +3738,18 @@ class LinkaKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressRunnable)
                     view.isPressed = false
+                    // Key-release sound (v2.69 switch packs): the
+                    // up-tick waits for the finger, like a real
+                    // board. Only keys that sounded on the way
+                    // down, and not when an alternate was chosen
+                    // (that press sounds on release already).
+                    if (event.actionMasked == MotionEvent.ACTION_UP &&
+                        altViews.isEmpty() &&
+                        key.type in listOf(KeyType.CHAR, KeyType.SPACE,
+                            KeyType.ENTER, KeyType.SHIFT,
+                            KeyType.BACKSPACE)) {
+                        releaseFeedback()
+                    }
                     // No scale reset here: pressEffect self-restores,
                     // and resetting on release cancelled the dip on
                     // quick taps before it was visible.
@@ -12376,6 +12388,13 @@ class LinkaKeyboardService : InputMethodService() {
             }
         }
         if (prefs.sound) ClickSound.play(this, prefs.soundVolume, kind,
+            KeySoundLogic.fromId(prefs.keySoundPack))
+    }
+
+    /** Key-release sound only — no vibration on the way up. */
+    private fun releaseFeedback() {
+        if (prefs.sound) ClickSound.playRelease(
+            this, prefs.soundVolume,
             KeySoundLogic.fromId(prefs.keySoundPack))
     }
 

@@ -1,197 +1,94 @@
 package com.han.linka
 
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.sin
+import kotlin.random.Random
 
 /**
- * Key-sound packs (v2.55). Every sound is synthesised here from
- * sine/noise maths — no recorded samples, so there is no licence
- * to track and nothing extra in the APK. Pure logic: Tools.kt
- * turns [samples] into a WAV for SoundPool.
+ * Key-sound packs (v2.69): Monkeytype's real key recordings,
+ * replacing the synthesised packs (v2.55-v2.68, removed).
+ *
+ * Each pack is bundled as assets/keysounds/<id>.wmsoundpack (a zip
+ * of mono WAVs: sounds/N.wav press variants, sounds/N-up.wav
+ * key-release variants where the switch recording has a return).
+ * One variant is picked at random per press, never repeating the
+ * previous one — the randomisation is what makes it sound like a
+ * keyboard instead of a loop, the way Monkeytype plays them.
+ *
+ * The recordings come from monkeytypegame/monkeytype
+ * (frontend/static/sounds, commit d7eb4b76f3b3), packaged by
+ * wasi-master/wmkeyboard-monkeytype-sounds (trimmed, downmixed to
+ * mono, levelled per set, switch sets cut into press/release).
+ * Monkeytype is GPL-3.0; the recordings are redistributed under
+ * GPL-3.0-or-later — see assets/keysounds/NOTICE.txt and
+ * licenses/GPL-3.0.txt.
  */
 object KeySoundLogic {
-    enum class Pack(val id: String, val label: String) {
-        DEFAULT("default", "Default"),
-        MECHANICAL("mechanical", "Mechanical"),
-        TYPEWRITER("typewriter", "Typewriter"),
-        BUBBLE("bubble", "Bubble pop"),
-        WOOD("wood", "Wood tap"),
-        THOCK("thock", "Soft thock"),
-        // v2.67: many more varieties (all synthesised approximations,
-        // no recorded samples). Han disliked only having six.
-        IPHONE("iphone", "iPhone"),
-        GBOARD("gboard", "Gboard"),
-        SAMSUNG("samsung", "Samsung"),
-        MX_BLUE("mx_blue", "MX Blue"),
-        MX_BROWN("mx_brown", "MX Brown"),
-        MX_RED("mx_red", "MX Red"),
-        TOPRE("topre", "Topre"),
-        ALPS("alps", "Alps"),
-        MEMBRANE("membrane", "Membrane"),
-        LAPTOP("laptop", "Laptop"),
-        CREAMY("creamy", "Creamy"),
-        PEBBLE("pebble", "Pebble")
+    enum class Pack(
+        val id: String, val label: String,
+        val pressCount: Int, val releaseCount: Int
+    ) {
+        CLICK("click", "Click", 3, 0),
+        NK_CREAMS("nk-creams", "NK Creams", 6, 6),
+        AKKO_LAVENDERS("akko-lavenders", "Akko Lavenders", 10, 10),
+        CHERRYMX_BLUE_ABS("cherrymx-blue-abs", "CherryMX Blue ABS", 10, 10),
+        CHERRYMX_BLUE_PBT("cherrymx-blue-pbt", "CherryMX Blue PBT", 9, 9),
+        CHERRYMX_BROWN_PBT("cherrymx-brown-pbt", "CherryMX Brown PBT", 9, 9),
+        CHERRYMX_BLACK_ABS("cherrymx-black-abs", "CherryMX Black ABS", 9, 9),
+        CHERRYMX_BLACK_PBT("cherrymx-black-pbt", "CherryMX Black PBT", 10, 10),
+        KALIH_BOX_WHITE("kalih-box-white", "Kalih Box White", 10, 10),
+        RAZER_GREEN("razer-green", "Razer Green", 9, 9),
+        TEALIOS_V2("tealios-v2", "Tealios V2", 7, 7),
+        TYPEWRITER("typewriter", "Typewriter", 6, 6),
+        RUBBER_KEYS("rubber-keys", "Rubber Keys", 5, 0),
+        TRUST_GXT("trust-gxt", "Trust GXT", 7, 7),
+        POP("pop", "Pop", 3, 0),
+        BEEP("beep", "Beep", 3, 0),
+        OSU("osu", "Osu", 3, 0),
+        HITMARKER("hitmarker", "Hitmarker", 3, 0),
+        FIST_FIGHT("fist-fight", "Fist Fight", 8, 0),
+        FART("fart", "Fart", 8, 0),
+        FART_REVERB("fart-reverb", "Fart Reverb", 1, 0),
+        ERROR_DAMAGE("error-damage", "Error: Damage", 1, 0),
+        ERROR_TRIANGLE("error-triangle", "Error: Triangle", 1, 0),
+        ERROR_SQUARE("error-square", "Error: Square", 1, 0),
+        ERROR_MISSED_PUNCH("error-missed-punch", "Error: Missed Punch", 2, 0),
+        TIME_WARNING("time-warning", "Time Warning", 1, 0)
     }
-
-    /** Key family voicing: backspace lower, function softer. */
-    enum class Voice { KEY, BACKSPACE, FUNCTION }
 
     val PACKS: List<Pack> = Pack.values().toList()
 
-    fun fromId(id: String?): Pack =
-        PACKS.firstOrNull { it.id == id } ?: Pack.DEFAULT
+    val DEFAULT: Pack = Pack.CLICK
 
-    const val SAMPLE_RATE = 44100
+    /** Bundled pack archive for [pack] in the app assets. */
+    fun assetPath(pack: Pack): String = "keysounds/${pack.id}.wmsoundpack"
 
     /**
-     * Mono samples in -1..1 for one key press. Deterministic (the
-     * noise is a seeded LCG), peak-normalised below clipping, and
-     * faded at both ends so there is no click artefact.
+     * Resolve a stored/backup pack id. Ids from the removed
+     * synthesised packs (v2.55-v2.68) map to the closest recording
+     * so an existing choice does not silently reset to Click.
      */
-    fun samples(pack: Pack, voice: Voice): DoubleArray {
-        val pitch = when (voice) {
-            Voice.KEY -> 1.0
-            Voice.BACKSPACE -> 0.72
-            Voice.FUNCTION -> 0.88
+    fun fromId(id: String?): Pack {
+        PACKS.firstOrNull { it.id == id }?.let { return it }
+        return when (id) {
+            "mechanical", "mx_blue", "alps" -> Pack.CHERRYMX_BLUE_ABS
+            "mx_brown" -> Pack.CHERRYMX_BROWN_PBT
+            "mx_red", "membrane", "laptop", "iphone", "gboard",
+            "samsung" -> Pack.RUBBER_KEYS
+            "topre", "thock", "creamy", "pebble", "wood" ->
+                Pack.NK_CREAMS
+            "bubble" -> Pack.POP
+            else -> DEFAULT
         }
-        val gain = when (voice) {
-            Voice.KEY -> 0.92
-            Voice.BACKSPACE -> 0.88
-            Voice.FUNCTION -> 0.62
-        }
-        val durationMs = when (pack) {
-            Pack.DEFAULT -> 45
-            Pack.MECHANICAL -> 75
-            Pack.TYPEWRITER -> 95
-            Pack.BUBBLE -> 85
-            Pack.WOOD -> 70
-            Pack.THOCK -> 95
-            Pack.IPHONE -> 40
-            Pack.GBOARD -> 50
-            Pack.SAMSUNG -> 55
-            Pack.MX_BLUE -> 85
-            Pack.MX_BROWN -> 70
-            Pack.MX_RED -> 65
-            Pack.TOPRE -> 90
-            Pack.ALPS -> 80
-            Pack.MEMBRANE -> 75
-            Pack.LAPTOP -> 55
-            Pack.CREAMY -> 95
-            Pack.PEBBLE -> 80
-        }
-        val frames = SAMPLE_RATE * durationMs / 1000
-        val out = DoubleArray(frames)
-        var seed = 0x2545F491L + pack.ordinal * 7919L + voice.ordinal * 104729L
-        fun noise(): Double {
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            return ((seed ushr 33) and 0xFFFF).toDouble() / 32768.0 - 1.0
-        }
-        var phase = 0.0
-        for (i in 0 until frames) {
-            val t = i.toDouble() / SAMPLE_RATE
-            val n = noise()
-            val v = when (pack) {
-                Pack.DEFAULT -> {
-                    val hz = 1800.0 * pitch
-                    (sin(2.0 * PI * hz * t) * 0.7 +
-                        sin(2.0 * PI * (hz / 2) * t) * 0.3) * exp(-t * 140.0)
-                }
-                Pack.MECHANICAL -> {
-                    // Switch click: sharp noise transient, plastic
-                    // resonance, then a softer bottom-out clack.
-                    val clack = if (t > 0.018) {
-                        n * 0.45 * exp(-(t - 0.018) * 260.0)
-                    } else 0.0
-                    n * 0.85 * exp(-t * 420.0) +
-                        sin(2.0 * PI * 2350.0 * pitch * t) * 0.5 * exp(-t * 180.0) +
-                        sin(2.0 * PI * 920.0 * pitch * t) * 0.35 * exp(-t * 120.0) +
-                        clack
-                }
-                Pack.TYPEWRITER -> {
-                    // Metal typebar strike: inharmonic partials + noise.
-                    n * 0.55 * exp(-t * 300.0) +
-                        sin(2.0 * PI * 3150.0 * pitch * t) * 0.45 * exp(-t * 95.0) +
-                        sin(2.0 * PI * 4720.0 * pitch * t) * 0.30 * exp(-t * 140.0) +
-                        sin(2.0 * PI * 2080.0 * pitch * t) * 0.35 * exp(-t * 75.0) +
-                        sin(2.0 * PI * 640.0 * pitch * t) * 0.25 * exp(-t * 60.0)
-                }
-                Pack.BUBBLE -> {
-                    // Pitch sweeps up like a bubble pop.
-                    val hz = (480.0 + 720.0 * (t / 0.085)) * pitch
-                    phase += 2.0 * PI * hz / SAMPLE_RATE
-                    sin(phase) * exp(-t * 55.0) * (1.0 - exp(-t * 500.0))
-                }
-                Pack.WOOD -> {
-                    // Short hollow knock.
-                    sin(2.0 * PI * 430.0 * pitch * t) * 0.85 * exp(-t * 95.0) +
-                        sin(2.0 * PI * 860.0 * pitch * t) * 0.30 * exp(-t * 160.0) +
-                        n * 0.12 * exp(-t * 500.0)
-                }
-                Pack.THOCK -> {
-                    // Deep soft thock: low pitch dropping away.
-                    val hz = (190.0 - 95.0 * (t / 0.095)) * pitch
-                    phase += 2.0 * PI * hz / SAMPLE_RATE
-                    (sin(phase) * 0.9 +
-                        sin(phase * 2.0) * 0.18) *
-                        exp(-t * 48.0) * (1.0 - exp(-t * 260.0))
-                }
-                else -> {
-                    // noiseAmt, noiseDecay, resHz, resAmt, bodyHz,
-                    // bodyAmt, bodyDecay, clackAt, clackAmt
-                    val spec = when (pack) {
-                        Pack.IPHONE -> doubleArrayOf(
-                            0.25, 600.0, 2600.0, 0.55, 1300.0, 0.35, 220.0, 0.0, 0.0)
-                        Pack.GBOARD -> doubleArrayOf(
-                            0.35, 500.0, 1900.0, 0.45, 950.0, 0.35, 180.0, 0.0, 0.0)
-                        Pack.SAMSUNG -> doubleArrayOf(
-                            0.30, 450.0, 2200.0, 0.40, 1100.0, 0.40, 160.0, 0.012, 0.20)
-                        Pack.MX_BLUE -> doubleArrayOf(
-                            1.0, 380.0, 3400.0, 0.65, 1500.0, 0.40, 140.0, 0.016, 0.55)
-                        Pack.MX_BROWN -> doubleArrayOf(
-                            0.55, 420.0, 2100.0, 0.45, 880.0, 0.40, 130.0, 0.020, 0.35)
-                        Pack.MX_RED -> doubleArrayOf(
-                            0.35, 400.0, 1600.0, 0.35, 720.0, 0.45, 110.0, 0.022, 0.40)
-                        Pack.TOPRE -> doubleArrayOf(
-                            0.20, 350.0, 900.0, 0.35, 380.0, 0.80, 70.0, 0.024, 0.25)
-                        Pack.ALPS -> doubleArrayOf(
-                            0.80, 360.0, 2900.0, 0.55, 1250.0, 0.45, 120.0, 0.014, 0.50)
-                        Pack.MEMBRANE -> doubleArrayOf(
-                            0.15, 300.0, 700.0, 0.25, 320.0, 0.70, 90.0, 0.020, 0.15)
-                        Pack.LAPTOP -> doubleArrayOf(
-                            0.45, 520.0, 2400.0, 0.40, 1050.0, 0.30, 190.0, 0.010, 0.25)
-                        Pack.CREAMY -> doubleArrayOf(
-                            0.12, 280.0, 650.0, 0.30, 290.0, 0.85, 55.0, 0.026, 0.20)
-                        else -> doubleArrayOf( // PEBBLE
-                            0.18, 320.0, 1100.0, 0.30, 520.0, 0.65, 80.0, 0.018, 0.18)
-                    }
-                    val clack = if (spec[7] > 0.0 && t > spec[7]) {
-                        n * spec[8] * exp(-(t - spec[7]) * 240.0)
-                    } else 0.0
-                    n * spec[0] * exp(-t * spec[1]) +
-                        sin(2.0 * PI * spec[2] * pitch * t) *
-                            spec[3] * exp(-t * 170.0) +
-                        sin(2.0 * PI * spec[4] * pitch * t) *
-                            spec[5] * exp(-t * spec[6]) +
-                        clack
-                }
-            }
-            out[i] = v
-        }
-        // Peak-normalise to the voice gain, then fade the tail so
-        // the sample ends at silence.
-        var peak = 0.0
-        for (v in out) peak = maxOf(peak, abs(v))
-        val scale = if (peak > 0.0) gain / peak else 0.0
-        val fade = minOf(frames, SAMPLE_RATE * 6 / 1000)
-        for (i in 0 until frames) {
-            var v = out[i] * scale
-            if (i >= frames - fade) {
-                v *= (frames - i).toDouble() / fade
-            }
-            out[i] = v.coerceIn(-1.0, 1.0)
-        }
-        return out
+    }
+
+    /**
+     * Random variant index in 0 until [count], never [last] again
+     * when there is a choice (Monkeytype draws uniformly and can
+     * repeat; a repeat is the one thing variants exist to avoid).
+     */
+    fun pickIndex(count: Int, last: Int, random: Random): Int {
+        if (count <= 1) return 0
+        var next = random.nextInt(count - 1)
+        if (next >= last) next++
+        return next.coerceIn(0, count - 1)
     }
 }

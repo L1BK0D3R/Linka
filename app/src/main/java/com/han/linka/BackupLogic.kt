@@ -119,7 +119,8 @@ object BackupLogic {
                     PanelHeightLogic.isPrefKey(key) && value is Int ->
                         PanelHeightLogic.clampedDelta(value)
                     // Unknown pack id from a newer/foreign backup
-                    // falls back to Default instead of breaking.
+                    // falls back to Click; removed synthesised
+                    // pack ids map to the closest recording.
                     key == "key_sound_pack" && value is String ->
                         KeySoundLogic.fromId(value).id
                     else -> value

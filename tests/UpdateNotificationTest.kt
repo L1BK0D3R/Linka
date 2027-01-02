@@ -113,8 +113,8 @@ fun main() {
         File(".github/scripts/send_fcm_update.py").readText()
             .contains("linka_updates"))
 
-    check("version 2.68", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.68\""))
+    check("version 2.69", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.69\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

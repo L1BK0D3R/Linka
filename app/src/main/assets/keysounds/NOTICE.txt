@@ -1,0 +1,21 @@
+Key sound recordings — notices and attribution
+
+Every recording in the .wmsoundpack archives in this directory comes
+from monkeytypegame/monkeytype (https://github.com/monkeytypegame/monkeytype),
+frontend/static/sounds, at commit d7eb4b76f3b3000199022ea52a52365b9346b8d0,
+packaged by wasi-master/wmkeyboard-monkeytype-sounds
+(https://github.com/wasi-master/wmkeyboard-monkeytype-sounds).
+
+Monkeytype is licensed GPL-3.0. These recordings are a derivative work
+and are redistributed under GPL-3.0-or-later; the full licence text is
+in licenses/GPL-3.0.txt in the Linka source repository
+(https://github.com/L1BK0D3R/Linka).
+
+What was changed from upstream: stereo sources downmixed to mono,
+leading/trailing silence trimmed, one level gain per set (loudest
+recording at -1 dBFS), re-encoded as 16-bit mono PCM WAV, and switch
+sets whose recordings contain the key-return sound cut into separate
+press (sounds/N.wav) and release (sounds/N-up.wav) samples.
+
+Pack names are Monkeytype's own display names. This is not affiliated
+with or endorsed by Monkeytype or its contributors.

@@ -5,60 +5,75 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * Key-press click. Previous attempts were silent for many users:
  * playSoundEffect depends on the system touch-sounds setting, and a
  * MODE_STATIC AudioTrack replay (pause/flush/head-reset) throws or
  * no-ops on several OEM builds, plus USAGE_MEDIA is inaudible when
- * media volume is low. SoundPool on the sonification stream with a
- * generated WAV is the reliable path keyboards use. The six
- * packs (v2.55) are synthesised in KeySoundLogic — no samples.
+ * media volume is low. SoundPool on the sonification stream is the
+ * reliable path keyboards use.
+ *
+ * Sounds are Monkeytype's real key recordings (v2.69, GPL-3.0 —
+ * see KeySoundLogic): the chosen pack archive is extracted from
+ * assets to cache once, every press variant is loaded, and one is
+ * picked at random per press (never the same twice in a row).
+ * Switch packs also carry key-release variants, played on finger
+ * lift via [playRelease].
  */
 object ClickSound {
-    /** Which key family a click belongs to; each is voiced separately. */
+    /** Which key family a click belongs to; voiced by rate/volume. */
     enum class Kind { KEY, BACKSPACE, FUNCTION }
 
     private var pool: SoundPool? = null
     private var loadedPack: KeySoundLogic.Pack? = null
-    private val soundIds = mutableMapOf<Kind, Int>()
+    private var pressIds: List<Int> = emptyList()
+    private var releaseIds: List<Int> = emptyList()
     private val loadedIds = mutableSetOf<Int>()
-    private var pending: Pair<Kind, Float>? = null
+    private var lastPress = -1
+    private var lastRelease = -1
+    private var pending: Triple<Int, Float, Float>? = null
 
     /** [volumePercent] 0..100; squared so the slider feels even. */
     fun play(
         context: Context, volumePercent: Int = 100,
         kind: Kind = Kind.KEY,
-        pack: KeySoundLogic.Pack = KeySoundLogic.Pack.DEFAULT
+        pack: KeySoundLogic.Pack = KeySoundLogic.DEFAULT
     ) {
-        try {
-            val pct = volumePercent.coerceIn(0, 100)
-            if (pct == 0) return
-            val am = context.getSystemService(AudioManager::class.java)
-            if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
-            val level = pct / 100f
-            val volume = level * level
-            if (pool != null && loadedPack != pack) reload()
-            val p = pool ?: build(context, pack).also {
-                pool = it
-                loadedPack = pack
-            } ?: return
-            val id = soundIds[kind]?.takeIf { it != 0 }
-                ?: soundIds[Kind.KEY] ?: 0
-            if (id != 0 && id in loadedIds) {
-                p.play(id, volume, volume, 1, 0, 1f)
-            } else {
-                // First tap (e.g. Test / pack preview) can arrive
-                // before loading finishes; play as soon as it does
-                // instead of silence.
-                pending = kind to volume
-            }
-        } catch (e: Exception) {
-            // Sound is best-effort; never break typing for it.
-        }
+        val (volume, rate) = level(context, volumePercent, kind)
+            ?: return
+        val p = ensurePool(context, pack) ?: return
+        if (pressIds.isEmpty()) return
+        lastPress = KeySoundLogic.pickIndex(
+            pressIds.size, lastPress, kotlin.random.Random)
+        playId(p, pressIds[lastPress], volume, rate)
+    }
+
+    /** Key-release ("up") sound, for packs that carry one. */
+    fun playRelease(
+        context: Context, volumePercent: Int = 100,
+        pack: KeySoundLogic.Pack = KeySoundLogic.DEFAULT
+    ) {
+        val (volume, rate) = level(context, volumePercent, Kind.KEY)
+            ?: return
+        val p = ensurePool(context, pack) ?: return
+        if (releaseIds.isEmpty()) return
+        lastRelease = KeySoundLogic.pickIndex(
+            releaseIds.size, lastRelease, kotlin.random.Random)
+        // The return tick is quieter than the press on a real board.
+        playId(p, releaseIds[lastRelease], volume * 0.8f, rate)
+    }
+
+    /** Settings preview: a press, then its release shortly after. */
+    fun preview(
+        context: Context, volumePercent: Int,
+        pack: KeySoundLogic.Pack
+    ) {
+        play(context, volumePercent, Kind.KEY, pack)
+        android.os.Handler(android.os.Looper.getMainLooper())
+            .postDelayed({
+                playRelease(context, volumePercent, pack)
+            }, 180)
     }
 
     /** Drop the pool so the next play reloads the chosen pack. */
@@ -66,16 +81,69 @@ object ClickSound {
         try { pool?.release() } catch (e: Exception) { /* best-effort */ }
         pool = null
         loadedPack = null
-        soundIds.clear()
+        pressIds = emptyList()
+        releaseIds = emptyList()
         loadedIds.clear()
+        lastPress = -1
+        lastRelease = -1
         pending = null
+    }
+
+    /** Volume/rate for a kind, or null when sound must stay silent. */
+    private fun level(
+        context: Context, volumePercent: Int, kind: Kind
+    ): Pair<Float, Float>? {
+        val pct = volumePercent.coerceIn(0, 100)
+        if (pct == 0) return null
+        val am = context.getSystemService(AudioManager::class.java)
+        if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) {
+            return null
+        }
+        val f = pct / 100f
+        // Backspace a touch lower, function keys softer — the same
+        // voicing the synthesised packs had, now via playback rate.
+        return when (kind) {
+            Kind.KEY -> (f * f) to 1f
+            Kind.BACKSPACE -> (f * f * 0.95f) to 0.92f
+            Kind.FUNCTION -> (f * f * 0.7f) to 0.97f
+        }
+    }
+
+    private fun ensurePool(
+        context: Context, pack: KeySoundLogic.Pack
+    ): SoundPool? {
+        return try {
+            if (pool != null && loadedPack != pack) reload()
+            pool ?: build(context, pack).also {
+                pool = it
+                loadedPack = pack
+            }
+        } catch (e: Exception) {
+            // Sound is best-effort; never break typing for it.
+            null
+        }
+    }
+
+    private fun playId(
+        p: SoundPool, id: Int, volume: Float, rate: Float
+    ) {
+        if (id != 0 && id in loadedIds) {
+            p.play(id, volume, volume, 1, 0, rate)
+        } else if (id != 0) {
+            // First tap (e.g. Test / pack preview) can arrive
+            // before loading finishes; play as soon as it does
+            // instead of silence.
+            pending = Triple(id, volume, rate)
+        }
     }
 
     private fun build(
         context: Context, pack: KeySoundLogic.Pack
-    ): SoundPool? {
+    ): SoundPool {
         val p = SoundPool.Builder()
-            .setMaxStreams(6)
+            // Press + release of fast typing overlap; 8 streams
+            // keeps the up-tick from cutting the next press.
+            .setMaxStreams(8)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -87,59 +155,60 @@ object ClickSound {
             if (status == 0) {
                 loadedIds.add(id)
                 val want = pending
-                if (want != null) {
-                    val wantId = soundIds[want.first]
-                        ?.takeIf { it != 0 } ?: soundIds[Kind.KEY]
-                    if (wantId == id) {
-                        pending = null
-                        pool.play(id, want.second, want.second, 1, 0, 1f)
-                    }
+                if (want != null && want.first == id) {
+                    pending = null
+                    pool.play(id, want.second, want.second, 1, 0,
+                        want.third)
                 }
             }
         }
-        // Synthesised pack (KeySoundLogic), voiced per key family.
-        for (kind in Kind.values()) {
-            val file = generatedFile(context, pack, kind)
-            soundIds[kind] = p.load(file.absolutePath, 1)
-        }
+        val (press, release) = extractPack(context, pack)
+        pressIds = press.map { p.load(it.absolutePath, 1) }
+        releaseIds = release.map { p.load(it.absolutePath, 1) }
         return p
     }
 
-    private fun generatedFile(
-        context: Context, pack: KeySoundLogic.Pack, kind: Kind
-    ): File {
-        val file = File(
-            context.cacheDir,
-            "keyclick-v255-${pack.id}-${kind.name.lowercase()}.wav")
-        if (!file.exists() || file.length() == 0L) {
-            val voice = when (kind) {
-                Kind.KEY -> KeySoundLogic.Voice.KEY
-                Kind.BACKSPACE -> KeySoundLogic.Voice.BACKSPACE
-                Kind.FUNCTION -> KeySoundLogic.Voice.FUNCTION
+    /**
+     * Extract the pack archive from assets to cache (once; the
+     * marker file is written last so a killed extraction retries).
+     * Returns press and release WAVs in variant order. Some sets
+     * skip numbers (recordings with no return were dropped
+     * upstream), so order by the number in the file name.
+     */
+    private fun extractPack(
+        context: Context, pack: KeySoundLogic.Pack
+    ): Pair<List<File>, List<File>> {
+        val dir = File(context.cacheDir, "keysounds-v269/${pack.id}")
+        val marker = File(dir, ".complete")
+        if (!marker.exists()) {
+            dir.mkdirs()
+            context.assets.open(KeySoundLogic.assetPath(pack)).use {
+                input ->
+                java.util.zip.ZipInputStream(input).use { zip ->
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        val name = entry.name.substringAfterLast('/')
+                        if (name.endsWith(".wav")) {
+                            File(dir, name).outputStream().use { out ->
+                                zip.copyTo(out)
+                            }
+                        }
+                        entry = zip.nextEntry
+                    }
+                }
             }
-            writeWav(file, KeySoundLogic.samples(pack, voice))
+            marker.writeText(pack.id)
         }
-        return file
-    }
-
-    private fun writeWav(file: File, samples: DoubleArray) {
-        val rate = KeySoundLogic.SAMPLE_RATE
-        val pcm = ByteBuffer.allocate(samples.size * 2)
-            .order(ByteOrder.LITTLE_ENDIAN)
-        for (v in samples) {
-            pcm.putShort((v * Short.MAX_VALUE).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(),
-                    Short.MAX_VALUE.toInt()).toShort())
-        }
-        val data = pcm.array()
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()); putInt(36 + data.size)
-            put("WAVEfmt ".toByteArray()); putInt(16)
-            putShort(1); putShort(1); putInt(rate); putInt(rate * 2)
-            putShort(2); putShort(16)
-            put("data".toByteArray()); putInt(data.size)
-        }
-        FileOutputStream(file).use { it.write(header.array()); it.write(data) }
+        val wavs = dir.listFiles { f -> f.name.endsWith(".wav") }
+            ?.toList() ?: emptyList()
+        fun number(f: File) =
+            f.name.removeSuffix("-up.wav").removeSuffix(".wav")
+                .toIntOrNull() ?: Int.MAX_VALUE
+        val press = wavs.filter { !it.name.endsWith("-up.wav") }
+            .sortedBy { number(it) }
+        val release = wavs.filter { it.name.endsWith("-up.wav") }
+            .sortedBy { number(it) }
+        return press to release
     }
 }
 

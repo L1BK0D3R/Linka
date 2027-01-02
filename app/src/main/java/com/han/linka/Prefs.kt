@@ -53,7 +53,7 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_SOUND_VOLUME, 100).coerceIn(0, 100)
         set(v) = sp.edit().putInt(KEY_SOUND_VOLUME, v.coerceIn(0, 100)).apply()
 
-    /** Key-sound pack id (v2.55, see KeySoundLogic.Pack). */
+    /** Key-sound pack id (v2.69, see KeySoundLogic.Pack). */
     var keySoundPack: String
         get() = KeySoundLogic.fromId(sp.getString(KEY_SOUND_PACK, null)).id
         set(v) = sp.edit().putString(

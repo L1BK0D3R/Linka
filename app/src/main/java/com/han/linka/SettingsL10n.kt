@@ -338,7 +338,7 @@ object SettingsL10n {
         "Key sound volume" to "Key အသံ volume",
         "Test key sound" to "Key အသံ စမ်းရန်",
         "Key sound" to "Key အသံ",
-        "Tap a sound to hear it" to "အသံကို နှိပ်ပြီး နားထောင်ကြည့်",
+        "Tap a sound to hear it — Monkeytype recordings (GPL-3.0)" to "အသံကို နှိပ်ပြီး နားထောင်ကြည့် — Monkeytype recordings (GPL-3.0)",
         "Auto-capitalize sentences" to "စာကြောင်းအစ စာလုံးကြီး အလိုအလျောက်",
         "Double-space for period" to "Space နှစ်ခါနှိပ်ရင် period",
         "Auto space after punctuation" to "Punctuation နောက်မှာ space အလိုအလျောက်",
