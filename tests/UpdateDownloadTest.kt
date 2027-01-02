@@ -113,9 +113,9 @@ fun main() {
         s.split("Pause download").size - 1 == 2)
     check("resume status wired",
         s.contains("Resuming") && s.contains("Paused at"))
-    check("version 2.79",
+    check("version 2.80",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.79\""))
+            .contains("versionName = \"2.80\""))
     println("$checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

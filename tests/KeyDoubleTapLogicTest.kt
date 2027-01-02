@@ -86,7 +86,7 @@ fun main() {
     check("null before no match",
         !KeyDoubleTapLogic.insertedMatches(null, "မ", autoAa = true))
 
-    // Co-occurring sign pairs (v2.79): base + secondary both belong
+    // Co-occurring sign pairs (v2.80): base + secondary both belong
     // to the syllable, so double tap ADDS the secondary instead of
     // replacing the base. Han's case: ပြ + double-ြ -> ပြဲ, not ပဲ.
     fun plan(before: String, output: String, secondary: String) =
@@ -108,23 +108,14 @@ fun main() {
             KeyDoubleTapLogic.CoOccurringPlan(0, "့", true))
     check("ကုံ double-ံ adds ့ (ကုံ့)",
         plan("ကုံ", "ံ", "့")?.commit == "့")
-    // Same pairs typed in reverse order: secondary goes in front.
-    check("ကဲ double-ဲ inserts ြ before (ကြဲ)",
-        plan("ကဲ", "ဲ", "ြ") ==
-            KeyDoubleTapLogic.CoOccurringPlan(1, "ြဲ"))
-    check("ကှ double-ှ inserts ျ before (ကျှ)",
-        plan("ကှ", "ှ", "ျ") ==
-            KeyDoubleTapLogic.CoOccurringPlan(1, "ျှ"))
-    check("ကာ double-ါ inserts ွ before, short ာ (ကွာ)",
-        plan("ကာ", "ါ", "ွ") ==
-            KeyDoubleTapLogic.CoOccurringPlan(1, "ွာ"))
-    check("ပါ tall double-ါ still ကွာ-style short (ပွာ)",
-        plan("ပါ", "ါ", "ွ")?.commit == "ွာ")
-    check("က့ double-့ inserts ံ before (ကံ့)",
-        plan("က့", "့", "ံ") ==
-            KeyDoubleTapLogic.CoOccurringPlan(1, "ံ့"))
-    check("ကု့ double-့ inserts ံ before (ကုံ့)",
-        plan("ကု့", "့", "ံ")?.commit == "ံ့")
+    // Reverse order plain-swaps (v2.80): double-tapping ါ is how
+    // ွ is typed, so ကာ + double-ါ -> ကွ, NOT auto ကွာ (Han).
+    check("ကာ double-ါ swaps to ကွ, no plan", plan("ကာ", "ါ", "ွ") == null)
+    check("ပါ tall double-ါ swaps, no plan", plan("ပါ", "ါ", "ွ") == null)
+    check("က့ double-့ swaps to ကံ, no plan", plan("က့", "့", "ံ") == null)
+    check("ကု့ double-့ swaps, no plan", plan("ကု့", "့", "ံ") == null)
+    check("ကဲ double-ဲ swaps to ကြ, no plan", plan("ကဲ", "ဲ", "ြ") == null)
+    check("ကှ double-ှ swaps to ကျ, no plan", plan("ကှ", "ှ", "ျ") == null)
     // Already complete syllable: no-op, never duplicate/delete.
     check("ပြဲ double-ြ no-op",
         plan("ပြဲ", "ြ", "ဲ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
@@ -138,15 +129,14 @@ fun main() {
         plan("ကံ့", "့", "ံ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
     check("ကျှ double-ှ no-op",
         plan("ကျှ", "ှ", "ျ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
-    check("earlier syllable does not block (ကွာကာ -> ကွာကွာ)",
-        plan("ကွာကာ", "ါ", "ွ")?.commit == "ွာ")
+    check("earlier syllable does not block swap (ကွာကာ -> ကွာကွ)",
+        plan("ကွာကာ", "ါ", "ွ") == null)
     // Reordered medial before ေ keeps both medials.
     check("ကျေ double-ျ adds ှ before ေ (ကျှေ)",
         plan("ကျေ", "ျ", "ှ") ==
             KeyDoubleTapLogic.CoOccurringPlan(2, "ျှေ"))
-    check("ကှေ double-ှ inserts ျ before ှေ (ကျှေ)",
-        plan("ကှေ", "ှ", "ျ") ==
-            KeyDoubleTapLogic.CoOccurringPlan(2, "ျှေ"))
+    check("ကှေ double-ှ plain reordered swap (ကျေ), no plan",
+        plan("ကှေ", "ှ", "ျ") == null)
     // Standalone sign / occupied vowel / mutual pairs: plain toggle.
     check("standalone ြ toggles (no plan)", plan("ြ", "ြ", "ဲ") == null)
     check("standalone after space toggles", plan("က ြ", "ြ", "ဲ") == null)
@@ -158,9 +148,9 @@ fun main() {
     check("ေ/ဗ pair, no plan", plan("ကေ", "ေ", "ဗ") == null)
     check("ု/ဒ pair, no plan", plan("ကု", "ု", "ဒ") == null)
     check("ာ/ဦ row4 pair, no plan", plan("ကာ", "ာ", "ဦ") == null)
-    check("version 2.79",
+    check("version 2.80",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.79\""))
+            .contains("versionName = \"2.80\""))
 
     // Wiring: service tracks position+secondary, excludes capture and
     // symbol/numpad layers, clears held-ေ preview instead of deleting.

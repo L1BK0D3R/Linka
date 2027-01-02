@@ -3903,8 +3903,9 @@ class LinkaKeyboardService : InputMethodService() {
                                 // Co-occurring sign pairs keep the base
                                 // sign and add the secondary (ပြ +
                                 // double-ြ -> ပြဲ, not ပဲ; ကျ -> ကျှ,
-                                // ကွ -> ကွာ, ကံ -> ကံ့, and the reverse
-                                // order inserts in front: ကဲ -> ကြဲ).
+                                // ကွ -> ကွာ, ကံ -> ကံ့). The reverse
+                                // direction plain-swaps (ကာ +
+                                // double-ါ -> ကွ, not ကွာ; v2.80).
                                 val coPlan = if (heldPreview) null else
                                     KeyDoubleTapLogic.coOccurringPlan(
                                         before, lastTapOutput,

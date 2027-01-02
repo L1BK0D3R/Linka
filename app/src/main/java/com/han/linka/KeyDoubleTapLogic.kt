@@ -120,9 +120,14 @@ object KeyDoubleTapLogic {
         "ြ" to "ဲ", "ျ" to "ှ", "ွ" to "ါ", "ံ" to "့",
     )
 
-    // The same four pairs typed in the other order: the secondary
-    // belongs BEFORE the base, so it is inserted in front of it:
-    //   ကဲ + double-ဲ -> ကြဲ, ကှ -> ကျှ, ကာ -> ကွာ, က့ -> ကံ့.
+    // The same four pairs typed in the other order. These do NOT
+    // complete the syllable (v2.80): double-tapping ါ is how ွ is
+    // typed, so ကာ + double-ါ must swap to ကွ, not auto-complete
+    // to ကွာ (Han's report). Same for က့ + double-့ -> ကံ. They
+    // are listed only so an already-complete syllable stays a
+    // no-op instead of a corrupting swap (ကွာ + double-ါ must
+    // not become ကွွ). ကွာ/ကံ့/ကြဲ/ကျှ are still reachable via
+    // the append direction (ကွ + double-ွ, ပြ + double-ြ …).
     private val INSERT_BEFORE_PAIRS = mapOf(
         "ဲ" to "ြ", "ှ" to "ျ", "ါ" to "ွ", "့" to "ံ",
     )
@@ -150,7 +155,7 @@ object KeyDoubleTapLogic {
         if (!append && !insertBefore) return null
 
         // Medial already reordered before a vowel suffix (Smart
-        // Input): ကျေ + double-ျ -> ကျှေ, ကှေ + double-ှ -> ကျှေ.
+        // Input): ကျေ + double-ျ -> ကျှေ, ကှေ + double-ှ -> ကျေ.
         // When the suffix IS the secondary the syllable is already
         // complete (ပြဲ, ကွာ): no-op instead of the old toggle,
         // which deleted the medial and duplicated the vowel.
@@ -163,15 +168,16 @@ object KeyDoubleTapLogic {
             if (suffix == secondary || secondaryVariant) {
                 return CoOccurringPlan(0, "")
             }
-            if (output != "ျ" && output != "ှ") return null
+            // Insert-before in reordered form (ကှေ + double-ှ):
+            // plain swap via reorderedMedialReplacement -> ကျေ.
+            if (insertBefore) return null
+            if (output != "ျ") return null
             val cluster = before.dropLast(reordered)
             if (secondary[0] in cluster.takeLastWhile {
                     it in MyanmarEInputLogic.MEDIALS }) {
                 return CoOccurringPlan(0, "")
             }
-            val tail = if (append) output + secondary + suffix
-                else secondary + output + suffix
-            return CoOccurringPlan(reordered, tail)
+            return CoOccurringPlan(reordered, output + secondary + suffix)
         }
 
         // The base sign must be the trailing character (ါ may have
@@ -196,8 +202,8 @@ object KeyDoubleTapLogic {
         // via the shift ဲ key, ကွာ, ကံ့, ကျှ): keep it as-is.
         // Current syllable only: suffix signs + medials + one base
         // consonant (plus a stacked consonant before it). Earlier
-        // syllables in the same word must not count (ကွာကာ still
-        // completes to ကွာကွာ).
+        // syllables in the same word must not count (ကွာကာ +
+        // double-ါ still swaps the last syllable to ကွာကွ).
         var syllableStart = context.length
         while (syllableStart > 0 &&
             (context[syllableStart - 1] in medials ||
@@ -234,20 +240,11 @@ object KeyDoubleTapLogic {
                         viaCommitChar = true)
                 } else null
             }
-            // Insert-before: delete the base (and any duplicates),
-            // commit secondary+base in canonical order. ါ becomes
-            // short ာ once ွ precedes it (auto ာ/ါ on).
-            else -> {
-                val attached = prev in consonants || prev in medials ||
-                    (output == "့" &&
-                        prev in MyanmarEInputLogic.SUFFIX_SIGNS)
-                if (!attached) null
-                else {
-                    val base = if (output == "ါ" && autoAa) "ာ"
-                        else before.last().toString()
-                    CoOccurringPlan(duplicates, secondary + base)
-                }
-            }
+            // Insert-before (ကာ + double-ါ, က့ + double-့, ကဲ,
+            // ကှ): plain swap to the secondary (ကွ, ကံ, ကြ, ကျ).
+            // The already-complete no-op above is the only
+            // exception. autoAa is unused here now.
+            else -> null
         }
     }
 }
