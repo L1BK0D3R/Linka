@@ -93,8 +93,8 @@ fun main() {
         svc.contains("if (incognito() || panel != Panel.KEYBOARD) return"))
     check("field change clears", svc.contains("undoStack.clear()"))
     check("ctrl fallback", svc.contains("sendCtrlKey(KeyEvent.KEYCODE_Z)"))
-    check("version 2.67", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.67\""))
+    check("version 2.68", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.68\""))
 
     if (failures > 0) {
         println("$failures FAILURES")

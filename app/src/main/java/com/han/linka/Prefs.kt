@@ -10,6 +10,17 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.getSharedPreferences("linka", Context.MODE_PRIVATE)
 
+    init {
+        // v2.68: purge Duck aliases learned before v2.65 from the
+        // store itself on first run after update, not just hide
+        // them in the getter.
+        val raw = stringList("learned_email_addresses")
+        val cleaned = EmailLearnLogic.suggestible(raw)
+        if (cleaned != raw) {
+            putStringList("learned_email_addresses", cleaned)
+        }
+    }
+
     /** "light", "dark", "amoled", or "system". */
     var themeMode: String
         get() = sp.getString(KEY_THEME, "system") ?: "system"
@@ -448,7 +459,8 @@ class Prefs(context: Context) {
         // are never suggested again.
         get() = EmailLearnLogic.suggestible(
             stringList("learned_email_addresses"))
-        private set(v) = putStringList("learned_email_addresses", v.take(5))
+        private set(v) = putStringList("learned_email_addresses",
+            EmailLearnLogic.suggestible(v).take(5))
 
     fun rememberEmailAddress(address: String) {
         val normalized = address.trim().lowercase(java.util.Locale.ROOT)

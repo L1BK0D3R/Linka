@@ -24,8 +24,8 @@ fun main() {
     check("no drag bar", !svc.contains("buildDockedResizeHandle") && !svc.contains("Drag to resize keyboard"))
     check("hold settings", svc.contains("ToolRegistry.byId(it)?.settingsPage"))
     check("recent recorded", svc.contains("recordRecentTool(tool.id)"))
-    check("version 2.67", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.67\""))
+    check("version 2.68", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.68\""))
     println("RecentToolsTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
