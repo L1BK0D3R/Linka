@@ -159,12 +159,12 @@ fun main() {
     check("service uses replacementFor with position",
         "KeyDoubleTapLogic.replacementFor(" in service &&
         "position == lastTapPosition" in service)
-    check("service excludes capture/symbols/numpad",
-        "!captureActive()" in service && "!numpadLayer" in service)
+    check("service excludes symbols/numpad, capture routed",
+        "captureActive()" in service && "!numpadLayer" in service)
     check("held-e preview cleared not deleted",
         "heldPreview" in service && "resolveMyanmarEPending()" in service)
     check("double-tap reads context for reordered medials",
-        "getTextBeforeCursor(\n                                16, 0)" in service)
+        "ic?.getTextBeforeCursor(16, 0)" in service)
     check("double-tap restores reordered vowel/tone suffix",
         "reorderedMedialReplacement(" in service &&
         "ic?.commitText(reorderedReplacement, 1)" in service)

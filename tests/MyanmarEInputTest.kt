@@ -270,7 +270,7 @@ fun main() {
         "service deletes exact suffix length")
     check("ic.commitText(decision.commit ?: output, 1)" in svc,
         "service commits reordered suffix once")
-    check("myanmarEState.heldE" in svc,
+    check("decision.state.heldE" in svc,
         "service clears held e on backspace")
     check("decision.commit?.let" in svc && "ic.commitText(it, 1)" in svc,
         "service commits held-e decision text verbatim once")
