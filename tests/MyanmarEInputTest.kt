@@ -225,9 +225,10 @@ fun main() {
     check(late.action == MyanmarEInputLogic.Action.REORDER_SUFFIX &&
         late.deleteCount == 2 && late.commit == "ြော",
         "late medial deletes exact 2-char suffix: $late")
-    // Held-ေ backspace deletes visible consonant, held cleared.
-    check(Editor().apply { typeAll("က", "ေ"); backspace() }.text == "",
-        "backspace after rejected e deletes consonant")
+    // Held-ေ backspace cancels held ေ only, consonant stays
+    // (v2.32; stale pre-v2.32 expectation fixed v2.81).
+    check(Editor().apply { typeAll("က", "ေ"); backspace() }.text == "က",
+        "backspace after rejected e cancels e only")
     // Multi-syllable ON visual order with diphthongs.
     check(Editor().apply { typeAll("ေ", "က", "ာ", "ေ", "က", "ာ") }.text == "ကောကော",
         "multi-syllable diphthong visual order")
