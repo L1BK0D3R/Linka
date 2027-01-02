@@ -1888,6 +1888,7 @@ class SettingsActivity : Activity() {
                         "dictionary" -> Icon.BOOK
                         "snippets" -> Icon.SNIPPET
                         "calculator" -> Icon.CALCULATOR
+                        "units" -> Icon.RULER
                         "translate" -> Icon.GLOBE
                         "password" -> Icon.LOCK
                         "sticker" -> Icon.STICKER

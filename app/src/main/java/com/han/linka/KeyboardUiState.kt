@@ -3,7 +3,7 @@ package com.han.linka
 /** Panels the keyboard frame can show. */
 enum class Panel {
     KEYBOARD, TOOLS, CLIPBOARD, EMOJI, AI, SAVED, EDIT, TRANSLATE,
-    STICKER, PASSWORD, DUCK, NOTEPAD, DICTIONARY, SNIPPETS, CALCULATOR
+    STICKER, PASSWORD, DUCK, NOTEPAD, DICTIONARY, SNIPPETS, CALCULATOR, UNITS
 }
 
 enum class Shift { OFF, ONCE, CAPS }

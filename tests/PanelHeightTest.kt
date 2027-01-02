@@ -14,8 +14,8 @@ fun main() {
         !PanelHeightLogic.isAdjustable(Panel.KEYBOARD))
     check("emoji not adjustable (own pref)",
         !PanelHeightLogic.isAdjustable(Panel.EMOJI))
-    check("13 adjustable panels",
-        PanelHeightLogic.ADJUSTABLE.size == 13)
+    check("14 adjustable panels",
+        PanelHeightLogic.ADJUSTABLE.size == 14)
     for (p in Panel.values()) {
         check("adjustable iff tool panel: $p",
             PanelHeightLogic.isAdjustable(p) ==
@@ -135,8 +135,8 @@ fun main() {
     check("prefs per-panel delta",
         prefs.contains("fun panelHeightDeltaDp(panel: Panel)") &&
             prefs.contains("fun setPanelHeightDeltaDp(panel: Panel"))
-    check("version 2.70", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.70\""))
+    check("version 2.71", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.71\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("PanelHeightTest PASS")

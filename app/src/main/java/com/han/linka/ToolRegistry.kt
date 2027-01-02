@@ -40,6 +40,7 @@ object ToolRegistry {
         Meta("snippets", "Snippets", Group.TOOLS, "SNIPPETS",
             settingsPage = "Saved & Shortcuts"),
         Meta("calculator", "Calculator", Group.TOOLS, "CALCULATOR"),
+        Meta("units", "Unit converter", Group.TOOLS, "UNITS"),
         Meta("translate", "Translate", Group.TOOLS, "TRANSLATE",
             settingsPage = "Offline Translation"),
         Meta("password", "Password", Group.CREATE, "PASSWORD"),

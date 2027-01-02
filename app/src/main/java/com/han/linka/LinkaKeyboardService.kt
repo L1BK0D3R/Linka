@@ -2120,6 +2120,12 @@ class LinkaKeyboardService : InputMethodService() {
             if (resources.configuration.orientation ==
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE)
                 28 else 84
+        // Unit converter: header + 3 chip rows + value/result sit
+        // above 4 keypad rows; same extra-height treatment.
+        panel == Panel.UNITS -> panelHeightDp() +
+            if (resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                28 else 84
         else -> panelHeightDp()
     }
 
@@ -2589,6 +2595,7 @@ class LinkaKeyboardService : InputMethodService() {
         },
         ToolbarTool("snippets", "Snippets", Icon.SNIPPET, Panel.SNIPPETS),
         ToolbarTool("calculator", "Calculator", Icon.CALCULATOR, Panel.CALCULATOR),
+        ToolbarTool("units", "Unit converter", Icon.RULER, Panel.UNITS),
         ToolbarTool("translate", "Translate", Icon.GLOBE, Panel.TRANSLATE),
         ToolbarTool("password", "Password", Icon.LOCK, Panel.PASSWORD) { openPasswordPanel() },
                 ToolbarTool("sticker", "Sticker", Icon.STICKER, Panel.STICKER),
@@ -3209,6 +3216,7 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.DICTIONARY -> buildDictionaryPanel()
                 Panel.SNIPPETS -> buildSnippetsPanel()
                 Panel.CALCULATOR -> buildCalculatorPanel()
+                Panel.UNITS -> buildUnitConverterPanel()
             }
         // Adjustable tool panels (v2.61) get a drag handle on top;
         // the panel itself fills the rest, so dragging grows/shrinks
@@ -10029,6 +10037,35 @@ class LinkaKeyboardService : InputMethodService() {
                 override fun close() = showPanel(Panel.KEYBOARD)
                 override fun rebuild() = showPanel(Panel.CALCULATOR)
             }, calcState)
+
+    // ---------------------------------------------------------- unit converter
+    private val unitState =
+        com.han.linka.panels.UnitConverterPanel.State()
+
+    private fun buildUnitConverterPanel(): View =
+        com.han.linka.panels.UnitConverterPanel.build(
+            object : com.han.linka.panels.UnitConverterPanel.Host {
+                override val context: android.content.Context
+                    get() = this@LinkaKeyboardService
+                override val palette: Palette
+                    get() = this@LinkaKeyboardService.palette
+                override fun dp(value: Int) =
+                    this@LinkaKeyboardService.dp(value)
+                override fun rounded(color: Int, radiusDp: Int, stroke: Int?) =
+                    this@LinkaKeyboardService.rounded(color, radiusDp, stroke)
+                override fun panelHeader(title: String, icon: Icon?,
+                    actionIcon: Icon?, actionDesc: String,
+                    onAction: () -> Unit) =
+                    this@LinkaKeyboardService.panelHeader(
+                        title, icon, actionIcon, actionDesc, null, onAction)
+                override fun attachPressEffect(view: View) =
+                    this@LinkaKeyboardService.attachPressEffect(view)
+                override fun feedback() =
+                    this@LinkaKeyboardService.feedback()
+                override fun insert(text: String) = insertWithUndo(text)
+                override fun close() = showPanel(Panel.KEYBOARD)
+                override fun rebuild() = showPanel(Panel.UNITS)
+            }, unitState)
 
     // -------------------------------------------------------------- translate
     /**

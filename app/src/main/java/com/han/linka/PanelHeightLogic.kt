@@ -33,7 +33,7 @@ object PanelHeightLogic {
         Panel.TOOLS, Panel.CLIPBOARD, Panel.AI, Panel.SAVED,
         Panel.EDIT, Panel.TRANSLATE, Panel.STICKER, Panel.PASSWORD,
         Panel.DUCK, Panel.NOTEPAD, Panel.DICTIONARY,
-        Panel.SNIPPETS, Panel.CALCULATOR
+        Panel.SNIPPETS, Panel.CALCULATOR, Panel.UNITS
     )
 
     fun isAdjustable(panel: Panel): Boolean = panel in ADJUSTABLE

@@ -118,6 +118,7 @@ Use Linka as a movable floating keyboard instead of the standard docked layout.
 - Saved text snippets with quick insert and undo.
 - Mini notepad for notes that stay on the device.
 - Password generator with configurable length and character groups. Generated passwords are treated as sensitive clipboard content.
+- Unit converter panel (⋯ More tools, pinnable): length, weight (incl. viss/tical), temperature, volume, area, speed, time and data, with swap and one-tap insert of the result line.
 
 ### 6. Emoji, GIFs and stickers
 

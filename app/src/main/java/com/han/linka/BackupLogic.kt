@@ -41,6 +41,7 @@ object BackupLogic {
         "panel_height_delta_dictionary_dp" to 'i',
         "panel_height_delta_snippets_dp" to 'i',
         "panel_height_delta_calculator_dp" to 'i',
+        "panel_height_delta_units_dp" to 'i',
         "toolbar_round_chips" to 'b', "toolbar_icon_size_dp" to 'i',
         "number_row" to 'b',
         // Customizer

@@ -20,7 +20,7 @@ enum class Icon {
     COPY, CUT, PASTE, SELECT, SELECT_ALL, WORD, HOME, END,
     PAGE_UP, PAGE_DOWN, TRASH, SWAP, INSERT, REPLACE, TRANSLATE,
     TEXT_FIELD, GRAMMAR, FORMAL, SHORTEN, PUSH_PIN, PALETTE, MAIL, FLOATING,
-    DRAG_HANDLE, NOTE, BOOK, SNIPPET, CALCULATOR
+    DRAG_HANDLE, NOTE, BOOK, SNIPPET, CALCULATOR, RULER
 }
 
 class IconView(
@@ -326,6 +326,14 @@ class IconView(
                 line(c, 9f, 15.5f, 9.01f, 15.5f)
                 line(c, 12f, 15.5f, 12.01f, 15.5f)
                 line(c, 15f, 15.5f, 15.01f, 15.5f)
+            }
+            Icon.RULER -> {
+                // Ruler with tick marks: unit converter.
+                roundRect(c, 3.5f, 8.5f, 20.5f, 15.5f, 1.8f)
+                line(c, 7f, 8.5f, 7f, 12f)
+                line(c, 10.5f, 8.5f, 10.5f, 11f)
+                line(c, 14f, 8.5f, 14f, 12f)
+                line(c, 17.5f, 8.5f, 17.5f, 11f)
             }
             Icon.SEARCH -> {
                 circle(c, 10.5f, 10.5f, 6.2f)

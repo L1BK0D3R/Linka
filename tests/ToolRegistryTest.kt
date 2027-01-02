@@ -10,8 +10,8 @@ fun check(name: String, ok: Boolean) {
 }
 
 fun main() {
-    check("16 tools", ToolRegistry.all.size == 16)
-    check("unique ids", ToolRegistry.ids.distinct().size == 16)
+    check("17 tools", ToolRegistry.all.size == 17)
+    check("unique ids", ToolRegistry.ids.distinct().size == 17)
     check("labels", ToolRegistry.all.all { it.label.isNotBlank() })
     check("pc present", ToolRegistry.byId("pc") != null)
     check("emoji collapse back",
@@ -19,7 +19,7 @@ fun main() {
             ToolRegistry.BackBehavior.COLLAPSE_KEYS_FIRST)
     check("overflow", ToolRegistry.overflowIds(
         listOf("clipboard", "ai")).let {
-        "clipboard" !in it && "ai" !in it && it.size == 14 })
+        "clipboard" !in it && "ai" !in it && it.size == 15 })
     // Every registry id is wired in the service catalog, and every
     // panel name exists in the Panel enum.
     val svc = File(
@@ -36,8 +36,8 @@ fun main() {
     check("settings uses registry", File(
         "app/src/main/java/com/han/linka/SettingsActivity.kt").readText()
         .contains("ToolRegistry.all"))
-    check("version 2.70", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.70\""))
+    check("version 2.71", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.71\""))
     println("ToolRegistryTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

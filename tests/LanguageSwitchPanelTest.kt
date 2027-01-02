@@ -92,7 +92,7 @@ fun main() {
         svc.contains("showPanel(panel)"))
     val panels = listOf("KEYBOARD", "TOOLS", "CLIPBOARD", "EMOJI",
         "AI", "SAVED", "EDIT", "TRANSLATE", "STICKER", "PASSWORD",
-        "DUCK", "NOTEPAD", "DICTIONARY", "SNIPPETS", "CALCULATOR")
+        "DUCK", "NOTEPAD", "DICTIONARY", "SNIPPETS", "CALCULATOR", "UNITS")
     for (p in panels) {
         check("showPanel covers $p",
             svc.contains("Panel.$p -> build"))
@@ -102,9 +102,9 @@ fun main() {
     check("embedded keyboards present",
         svc.split("buildKeyboard()").size - 1 >= 4)
 
-    check("version 2.70",
+    check("version 2.71",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.70\""))
+            .contains("versionName = \"2.71\""))
 
     println("LanguageSwitchPanelTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
