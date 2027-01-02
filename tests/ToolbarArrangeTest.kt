@@ -49,8 +49,8 @@ fun main() {
     check("wired drop", svc.contains("ToolbarArrangeLogic.drop("))
     check("wired section", svc.contains("ToolbarArrangeLogic.dropOnSection("))
     check("drag start", svc.contains("startDragAndDrop"))
-    check("version 2.60", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.60\""))
+    check("version 2.61", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.61\""))
     println("ToolbarArrangeTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

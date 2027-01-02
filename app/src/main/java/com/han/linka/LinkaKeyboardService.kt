@@ -2039,8 +2039,22 @@ class LinkaKeyboardService : InputMethodService() {
         BackPreserveLogic.clampedSearchResultsHeightDp(
             prefs.searchResultsHeightDp, searchResultsMaxDp())
 
-    /** Height of the content frame for the currently shown panel. */
-    private fun contentHeightDp(): Int = when {
+    /**
+     * Height of the content frame for the currently shown panel.
+     * Adjustable tool panels (v2.61) add their drag-handle strip
+     * plus the per-panel saved height delta on top of the default;
+     * the main keyboard and emoji panel are unchanged.
+     */
+    private fun contentHeightDp(): Int {
+        val default = defaultContentHeightDp()
+        if (!PanelHeightLogic.isAdjustable(panel)) return default
+        return PanelHeightLogic.totalHeightDp(
+            default, prefs.panelHeightDeltaDp(panel),
+            emojiPanelMaxDp())
+    }
+
+    /** Default (pre-drag) content height for the current panel. */
+    private fun defaultContentHeightDp(): Int = when {
         // Emoji/GIF search split: drag handle + field + chips +
         // adjustable results above a full keyboard (or, collapsed,
         // a slim show-keyboard bar).
@@ -2082,13 +2096,18 @@ class LinkaKeyboardService : InputMethodService() {
     }
 
     /**
-     * Drag handle at the top of the emoji/GIF panel and of emoji/GIF
-     * search: drag up/down to resize (height persists), double-tap
-     * to reset. In search ([searchResults]) only the results area
-     * grows/shrinks — header, chips and keys/bar keep their height,
-     * in both expanded and collapsed-keys states.
+     * Drag handle at the top of a panel: drag up/down to resize
+     * (height persists), double-tap to reset. Three modes: emoji
+     * panel (absolute height pref), emoji/GIF search
+     * ([searchResults] — only the results area grows/shrinks,
+     * header/chips/keys keep their height), and any adjustable
+     * tool panel ([panel] — per-panel height delta, v2.61). The
+     * main keyboard never gets one (docked drag bar removed v2.44).
      */
-    private fun buildPanelDragHandle(searchResults: Boolean = false): View {
+    private fun buildPanelDragHandle(
+        searchResults: Boolean = false,
+        panel: Panel? = null
+    ): View {
         val handle = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2111,6 +2130,9 @@ class LinkaKeyboardService : InputMethodService() {
         var maxHeightPx = 0
         var lastTapMs = 0L
         var moved = false
+        // Tool-panel mode: default captured on DOWN so the delta
+        // persisted on UP is against the state the drag started in.
+        var startDefaultDp = 0
         handle.setOnTouchListener { view, event ->
             val frame = contentFrame ?: return@setOnTouchListener false
             when (event.actionMasked) {
@@ -2130,6 +2152,12 @@ class LinkaKeyboardService : InputMethodService() {
                         minHeightPx = dp(overhead +
                             BackPreserveLogic.SEARCH_RESULTS_MIN_DP)
                         maxHeightPx = dp(overhead + searchResultsMaxDp())
+                    } else if (panel != null) {
+                        startDefaultDp = defaultContentHeightDp()
+                        minHeightPx = dp(
+                            PanelHeightLogic.minTotalDp(startDefaultDp))
+                        maxHeightPx = dp(PanelHeightLogic.maxTotalDp(
+                            startDefaultDp, emojiPanelMaxDp()))
                     } else {
                         minHeightPx = dp(emojiPanelMinDp())
                         maxHeightPx = dp(emojiPanelMaxDp())
@@ -2163,6 +2191,10 @@ class LinkaKeyboardService : InputMethodService() {
                                     BackPreserveLogic.SEARCH_SHOW_BAR_DP
                                 else panelHeightDp()
                             prefs.searchResultsHeightDp = heightDp - overhead
+                        } else if (panel != null) {
+                            prefs.setPanelHeightDeltaDp(panel,
+                                PanelHeightLogic.deltaForTotal(
+                                    startDefaultDp, heightDp))
                         } else {
                             prefs.emojiPanelHeightDp = heightDp
                         }
@@ -2173,6 +2205,8 @@ class LinkaKeyboardService : InputMethodService() {
                             // Double-tap: back to the default height.
                             if (searchResults)
                                 prefs.searchResultsHeightDp = 0
+                            else if (panel != null)
+                                prefs.setPanelHeightDeltaDp(panel, 0)
                             else prefs.emojiPanelHeightDp = 0
                             frame.layoutParams = frame.layoutParams.apply {
                                 height = dp(contentHeightDp())
@@ -3064,13 +3098,13 @@ class LinkaKeyboardService : InputMethodService() {
         panel = target
         if (changed && root != null && contentFrame != null) refreshToolbar()
         val frame = contentFrame ?: return
-        // Emoji/GIF panel may be taller/shorter than the keyboard
-        // (drag-resized); other panels keep the keyboard height.
+        // Panels may be taller/shorter than the keyboard
+        // (drag-resized per panel, v2.61).
         frame.layoutParams = frame.layoutParams.apply {
             height = dp(contentHeightDp())
         }
         frame.removeAllViews()
-        frame.addView(
+        val panelView =
             when (target) {
                 Panel.KEYBOARD -> buildKeyboard()
                 Panel.TOOLS -> buildToolsPanel()
@@ -3088,7 +3122,25 @@ class LinkaKeyboardService : InputMethodService() {
                 Panel.SNIPPETS -> buildSnippetsPanel()
                 Panel.CALCULATOR -> buildCalculatorPanel()
             }
-        )
+        // Adjustable tool panels (v2.61) get a drag handle on top;
+        // the panel itself fills the rest, so dragging grows/shrinks
+        // its list/grid area. Main keyboard: no handle (v2.44);
+        // emoji panel builds its own.
+        if (PanelHeightLogic.isAdjustable(target)) {
+            val wrapper = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            wrapper.addView(buildPanelDragHandle(panel = target))
+            panelView.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            wrapper.addView(panelView)
+            frame.addView(wrapper)
+        } else {
+            frame.addView(panelView)
+        }
     }
 
     /**

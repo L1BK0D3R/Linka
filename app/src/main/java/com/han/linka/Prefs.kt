@@ -374,6 +374,22 @@ class Prefs(context: Context) {
                 BackPreserveLogic.SEARCH_RESULTS_MAX_DP)
         ).apply()
 
+    /**
+     * Per-panel height delta in dp (v2.61), set by dragging the
+     * handle at the top of a tool panel. 0 = that panel's default
+     * height; double-tapping the handle resets to 0.
+     */
+    fun panelHeightDeltaDp(panel: Panel): Int =
+        PanelHeightLogic.clampedDelta(
+            sp.getInt(PanelHeightLogic.prefKey(panel), 0))
+
+    fun setPanelHeightDeltaDp(panel: Panel, deltaDp: Int) {
+        sp.edit().putInt(
+            PanelHeightLogic.prefKey(panel),
+            PanelHeightLogic.clampedDelta(deltaDp)
+        ).apply()
+    }
+
     /** Epoch ms of the last update check; auto-checks run at
      *  most once an hour (v2.53), manual checks bypass. */
     var lastUpdateCheck: Long

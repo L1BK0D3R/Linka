@@ -27,6 +27,20 @@ object BackupLogic {
         "suggestion_text_size_sp" to 'i', "suggestion_animation" to 'b',
         "emoji_size_percent" to 'i', "emoji_panel_height_dp" to 'i',
         "search_results_height_dp" to 'i',
+        // Per-panel height deltas (v2.61 drag handles)
+        "panel_height_delta_tools_dp" to 'i',
+        "panel_height_delta_clipboard_dp" to 'i',
+        "panel_height_delta_ai_dp" to 'i',
+        "panel_height_delta_saved_dp" to 'i',
+        "panel_height_delta_edit_dp" to 'i',
+        "panel_height_delta_translate_dp" to 'i',
+        "panel_height_delta_sticker_dp" to 'i',
+        "panel_height_delta_password_dp" to 'i',
+        "panel_height_delta_duck_dp" to 'i',
+        "panel_height_delta_notepad_dp" to 'i',
+        "panel_height_delta_dictionary_dp" to 'i',
+        "panel_height_delta_snippets_dp" to 'i',
+        "panel_height_delta_calculator_dp" to 'i',
         "toolbar_round_chips" to 'b', "toolbar_icon_size_dp" to 'i',
         "number_row" to 'b',
         // Customizer
@@ -99,6 +113,10 @@ object BackupLogic {
                 out[key] = when {
                     key == "double_tap_window_ms" && value is Int ->
                         value.coerceIn(200, 600)
+                    // Panel height deltas from a foreign backup are
+                    // clamped to the drag range (v2.61).
+                    PanelHeightLogic.isPrefKey(key) && value is Int ->
+                        PanelHeightLogic.clampedDelta(value)
                     // Unknown pack id from a newer/foreign backup
                     // falls back to Default instead of breaking.
                     key == "key_sound_pack" && value is String ->
