@@ -15,6 +15,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.RemoteViews
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -152,6 +153,28 @@ object UpdateNotifier {
                 PendingIntent.FLAG_IMMUTABLE)
     }
 
+
+    /**
+     * Big custom button (v2.70, Han): the standard notification
+     * action row is small and easy to miss, so Download/Install
+     * also get a full-width 56dp RemoteViews button. The standard
+     * action stays as fallback for surfaces that drop custom
+     * views. DecoratedCustomViewStyle keeps the app header.
+     */
+    private fun bigButtonViews(
+        context: Context, title: String, text: String,
+        buttonLabel: String, action: PendingIntent
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName,
+            R.layout.notification_update)
+        views.setTextViewText(R.id.update_title, title)
+        views.setTextViewText(R.id.update_text, text)
+        views.setTextViewText(R.id.update_action_button, buttonLabel)
+        views.setOnClickPendingIntent(
+            R.id.update_action_button, action)
+        return views
+    }
+
     /**
      * Post the update-available notification, once per build.
      * Returns true when actually posted (dedupe is only recorded
@@ -190,6 +213,16 @@ object UpdateNotifier {
                 "${release.displayVersion} is ready$size.\n" +
                     release.notes))
             .setContentIntent(openSettingsIntent(context))
+            .setCustomContentView(bigButtonViews(context,
+                "Linka update available",
+                "${release.displayVersion} is ready$size.",
+                "Download", downloadIntent(context, release)))
+            .setCustomBigContentView(bigButtonViews(context,
+                "Linka update available",
+                "${release.displayVersion} is ready$size.\n" +
+                    release.notes,
+                "Download", downloadIntent(context, release)))
+            .setStyle(Notification.DecoratedCustomViewStyle())
             .addAction(Notification.Action.Builder(
                 null, "Download",
                 downloadIntent(context, release)).build())
@@ -232,6 +265,15 @@ object UpdateNotifier {
             .setContentTitle("Linka ${release.displayVersion} downloaded")
             .setContentText("Verified and ready — tap Install.")
             .setContentIntent(install)
+            .setCustomContentView(bigButtonViews(context,
+                "Linka ${release.displayVersion} downloaded",
+                "Verified and ready — tap Install.",
+                "Install", install))
+            .setCustomBigContentView(bigButtonViews(context,
+                "Linka ${release.displayVersion} downloaded",
+                "Verified and ready — tap Install.",
+                "Install", install))
+            .setStyle(Notification.DecoratedCustomViewStyle())
             .addAction(Notification.Action.Builder(
                 null, "Install", install).build())
             .setAutoCancel(true)
@@ -249,6 +291,17 @@ object UpdateNotifier {
                 "Check your connection — progress is kept and " +
                     "Download will resume.")
             .setContentIntent(openSettingsIntent(context))
+            .setCustomContentView(bigButtonViews(context,
+                "Linka update download failed",
+                "Check your connection — progress is kept and " +
+                    "Download will resume.",
+                "Download", downloadIntent(context, release)))
+            .setCustomBigContentView(bigButtonViews(context,
+                "Linka update download failed",
+                "Check your connection — progress is kept and " +
+                    "Download will resume.",
+                "Download", downloadIntent(context, release)))
+            .setStyle(Notification.DecoratedCustomViewStyle())
             .addAction(Notification.Action.Builder(
                 null, "Download",
                 downloadIntent(context, release)).build())

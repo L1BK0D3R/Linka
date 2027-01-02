@@ -370,6 +370,7 @@ docs/
 ## Credits and licenses
 
 - **Myanmar offline speech recognition:** Freococo Myanmar ASR model and the related MBoard approach, from [eimg/mboard](https://github.com/eimg/mboard), MIT License. Linka downloads the model separately; see the upstream project for its license and attribution.
+- **English dictionary:** AOSP LatinIME `en_US` + `en_GB` word lists (The Android Open Source Project, Apache License 2.0) merged with SCOWL; see `app/src/main/assets/dict/NOTICES.txt`.
 - **English word frequency:** FrequencyWords by Hermit Dave (OpenSubtitles 2018), content CC BY-SA 4.0; see `app/src/main/assets/dict/NOTICES.txt`.
 - **Emoji keywords:** Unicode CLDR annotations (EN + MY), Unicode License v3, plus gemoji aliases/tags (GitHub, MIT); see `app/src/main/assets/dict/NOTICES.txt`.
 - **Key sounds:** recordings from [Monkeytype](https://github.com/monkeytypegame/monkeytype) (`frontend/static/sounds`, commit `d7eb4b76f3b3`), packaged by [wmkeyboard-monkeytype-sounds](https://github.com/wasi-master/wmkeyboard-monkeytype-sounds) — trimmed, downmixed to mono, levelled per set, switch sets cut into press/release samples. Monkeytype is **GPL-3.0**; the recordings are redistributed under GPL-3.0-or-later. See `app/src/main/assets/keysounds/NOTICE.txt` and `licenses/GPL-3.0.txt`.

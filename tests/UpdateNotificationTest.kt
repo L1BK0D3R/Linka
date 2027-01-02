@@ -27,6 +27,17 @@ fun main() {
         notifier.contains("\"Install\"") &&
             notifier.contains("showDownloaded"))
     check("progress notification", notifier.contains("setProgress"))
+    // v2.70 big custom RemoteViews Download/Install buttons.
+    check("big button remoteviews",
+        notifier.contains("RemoteViews") &&
+        notifier.contains("R.layout.notification_update") &&
+        notifier.contains("DecoratedCustomViewStyle") &&
+        notifier.contains("setCustomBigContentView") &&
+        notifier.contains("update_action_button"))
+    val layout = File(
+        "app/src/main/res/layout/notification_update.xml").readText()
+    check("big button 56dp", layout.contains("56dp") &&
+        layout.contains("update_action_button"))
     check("once per build dedupe",
         notifier.contains("last_notified_update_code"))
     check("permission gate", notifier.contains("POST_NOTIFICATIONS"))
@@ -113,8 +124,8 @@ fun main() {
         File(".github/scripts/send_fcm_update.py").readText()
             .contains("linka_updates"))
 
-    check("version 2.69", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.69\""))
+    check("version 2.70", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.70\""))
 
     println("UpdateNotificationTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

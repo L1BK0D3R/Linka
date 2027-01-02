@@ -21,7 +21,7 @@ fun main() {
     val my = File("app/src/main/assets/dict/my.txt").readLines()
     check("en asset sorted+deduped", en == en.distinct().sorted())
     check("my asset sorted+deduped", my == my.distinct().sorted())
-    check("en size >30k", en.size > 30_000)
+    check("en size >150k (AOSP merged v2.70)", en.size > 150_000)
     check("my size >20k", my.size > 20_000)
     val enFreq = File("app/src/main/assets/dict/en_freq.txt").readLines()
     check("en_freq size >40k", enFreq.size > 40_000)
@@ -111,6 +111,21 @@ fun main() {
         Dictionary.suggest("th", emptyList()).size > 6)
     check("myanmar colloquial completion",
         MyDictionary.suggest("တိုင်ပ", emptyList()).any { it == "တိုင်ပတ်" })
+
+    // v2.70 AOSP LatinIME merge: inflections/forms SCOWL lacked
+    // are known; deep-alphabet corrections still found (bucket
+    // index, no 4k scan cap).
+    for (w in listOf("dialogues", "haha", "worked", "organise",
+            "message", "birthday")) {
+        check("aosp known $w", Dictionary.isKnownEnglish(w))
+    }
+    check("deep correction mesage", Dictionary.autoCorrect(
+        "mesage", emptyList()) == "message")
+    check("deep correction birhtday", Dictionary.autoCorrect(
+        "birhtday", emptyList()) == "birthday")
+    val notices = File("app/src/main/assets/dict/NOTICES.txt").readText()
+    check("aosp attribution", notices.contains("AOSP LatinIME") &&
+        notices.contains("Apache License"))
 
     // Context next-word.
     check("i am context", Dictionary.nextWord("am", emptyList())

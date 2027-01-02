@@ -7,7 +7,8 @@ package com.han.linka
  */
 object Dictionary {
 
-    /** Imported SCOWL word index, installed async at startup. */
+    /** Imported word index (AOSP LatinIME EN_US+EN_GB merged
+     *  with SCOWL, 162,529 words, v2.70), installed async. */
     @Volatile private var index: SortedWordIndex? = null
     val importedSize: Int get() = index?.size ?: 0
     fun installEnglish(words: List<String>) { index = SortedWordIndex(words) }
@@ -177,7 +178,7 @@ object Dictionary {
         for (w in extra) offer(w, 900)
         for (w in words) offer(w, 0)
         for (w in commonBoostList) offer(w, 0)
-        index?.prefix(lower, 400, scanCap = 4000)?.forEach { offer(it, 0) }
+        index?.prefix(lower, 400, scanCap = 12000)?.forEach { offer(it, 0) }
         freqIndex?.prefix(lower, 400, scanCap = 4000)?.forEach { offer(it, 0) }
         scored.entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }
