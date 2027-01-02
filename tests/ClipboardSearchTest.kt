@@ -72,9 +72,9 @@ fun main() {
     check("leaving clears capture",
         svc.contains("if (target != Panel.CLIPBOARD && clipSearchCapture)"))
     check("no forced english", !svc.contains("enterClipboardSearch() {\n        searchKeysCollapsed = false\n        clipSearchMode = true\n        clipSearchCapture = true\n        setSearchQuery(SearchField.CLIP, clipQuery)\n        forceEnglishForSearch()"))
-    check("version 2.76",
+    check("version 2.77",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.76\""))
+            .contains("versionName = \"2.77\""))
 
     println("ClipboardSearchTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

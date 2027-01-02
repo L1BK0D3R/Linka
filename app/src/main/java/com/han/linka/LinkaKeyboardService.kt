@@ -238,8 +238,12 @@ class LinkaKeyboardService : InputMethodService() {
     private var emojiCategory = 0
     // Emoji Mix tab state (emojiCategory == -6, v2.76): Gboard-style
     // Emoji Kitchen. Pick an emoji, then tap a mashup sticker.
+    // v2.77 two-pick: tap + in the header to pick a second emoji and
+    // get that pair's mashup big; clearing it returns to all mixes.
     private var mixIndex: EmojiMixLogic.Index? = null
     private var mixFirst: String? = null
+    private var mixSecond: String? = null
+    private var mixPickingSecond = false
     private var mixShown = 0
     private val mixBitmapCache =
         LinkedHashMap<String, android.graphics.Bitmap>()
@@ -9329,6 +9333,9 @@ class LinkaKeyboardService : InputMethodService() {
      * of Emoji Kitchen mashup stickers for it (downloaded online from
      * Google's CDN); tap a mashup to insert it as a sticker image.
      * Tapping the chosen emoji in the header picks a different one.
+     * v2.77 two-pick: the header + picks a second emoji (only partners
+     * with a mashup are offered, so the pair always exists) and shows
+     * that one mashup big; "All mixes" clears the second pick.
      */
     private fun buildEmojiMixContent(): View {
         val content = LinearLayout(this).apply {
@@ -9348,25 +9355,35 @@ class LinkaKeyboardService : InputMethodService() {
             return content
         }
         val first = mixFirst
-        // Header: chosen emoji + hint, or the pick prompt.
+        val second = mixSecond
+        // Header: [first] + [second / +] slots, or the pick prompt.
+        // Tapping first restarts; tapping + (or second) picks/changes
+        // the second emoji for two-pick mode (v2.77).
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }
-        if (first != null) {
-            header.addView(TextView(this).apply {
-                text = emojiDisplayText(EmojiMixLogic.emojiString(first))
-                emojiTypeface()?.let { typeface = it }
-                textSize = 28f
+        fun slot(cp: String?, desc: String, onTap: () -> Unit) =
+            TextView(this).apply {
+                text = if (cp != null) emojiDisplayText(
+                    EmojiMixLogic.emojiString(cp)) else "＋"
+                if (cp != null) emojiTypeface()?.let { typeface = it }
+                textSize = if (cp != null) 28f else 22f
+                setTextColor(palette.mutedText)
                 gravity = Gravity.CENTER
-                contentDescription = "Change emoji"
-                background = rounded(palette.accentContainer, 14)
+                contentDescription = desc
+                background = rounded(
+                    if (cp != null) palette.accentContainer
+                    else palette.keyBackground, 14)
                 layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
                 attachPressEffect(this)
-                setOnClickListener {
-                    feedback(); mixFirst = null; showPanel(Panel.EMOJI)
-                }
+                setOnClickListener { feedback(); onTap() }
+            }
+        if (first != null) {
+            header.addView(slot(first, "Change first emoji") {
+                mixFirst = null; mixSecond = null
+                mixPickingSecond = false; showPanel(Panel.EMOJI)
             })
             header.addView(TextView(this).apply {
                 text = "＋"
@@ -9375,39 +9392,80 @@ class LinkaKeyboardService : InputMethodService() {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(32), dp(52))
             })
+            header.addView(slot(second,
+                if (second == null) "Pick a second emoji"
+                else "Change second emoji") {
+                mixPickingSecond = true; showPanel(Panel.EMOJI)
+            })
+            if (second != null && !mixPickingSecond) {
+                header.addView(TextView(this).apply {
+                    text = "All mixes"
+                    textSize = 13.5f
+                    setTextColor(palette.accent)
+                    gravity = Gravity.CENTER
+                    contentDescription = "Clear second emoji, show all mixes"
+                    background = rounded(palette.keyBackground, 14)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
+                    ).apply { setMargins(dp(8), 0, 0, 0) }
+                    setPadding(dp(12), 0, dp(12), 0)
+                    attachPressEffect(this)
+                    setOnClickListener {
+                        feedback(); mixSecond = null
+                        showPanel(Panel.EMOJI)
+                    }
+                })
+            }
         }
         header.addView(TextView(this).apply {
-            text = if (first == null) "Pick an emoji to mix"
-                else "Tap a mix to send it as a sticker"
+            text = when {
+                first == null -> "Pick an emoji to mix"
+                mixPickingSecond -> "Pick a second emoji"
+                second != null -> "Tap the mix to send it"
+                else -> "Tap a mix, or ＋ to pick two"
+            }
             textSize = 13.5f
             setTextColor(palette.mutedText)
             layoutParams = LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { setMargins(dp(8), 0, 0, 0) }
         })
         content.addView(header)
 
-        if (first == null) {
-            // Supported-emoji picker grid (Gboard order).
+        // Picker grid: all supported emoji for the first pick; only
+        // partners with a mashup for the second pick, so a picked
+        // pair always has a result.
+        if (first == null || mixPickingSecond) {
+            val choices = if (first == null) index.emoji
+                else index.partnersFor(first)
             val grid = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
             }
             var i = 0
-            while (i < index.emoji.size) {
+            while (i < choices.size) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                 }
                 for (j in 0 until 8) {
-                    val cp = index.emoji.getOrNull(i + j)
+                    val cp = choices.getOrNull(i + j)
                     row.addView(TextView(this).apply {
                         if (cp != null) {
                             text = emojiDisplayText(
                                 EmojiMixLogic.emojiString(cp))
                             emojiTypeface()?.let { typeface = it }
-                            contentDescription = "Mix ${EmojiMixLogic.emojiString(cp)}"
+                            contentDescription =
+                                "Mix ${EmojiMixLogic.emojiString(cp)}"
+                            if (cp == second) background = rounded(
+                                palette.accentContainer, 12)
                             attachPressEffect(this)
                             setOnClickListener {
                                 feedback()
-                                mixFirst = cp
+                                if (first == null) {
+                                    mixFirst = cp; mixSecond = null
+                                } else {
+                                    mixSecond = cp
+                                    mixPickingSecond = false
+                                }
                                 mixShown = 0
                                 showPanel(Panel.EMOJI)
                             }
@@ -9428,6 +9486,50 @@ class LinkaKeyboardService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                 addView(grid)
+            })
+            return content
+        }
+
+        // Two-pick result: the one mashup for the picked pair, big.
+        if (second != null) {
+            val mix = index.mixFor(first, second)
+            if (mix == null) {
+                content.addView(gifStatus(
+                    "No mix for this pair yet. Tap All mixes."))
+                return content
+            }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+            box.addView(ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = rounded(palette.keyBackground, 16)
+                contentDescription = "Emoji mix " +
+                    EmojiMixLogic.emojiString(first) + " " +
+                    EmojiMixLogic.emojiString(second) +
+                    ". Tap to send as sticker."
+                layoutParams = LinearLayout.LayoutParams(dp(168), dp(168))
+                    .apply { setMargins(0, dp(10), 0, dp(6)) }
+                loadMixPreview(this, mix.url)
+                attachPressEffect(this)
+                setOnClickListener { feedback(); insertEmojiMix(mix) }
+            })
+            box.addView(TextView(this).apply {
+                text = "Tap to send as sticker"
+                textSize = 13f
+                setTextColor(palette.mutedText)
+                gravity = Gravity.CENTER
+            })
+            content.addView(box)
+            content.addView(TextView(this).apply {
+                text = "Emoji Kitchen · needs internet"
+                textSize = 11f
+                setTextColor(palette.mutedText)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, dp(3))
             })
             return content
         }
@@ -9485,7 +9587,6 @@ class LinkaKeyboardService : InputMethodService() {
         })
         return content
     }
-
     private fun mixCell(first: String, mix: EmojiMixLogic.Mix): ImageView =
         ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER

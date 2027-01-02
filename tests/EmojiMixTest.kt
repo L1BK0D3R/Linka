@@ -38,6 +38,21 @@ fun main() {
             it.url.endsWith(".png")
     })
     check("unknown emoji no mixes", index.mixesFor("ffffff").isEmpty())
+
+    // Two-pick mode (v2.77): pair lookup, order-independent.
+    check("mixFor joy+coffee",
+        index.mixFor("1f602", "2615")?.url ==
+            "https://www.gstatic.com/android/keyboard/emojikitchen/" +
+            "20230301/u1f602/u1f602_u2615.png")
+    check("mixFor reversed order same url",
+        index.mixFor("2615", "1f602")?.url ==
+            index.mixFor("1f602", "2615")?.url)
+    check("mixFor unknown pair null",
+        index.mixFor("1f602", "ffffff") == null)
+    check("partnersFor matches mixes",
+        index.partnersFor("1f602") == joyMixes.map { it.partner })
+    check("every partner pair resolves",
+        joyMixes.all { index.mixFor("1f602", it.partner)?.url == it.url })
     // Every supported emoji has at least one mix.
     check("every emoji mixable", index.emoji.all {
         index.mixesFor(it).isNotEmpty()
@@ -50,13 +65,18 @@ fun main() {
     check("mix tab", service.contains("-6 to \"MIX\""))
     check("mix content", service.contains("buildEmojiMixContent()"))
     check("mix inserts sticker", service.contains("insertEmojiMix(mix)"))
+    check("two-pick state", service.contains("mixSecond") &&
+        service.contains("mixPickingSecond"))
+    check("two-pick second slot", service.contains("Pick a second emoji"))
+    check("two-pick result", service.contains("index.mixFor(first, second)"))
+    check("two-pick clear", service.contains("All mixes"))
     val features = File(
         "app/src/main/java/com/han/linka/Features.kt").readText()
     check("mix files not user stickers",
         features.contains("!f.name.startsWith(\"mix_\")"))
-    check("version 2.76",
+    check("version 2.77",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.76\""))
+            .contains("versionName = \"2.77\""))
 
     if (failures > 0) error("$failures EmojiMix checks failed")
     println("EmojiMixTest PASS")

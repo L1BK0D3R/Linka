@@ -1,7 +1,7 @@
 package com.han.linka
 
 /**
- * Emoji Mix (v2.76) — Gboard-style Emoji Kitchen mashups.
+ * Emoji Mix (v2.76, two-pick v2.77) — Gboard-style Emoji Kitchen mashups.
  *
  * Google pre-draws every mashup as a PNG on its CDN:
  *   https://www.gstatic.com/android/keyboard/emojikitchen/{date}/{L}/{L}_{R}.png
@@ -41,6 +41,20 @@ object EmojiMixLogic {
             if (i < 0) return emptyList()
             return decodeRow(dates, emoji, codepoint, rows.getOrElse(i) { "" })
         }
+
+        /** Partner codepoints that have a mashup with [codepoint]. */
+        fun partnersFor(codepoint: String): List<String> =
+            mixesFor(codepoint).map { it.partner }
+
+        /**
+         * The mashup for one picked pair (v2.77 two-pick mode), or
+         * null when Google never drew that combination. Order does
+         * not matter: the reverse row is checked too.
+         */
+        fun mixFor(first: String, second: String): Mix? =
+            mixesFor(first).firstOrNull { it.partner == second }
+                ?: mixesFor(second).firstOrNull { it.partner == first }
+                    ?.let { Mix(second, it.url) }
     }
 
     fun parse(text: String): Index {

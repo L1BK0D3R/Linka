@@ -126,7 +126,7 @@ Use Linka as a movable floating keyboard instead of the standard docked layout.
 - Search emoji by English or Burmese words.
 - Special-character and symbol collection.
 - GIF search and discovery powered by GIPHY.
-- Emoji Mix (MIX tab in the emoji panel, Gboard-style): pick an emoji, then tap an Emoji Kitchen mashup to send it as a sticker image. Mashup images download online from Google's CDN; the pair index is bundled.
+- Emoji Mix (MIX tab in the emoji panel, Gboard-style): pick an emoji, then tap an Emoji Kitchen mashup to send it as a sticker image — or tap ＋ to pick two emoji and get that pair's mashup. Mashup images download online from Google's CDN; the pair index is bundled.
 - Create simple stickers from gallery photos with a rounded shape and border.
 - Insert GIFs and stickers into apps that support Android rich-content input.
 
