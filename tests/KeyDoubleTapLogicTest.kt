@@ -86,6 +86,82 @@ fun main() {
     check("null before no match",
         !KeyDoubleTapLogic.insertedMatches(null, "မ", autoAa = true))
 
+    // Co-occurring sign pairs (v2.79): base + secondary both belong
+    // to the syllable, so double tap ADDS the secondary instead of
+    // replacing the base. Han's case: ပြ + double-ြ -> ပြဲ, not ပဲ.
+    fun plan(before: String, output: String, secondary: String) =
+        KeyDoubleTapLogic.coOccurringPlan(before, output, secondary, true)
+    check("ပြ double-ြ adds ဲ (ပြဲ)",
+        plan("ပြ", "ြ", "ဲ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(0, "ဲ", true))
+    check("ပြြ duplicate medial deleted then ဲ (ပြဲ, Smart off)",
+        plan("ပြြ", "ြ", "ဲ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(1, "ဲ", true))
+    check("ကျ double-ျ adds ှ (ကျှ)",
+        plan("ကျ", "ျ", "ှ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(0, "ှ", true))
+    check("ကွ double-ွ adds ါ via commitChar (ကွာ auto)",
+        plan("ကွ", "ွ", "ါ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(0, "ါ", true))
+    check("ကံ double-ံ adds ့ (ကံ့)",
+        plan("ကံ", "ံ", "့") ==
+            KeyDoubleTapLogic.CoOccurringPlan(0, "့", true))
+    check("ကုံ double-ံ adds ့ (ကုံ့)",
+        plan("ကုံ", "ံ", "့")?.commit == "့")
+    // Same pairs typed in reverse order: secondary goes in front.
+    check("ကဲ double-ဲ inserts ြ before (ကြဲ)",
+        plan("ကဲ", "ဲ", "ြ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(1, "ြဲ"))
+    check("ကှ double-ှ inserts ျ before (ကျှ)",
+        plan("ကှ", "ှ", "ျ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(1, "ျှ"))
+    check("ကာ double-ါ inserts ွ before, short ာ (ကွာ)",
+        plan("ကာ", "ါ", "ွ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(1, "ွာ"))
+    check("ပါ tall double-ါ still ကွာ-style short (ပွာ)",
+        plan("ပါ", "ါ", "ွ")?.commit == "ွာ")
+    check("က့ double-့ inserts ံ before (ကံ့)",
+        plan("က့", "့", "ံ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(1, "ံ့"))
+    check("ကု့ double-့ inserts ံ before (ကုံ့)",
+        plan("ကု့", "့", "ံ")?.commit == "ံ့")
+    // Already complete syllable: no-op, never duplicate/delete.
+    check("ပြဲ double-ြ no-op",
+        plan("ပြဲ", "ြ", "ဲ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
+    check("ပြဲ double-ဲ no-op",
+        plan("ပြဲ", "ဲ", "ြ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
+    check("ကွာ double-ွ no-op",
+        plan("ကွာ", "ွ", "ါ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
+    check("ကွာ double-ါ no-op",
+        plan("ကွာ", "ါ", "ွ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
+    check("ကံ့ double-့ no-op",
+        plan("ကံ့", "့", "ံ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
+    check("ကျှ double-ှ no-op",
+        plan("ကျှ", "ှ", "ျ") == KeyDoubleTapLogic.CoOccurringPlan(0, ""))
+    check("earlier syllable does not block (ကွာကာ -> ကွာကွာ)",
+        plan("ကွာကာ", "ါ", "ွ")?.commit == "ွာ")
+    // Reordered medial before ေ keeps both medials.
+    check("ကျေ double-ျ adds ှ before ေ (ကျှေ)",
+        plan("ကျေ", "ျ", "ှ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(2, "ျှေ"))
+    check("ကှေ double-ှ inserts ျ before ှေ (ကျှေ)",
+        plan("ကှေ", "ှ", "ျ") ==
+            KeyDoubleTapLogic.CoOccurringPlan(2, "ျှေ"))
+    // Standalone sign / occupied vowel / mutual pairs: plain toggle.
+    check("standalone ြ toggles (no plan)", plan("ြ", "ြ", "ဲ") == null)
+    check("standalone after space toggles", plan("က ြ", "ြ", "ဲ") == null)
+    check("ကြော vowel occupied, no plan", plan("ကြော", "ြ", "ဲ") == null)
+    check("ကာြ vowel before medial, no plan", plan("ကာြ", "ြ", "ဲ") == null)
+    check("ိ/ီ mutual, no plan", plan("ကိ", "ိ", "ီ") == null)
+    check("်/္ mutual, no plan", plan("ကျ်", "်", "္") == null)
+    check("consonant pair, no plan", plan("မ", "မ", "၎င်း") == null)
+    check("ေ/ဗ pair, no plan", plan("ကေ", "ေ", "ဗ") == null)
+    check("ု/ဒ pair, no plan", plan("ကု", "ု", "ဒ") == null)
+    check("ာ/ဦ row4 pair, no plan", plan("ကာ", "ာ", "ဦ") == null)
+    check("version 2.79",
+        File("app/build.gradle.kts").readText()
+            .contains("versionName = \"2.79\""))
+
     // Wiring: service tracks position+secondary, excludes capture and
     // symbol/numpad layers, clears held-ေ preview instead of deleting.
     val service = File(
@@ -102,6 +178,9 @@ fun main() {
     check("double-tap restores reordered vowel/tone suffix",
         "reorderedMedialReplacement(" in service &&
         "ic?.commitText(reorderedReplacement, 1)" in service)
+    check("service applies co-occurring sign plan",
+        "KeyDoubleTapLogic.coOccurringPlan(" in service &&
+        "coPlan.viaCommitChar" in service)
 
     println("KeyDoubleTapLogicTest: ${checks - failures}/$checks passed")
     if (failures > 0) kotlin.system.exitProcess(1)

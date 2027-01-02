@@ -102,8 +102,8 @@ fun main() {
     check("ruler icon drawn", File(
         "app/src/main/java/com/han/linka/Icons.kt").readText()
         .contains("Icon.RULER ->"))
-    check("version 2.78", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.78\""))
+    check("version 2.79", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.79\""))
 
     println("UnitConverterTest $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

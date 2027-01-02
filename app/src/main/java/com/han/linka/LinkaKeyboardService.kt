@@ -3900,7 +3900,36 @@ class LinkaKeyboardService : InputMethodService() {
                                     withinWindow = now - lastTapAt <
                                         prefs.doubleTapWindowMs
                                 )) {
-                                if (heldPreview) {
+                                // Co-occurring sign pairs keep the base
+                                // sign and add the secondary (ပြ +
+                                // double-ြ -> ပြဲ, not ပဲ; ကျ -> ကျှ,
+                                // ကွ -> ကွာ, ကံ -> ကံ့, and the reverse
+                                // order inserts in front: ကဲ -> ကြဲ).
+                                val coPlan = if (heldPreview) null else
+                                    KeyDoubleTapLogic.coOccurringPlan(
+                                        before, lastTapOutput,
+                                        replacement!!, prefs.autoAa)
+                                if (coPlan != null) {
+                                    if (coPlan.deleteCount > 0) {
+                                        if (inCapture) {
+                                            captureDeleteBeforeCursor(
+                                                coPlan.deleteCount)
+                                        } else {
+                                            ic?.deleteSurroundingText(
+                                                coPlan.deleteCount, 0)
+                                        }
+                                    }
+                                    if (coPlan.commit.isNotEmpty()) {
+                                        when {
+                                            coPlan.viaCommitChar ->
+                                                commitChar(coPlan.commit)
+                                            inCapture ->
+                                                captureCommitRaw(coPlan.commit)
+                                            else -> ic?.commitText(
+                                                coPlan.commit, 1)
+                                        }
+                                    }
+                                } else if (heldPreview) {
                                     resolveMyanmarEPending()
                                     commitChar(replacement!!)
                                 } else {

@@ -105,9 +105,9 @@ fun main() {
     check("strip scrolls from start", svc.contains(
         "suggestionScroll?.scrollTo(0, 0)") &&
         svc.contains("isHorizontalFadingEdgeEnabled = true"))
-    check("version 2.78",
+    check("version 2.79",
         File("app/build.gradle.kts").readText()
-            .contains("versionName = \"2.78\""))
+            .contains("versionName = \"2.79\""))
 
     println("SelectionActionsTest: $checks checks, $failures failures")
     if (failures > 0) kotlin.system.exitProcess(1)

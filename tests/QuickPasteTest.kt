@@ -71,8 +71,8 @@ fun main() {
         "app/src/main/java/com/han/linka/Prefs.kt").readText()
     check("prefs stores fingerprints",
         prefs.contains("\"dismissed_quick_paste\""))
-    check("version 2.78", File("app/build.gradle.kts").readText()
-        .contains("versionName = \"2.78\""))
+    check("version 2.79", File("app/build.gradle.kts").readText()
+        .contains("versionName = \"2.79\""))
 
     if (failures > 0) throw AssertionError("$failures failures")
     println("QuickPasteTest PASS")
